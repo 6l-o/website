@@ -1,0 +1,6880 @@
+import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, setupMobileSidebar } from './global.js';
+
+const params = new URLSearchParams(window.location.search);
+const guildId = params.get('guildId');
+
+const guildAvatar = document.getElementById('guildAvatar');
+const guildName = document.getElementById('guildName');
+const guildPrefix = document.getElementById('guildPrefix');
+const guildBack = document.getElementById('guildBack');
+const guildSwitcher = document.querySelector('[data-guild-switcher]');
+const overviewStats = document.getElementById('overviewStats');
+const prefixInput = document.getElementById('prefixInput');
+const prefixSave = document.getElementById('prefixSave');
+const prefixStatus = document.getElementById('prefixStatus');
+const changeBar = document.querySelector('[data-change-bar]');
+const changeCancel = document.querySelector('[data-change-cancel]');
+const changeSave = document.querySelector('[data-change-save]');
+const utilityCommandsContainer = document.getElementById('utilityCommands');
+const moderationCommandsContainer = document.getElementById('moderationCommands');
+const logSettingsContainer = document.getElementById('logSettings');
+const welcomeCanvasElement = document.getElementById('welcomeCanvas');
+const welcomeChannelSelect = document.querySelector('[data-welcome-channel]');
+const welcomeToggleButton = document.querySelector('[data-welcome-toggle]');
+const welcomeStatusLabel = document.querySelector('[data-welcome-status]');
+const welcomeFeedback = document.querySelector('[data-welcome-feedback]');
+const welcomeTitleInput = document.querySelector('[data-welcome-title]');
+const welcomeTitleColorInput = document.querySelector('[data-welcome-title-color]');
+const welcomeUsernameColorInput = document.querySelector('[data-welcome-username-color]');
+const welcomeMessageInput = document.querySelector('[data-welcome-message]');
+const welcomeUploadInput = document.querySelector('[data-welcome-upload]');
+const welcomeUploadTrigger = document.querySelector('[data-welcome-upload-trigger]');
+const welcomeUploadName = document.querySelector('[data-welcome-upload-name]');
+const welcomeProgressWrapper = document.querySelector('[data-welcome-progress]');
+const welcomeProgressBar = document.querySelector('[data-welcome-progress-bar]');
+const welcomeProgressText = document.querySelector('[data-welcome-progress-text]');
+const welcomeResetButton = document.querySelector('[data-welcome-reset]');
+const roleSettingsContainer = document.querySelector('[data-role-settings]');
+const roleSettingsFeedback = document.querySelector('[data-role-feedback]');
+const roleReasonsSection = document.querySelector('[data-role-reasons-section]');
+const roleReasonsContainer = document.querySelector('[data-role-reasons]');
+const roleReasonsFeedback = document.querySelector('[data-role-reasons-feedback]');
+const protectionFeedback = document.querySelector('[data-protection-feedback]');
+const protectionGrid = document.querySelector('[data-protection-grid]');
+const newAccountsCard = document.querySelector('[data-new-accounts]');
+const newAccountsFeedback = document.querySelector('[data-new-accounts-feedback]');
+const ownerModeOptions = document.querySelectorAll('[data-owner-mode-option]');
+const ownerModeInputs = document.querySelectorAll('[data-owner-mode]');
+const ownerAllowsInput = document.querySelector('[data-owner-allows]');
+const ownerAdminsInput = document.querySelector('[data-owner-admins]');
+const ownerGuardToggle = document.querySelector('[data-owner-guard]');
+const ownerGuardStatus = document.querySelector('[data-owner-guard-status]');
+const ownerAllowsCount = document.querySelector('[data-owner-allows-count]');
+const ownerAdminsCount = document.querySelector('[data-owner-admins-count]');
+const ownerAccessFeedback = document.querySelector('[data-owner-feedback]');
+const ownerSaveButton = document.querySelector('[data-owner-save]');
+const ownerResetButton = document.querySelector('[data-owner-reset]');
+const embedPanel = document.getElementById('panel-embed-builder');
+const embedListContainer = document.querySelector('[data-embed-list]');
+const embedCountLabel = document.querySelector('[data-embed-count]');
+const embedEditorContainer = document.querySelector('[data-embed-editor]');
+const embedEditorPlaceholder = document.querySelector('[data-embed-editor-placeholder]');
+const embedPreviewContainer = document.querySelector('[data-embed-preview]');
+const embedPreviewAvatar = document.querySelector('[data-preview-avatar]');
+const embedPreviewUsername = document.querySelector('[data-preview-username]');
+const embedPreviewTimestamp = document.querySelector('[data-preview-timestamp]');
+const embedPreviewContent = document.querySelector('[data-preview-content]');
+const embedPreviewEmbed = document.querySelector('[data-preview-embed]');
+const embedPreviewComponents = document.querySelector('[data-preview-components]');
+const embedSendContainer = document.querySelector('[data-embed-send]');
+const embedSendBuilderSelect = document.querySelector('[data-embed-send-builder]');
+const embedSendChannelSelect = document.querySelector('[data-embed-send-channel]');
+const embedSendButton = document.querySelector('[data-embed-action="send"]');
+const embedSendFeedback = document.querySelector('[data-embed-send-feedback]');
+const embedCreateButton = document.querySelector('[data-embed-action="create"]');
+const mobileSidebarController = setupMobileSidebar({ sidebar: '#guildSidebar' });
+
+const commandContainers = {
+    utility: utilityCommandsContainer,
+    moderation: moderationCommandsContainer
+};
+
+const EMPTY_STATE_MESSAGES = {
+    utility: 'No utility commands found in this guild configuration.',
+    moderation: 'No moderation commands found in this guild configuration.'
+};
+
+function getAllCommandContainers() {
+    return Object.values(commandContainers).filter(Boolean);
+}
+
+function getAllSelectorContainers() {
+    const containers = getAllCommandContainers();
+    if (roleSettingsContainer) {
+        containers.push(roleSettingsContainer);
+    }
+    return containers;
+}
+
+function getCommandContainer(category) {
+    const normalized = (category || 'utility').toLowerCase();
+    return commandContainers[normalized] || commandContainers.utility || getAllCommandContainers()[0] || null;
+}
+
+function findCommandCard(commandName) {
+    return document.querySelector(`.command-card[data-command="${commandName}"]`);
+}
+
+function isElementInSelectorContainers(element) {
+    if (!element) return false;
+    return getAllSelectorContainers().some((container) => container.contains(element));
+}
+
+function removeCardFromOtherContainers(commandName, targetContainer) {
+    if (!targetContainer) return;
+    document.querySelectorAll(`.command-card[data-command="${commandName}"]`).forEach((card) => {
+        const parentList = card.closest('.command-list');
+        if (parentList && parentList !== targetContainer) {
+            card.remove();
+        }
+    });
+}
+
+const panelButtons = Array.from(document.querySelectorAll('.guild-sidebar button[data-panel]'));
+const panels = Array.from(document.querySelectorAll('.guild-panel'));
+
+const closeSidebarForMobile = () => {
+    mobileSidebarController.close?.({ restoreFocus: false });
+};
+
+panelButtons.forEach((button) => {
+    button.addEventListener('click', closeSidebarForMobile);
+});
+
+guildBack?.addEventListener('click', closeSidebarForMobile);
+
+if (!guildId) {
+    window.location.href = '/dashboard';
+}
+
+let originalPrefix = '-';
+const commandState = new Map();
+const loggingState = new Map();
+const loggingBaseline = new Map();
+const loggingDirty = new Set();
+const loggingOrder = [];
+let welcomeState = null;
+let welcomeBaseline = null;
+let welcomeDirty = false;
+let welcomeCanvas = null;
+const welcomeObjects = {
+    avatar: null,
+    username: null,
+    heading: null
+};
+let roleSettingsState = null;
+let roleSettingsBaseline = null;
+let roleReasonsState = null;
+let roleReasonsBaseline = null;
+const roleReasonsDrafts = {};
+let protectionState = null;
+let protectionBaseline = null;
+let newAccountsState = null;
+let newAccountsBaseline = null;
+let newAccountsDirty = false;
+const guildResources = {
+    categories: [],
+    channels: [],
+    roles: [],
+    emojis: []
+};
+const EMBED_BUILDER_LIMIT = 8;
+const EMBED_BUTTON_LIMIT = 5;
+const EMBED_SELECT_LIMIT = 3;
+const EMBED_SELECT_OPTIONS_LIMIT = 25;
+const EMBED_FIELD_LIMIT = 25;
+const EMBED_COLOR_FALLBACK = '#2f3136';
+const EMBED_MEDIA_FIELDS = new Set(['embed.authorIcon', 'embed.thumbnail', 'embed.image', 'embed.footerIcon']);
+const EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
+let embedBuildersState = [];
+let embedBuilderDraft = null;
+let embedBuilderBaseline = null;
+let embedBuilderActiveId = null;
+let embedBuilderSaving = false;
+let embedBuilderSending = false;
+let embedPreviewSelectHandlersBound = false;
+const OWNER_ACCESS_MODES = ['none', 'owneradmin', 'admins'];
+let ownerAccessState = null;
+let ownerAccessBaseline = null;
+const ALIAS_LIMIT = 10;
+const ALIAS_MIN_LENGTH = 2;
+const ALIAS_MAX_LENGTH = 16;
+const LOGGING_COLOR_FALLBACK = '#4C8BFD';
+const WELCOME_DEFAULT_STATE = {
+    toggle: false,
+    channel: null,
+    msg: '',
+    text: { text: 'Welcome to server', x: 160, y: 191, s: 24, c: '#FFFFFF' },
+    user: { x: 223, y: 164, s: 24, c: '#FFFFFF' },
+    avatar: { x: 185, y: 29, sx: 120, sy: 120 },
+    back: { url: null, w: 500, h: 250 }
+};
+const WELCOME_CANVAS_MIN_WIDTH = 200;
+const WELCOME_CANVAS_MAX_WIDTH = 4096;
+const WELCOME_CANVAS_MIN_HEIGHT = 200;
+const WELCOME_CANVAS_MAX_HEIGHT = 4096;
+const WELCOME_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
+const WELCOME_UPLOAD_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
+const WELCOME_AVATAR_MIN_SIZE = 80;
+const WELCOME_AVATAR_MAX_SIZE = 960;
+const WELCOME_FONT_MIN = 12;
+const WELCOME_FONT_MAX = 240;
+const EMBED_MEDIA_UPLOAD_ENDPOINT = WELCOME_UPLOAD_ENDPOINT;
+const EMBED_MEDIA_MAX_SIZE = WELCOME_UPLOAD_MAX_SIZE;
+const ROLE_SETTINGS_FIELDS = [
+    {
+        key: 'mute_role',
+        label: 'Mute role',
+        hint: 'Assigned to members when a text mute is applied.'
+    },
+    {
+        key: 'pris_role',
+        label: 'Prison role',
+        hint: 'Used for members placed in the prison system.'
+    },
+    {
+        key: 'here_role',
+        label: '@here role',
+        hint: 'Role mentioned for here-style announcements.'
+    },
+    {
+        key: 'live_role',
+        label: 'Live role',
+        hint: 'Granted when the live command highlights a member.'
+    },
+    {
+        key: 'pic_role',
+        label: 'Pictures role',
+        hint: 'Used to gate image/picture commands.'
+    },
+    {
+        key: 'auto_role',
+        label: 'Auto role',
+        hint: 'Automatically applied to new members on join.'
+    }
+];
+
+const ROLE_REASON_COMMANDS = [
+    {
+        key: 'ban',
+        label: 'Ban reasons',
+        description: 'Visible when staff use the ban command. Helps set consistent messaging and timing.'
+    },
+    {
+        key: 'mute',
+        label: 'Text mute reasons',
+        description: 'Preset durations for chat mutes so moderators can act quickly.'
+    },
+    {
+        key: 'prison',
+        label: 'Prison reasons',
+        description: 'Guided reasons for sending members to the prison system.'
+    },
+    {
+        key: 'vmute',
+        label: 'Voice mute reasons',
+        description: 'Voice mute presets that mirror your moderation policy.'
+    }
+];
+
+const REASON_TEXT_MAX_LENGTH = 16;
+const REASON_AMOUNT_MIN = 1;
+const REASON_AMOUNT_MAX = 365;
+const REASON_UNIT_OPTIONS = [
+    { value: 'm', label: 'Minutes' },
+    { value: 'h', label: 'Hours' },
+    { value: 'd', label: 'Days' },
+];
+
+const REASON_UNIT_LABELS = {
+    m: 'minute',
+    h: 'hour',
+    d: 'day'
+};
+
+ROLE_REASON_COMMANDS.forEach(({ key }) => {
+    roleReasonsDrafts[key] = createDefaultReasonDraft();
+});
+
+const PROTECTION_LIMIT_MIN = 1;
+const PROTECTION_LIMIT_MAX = 10;
+
+const PROTECTION_LIMIT_FIELDS = [
+    {
+        key: 'banLimit',
+        label: 'Ban limit',
+        hint: 'Maximum bans allowed before the automatic action triggers. (1-10)'
+    },
+    {
+        key: 'kickLimit',
+        label: 'Kick limit',
+        hint: 'Maximum kicks allowed before the automatic action triggers. (1-10)'
+    },
+    {
+        key: 'rolesCreateLimit',
+        label: 'Role create limit',
+        hint: 'Creates allowed within the window before protections react. (1-10)'
+    },
+    {
+        key: 'rolesDeleteLimit',
+        label: 'Role delete limit',
+        hint: 'Deletes allowed within the window before protections react. (1-10)'
+    },
+    {
+        key: 'channelsCreateLimit',
+        label: 'Channel create limit',
+        hint: 'Channel creations allowed before the automatic action triggers. (1-10)'
+    },
+    {
+        key: 'channelsDeleteLimit',
+        label: 'Channel delete limit',
+        hint: 'Channel deletions allowed before the automatic action triggers. (1-10)'
+    }
+];
+
+const PROTECTION_BOOLEAN_FIELDS = [
+    {
+        key: 'toggle',
+        label: 'Enable protections',
+        hint: 'Master switch for all automated safeguards.',
+        primary: true
+    },
+    {
+        key: 'antilink',
+        label: 'Anti-link filter',
+        hint: 'Block suspicious invite or phishing links automatically.'
+    },
+    {
+        key: 'antibot',
+        label: 'Anti-bot joins',
+        hint: 'Stop unknown bots from gaining access without approval.'
+    },
+    {
+        key: 'disadmin',
+        label: 'Block admin grants',
+        hint: 'Prevent sudden assignment of administrator privileges.'
+    },
+    {
+        key: 'disdchannel',
+        label: 'Protect channels',
+        hint: 'Watch for malicious channel deletions or creations.'
+    },
+    {
+        key: 'disdrole',
+        label: 'Protect roles',
+        hint: 'Guard against mass role removal or edits.'
+    },
+    {
+        key: 'disupserver',
+        label: 'Lock server updates',
+        hint: 'Stop rapid server configuration changes.'
+    }
+];
+
+const PROTECTION_ACTION_OPTIONS = [
+    {
+        value: 'none',
+        label: 'No automatic action',
+        description: 'Record the incident without punishing the executor.'
+    },
+    {
+        value: 'ban',
+        label: 'Ban from server',
+        description: 'Ban the executor once a limit is exceeded.'
+    },
+    {
+        value: 'kick',
+        label: 'Kick from server',
+        description: 'Kick the executor when they hit the configured limit.'
+    },
+    {
+        value: 'remove_perms',
+        label: 'Remove all moderate permissions from user roles',
+        description: 'Strip the executor of dangerous permissions when limits are exceeded.'
+    },
+    {
+        value: 'remove_role',
+        label: 'Remove all moderate roles from user',
+        description: 'Remove the offender’s managed role when a limit is exceeded.'
+    }
+];
+
+const PROTECTION_DEFAULT_STATE = {
+    action: 'none',
+    toggle: false,
+    antilink: false,
+    antibot: false,
+    disadmin: false,
+    disdchannel: false,
+    disdrole: false,
+    disupserver: false,
+    banLimit: 5,
+    kickLimit: 5,
+    rolesCreateLimit: 5,
+    rolesDeleteLimit: 5,
+    channelsCreateLimit: 5,
+    channelsDeleteLimit: 5
+};
+
+const NEW_ACCOUNTS_MIN_DAYS = 1;
+const NEW_ACCOUNTS_MAX_DAYS = 60;
+const NEW_ACCOUNTS_DEFAULT_STATE = {
+    altToggle: false,
+    altDays: 7,
+    altModlog: null,
+    allowedAltsInput: '',
+    altAction: 'none'
+};
+
+const NEW_ACCOUNTS_ACTION_OPTIONS = [
+    {
+        value: 'none',
+        label: 'No automatic action',
+        description: 'Log the join but allow the account to stay if they pass manual review.'
+    },
+    {
+        value: 'ban',
+        label: 'Ban instantly',
+        description: 'Deny access the moment an account younger than the threshold joins.'
+    },
+    {
+        value: 'kick',
+        label: 'Kick on join',
+        description: 'Remove the account and let them rejoin once they age past the limit.'
+    },
+    {
+        value: 'prison',
+        label: 'Send to prison (@new)',
+        description: 'Auto-assign the @new prison role so staff can investigate safely.'
+    }
+];
+
+function cloneRoleSettingsState(source = {}) {
+    const next = {};
+    ROLE_SETTINGS_FIELDS.forEach(({ key }) => {
+        const value = source[key];
+        next[key] = typeof value === 'string' && value.trim() ? value.trim() : null;
+    });
+    return next;
+}
+
+function cloneRoleReasonsState(source = {}) {
+    const next = {};
+    ROLE_REASON_COMMANDS.forEach(({ key }) => {
+        const list = Array.isArray(source[key]) ? source[key] : [];
+        next[key] = list
+            .map((entry) => {
+                const reason = typeof entry?.reason === 'string'
+                    ? entry.reason.trim()
+                    : String(entry?.reason ?? '').trim();
+                const time = typeof entry?.time === 'string'
+                    ? entry.time.trim()
+                    : String(entry?.time ?? '').trim();
+                return { reason, time };
+            })
+            .filter((entry) => entry.reason.length > 0);
+    });
+    return next;
+}
+
+function serializeRoleReasonsState(state = {}) {
+    const snapshot = ROLE_REASON_COMMANDS.map(({ key }) => {
+        const list = Array.isArray(state[key]) ? state[key] : [];
+        return {
+            key,
+            items: list.map((entry) => ({
+                reason: entry.reason || '',
+                time: entry.time || ''
+            }))
+        };
+    });
+    return JSON.stringify(snapshot);
+}
+
+function createDefaultReasonDraft(overrides = {}) {
+    return {
+        reason: '',
+        amount: 10,
+        unit: 'm',
+        editIndex: null,
+        feedback: '',
+        feedbackTone: 'neutral',
+        ...overrides
+    };
+}
+
+function resetRoleReasonsDrafts({ useExistingState = false } = {}) {
+    ROLE_REASON_COMMANDS.forEach(({ key }) => {
+        const base = createDefaultReasonDraft();
+        if (useExistingState && Array.isArray(roleReasonsState?.[key]) && roleReasonsState[key].length) {
+            const parsed = parseDurationValue(roleReasonsState[key][0]?.time);
+            base.amount = parsed.amount;
+            base.unit = parsed.unit;
+        }
+        roleReasonsDrafts[key] = base;
+    });
+}
+
+function clampReasonAmount(value) {
+    if (!Number.isFinite(value)) {
+        return REASON_AMOUNT_MIN;
+    }
+    if (value < REASON_AMOUNT_MIN) return REASON_AMOUNT_MIN;
+    if (value > REASON_AMOUNT_MAX) return REASON_AMOUNT_MAX;
+    return value;
+}
+
+function parseDurationValue(value) {
+    const fallback = { amount: 10, unit: 'm', valid: false };
+    if (!value) {
+        return fallback;
+    }
+    const match = String(value).trim().toLowerCase().match(/^(\d+)(m|h|d)$/);
+    if (!match) {
+        return fallback;
+    }
+    const amount = clampReasonAmount(Number.parseInt(match[1], 10));
+    const unit = match[2] || 'm';
+    return { amount, unit, valid: true };
+}
+
+function formatDurationLabel(time = '') {
+    if (!time) {
+        return 'No duration';
+    }
+    const parsed = parseDurationValue(time);
+    if (!parsed.valid) {
+        return time;
+    }
+    const unitLabel = REASON_UNIT_LABELS[parsed.unit] || parsed.unit;
+    const plural = parsed.amount === 1 ? '' : 's';
+    return `${parsed.amount} ${unitLabel}${plural}`;
+}
+
+function formatReasonLabelMultiline(text = '', chunkSize = 5) {
+    const raw = text == null ? '' : String(text);
+    const normalized = raw.trim();
+    if (!normalized) {
+        return '—';
+    }
+
+    const parsedSize = Number(chunkSize);
+    const size = Number.isFinite(parsedSize) && parsedSize > 0 ? Math.floor(parsedSize) : 5;
+    const safeSize = size || 5;
+
+    const segments = [];
+    for (let index = 0; index < normalized.length; index += safeSize) {
+        segments.push(normalized.slice(index, index + safeSize));
+    }
+
+    return segments.map((segment) => escapeHtml(segment)).join('<br>');
+}
+
+function setRoleReasonsFeedback(message = '', tone = 'neutral') {
+    if (!roleReasonsFeedback) return;
+    roleReasonsFeedback.textContent = message;
+    roleReasonsFeedback.classList.remove('success', 'error');
+    if (tone === 'success') {
+        roleReasonsFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        roleReasonsFeedback.classList.add('error');
+    }
+}
+
+function setReasonCardFeedback(commandKey, message = '', tone = 'neutral') {
+    const draft = roleReasonsDrafts[commandKey];
+    if (!draft) return;
+    draft.feedback = message;
+    draft.feedbackTone = tone;
+    applyReasonCardFeedbackDom(commandKey);
+}
+
+function applyReasonCardFeedbackDom(commandKey) {
+    if (!roleReasonsContainer) return;
+    const draft = roleReasonsDrafts[commandKey];
+    const card = roleReasonsContainer.querySelector(`[data-reason-card="${commandKey}"]`);
+    if (!card) return;
+    const feedbackEl = card.querySelector('[data-reason-feedback]');
+    if (!feedbackEl) return;
+    feedbackEl.textContent = draft?.feedback || '';
+    feedbackEl.classList.remove('success', 'error');
+    if (draft?.feedbackTone === 'success') {
+        feedbackEl.classList.add('success');
+    } else if (draft?.feedbackTone === 'error') {
+        feedbackEl.classList.add('error');
+    }
+}
+
+function renderReasonCard(meta, items = [], draft = createDefaultReasonDraft()) {
+    const amount = clampReasonAmount(Number.parseInt(draft.amount, 10) || REASON_AMOUNT_MIN);
+    const unit = REASON_UNIT_OPTIONS.some((option) => option.value === draft.unit) ? draft.unit : 'm';
+    const feedbackClass = draft.feedbackTone && draft.feedbackTone !== 'neutral'
+        ? ` ${draft.feedbackTone}`
+        : '';
+
+    const durationOptions = REASON_UNIT_OPTIONS.map((option) => `
+            <option value="${option.value}" ${option.value === unit ? 'selected' : ''}>${escapeHtml(option.label)}</option>
+        `).join('');
+
+    const rows = items.length
+        ? items.map((entry, index) => {
+            const reasonLabel = formatReasonLabelMultiline(entry.reason, 5);
+            const durationLabel = formatDurationLabel(entry.time);
+            return `
+                <tr data-reason-index="${index}">
+                    <td><span class="reason-table__reason">${reasonLabel}</span></td>
+                    <td>
+                        <span class="reason-table__duration">${escapeHtml(durationLabel)}</span>
+                        ${entry.time ? `<span class="command-hint" style="display:block; margin-top:0.25rem;">${escapeHtml(entry.time)}</span>` : ''}
+                    </td>
+                    <td>
+                        <button type="button" class="command-button ghost" data-action="edit">Edit</button>
+                        <button type="button" class="command-button" data-action="delete">Delete</button>
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : '<tr><td colspan="3" class="empty-row">No presets yet.</td></tr>';
+
+    const draftLabel = draft.editIndex !== null ? 'Update reason' : 'Add reason';
+
+    return `
+        <article class="reason-card" data-reason-card="${meta.key}">
+            <div class="reason-card__header">
+                <h4>${escapeHtml(meta.label)}</h4>
+                <p>${escapeHtml(meta.description)}</p>
+            </div>
+            <form class="reason-form" data-reason-form>
+                <div class="reason-form__fields">
+                    <div>
+                        <label for="reason-${meta.key}-text">Reason text</label>
+                        <input id="reason-${meta.key}-text" data-reason-input="text" type="text" maxlength="${REASON_TEXT_MAX_LENGTH}" value="${escapeHtml(draft.reason)}" placeholder="Reason" required>
+                    </div>
+                    <div class="reason-duration">
+                        <label for="reason-${meta.key}-amount">Duration</label>
+                        <div class="reason-duration__controls" data-reason-duration>
+                            <button type="button" class="reason-stepper" data-action="decrement" aria-label="Decrease duration">−</button>
+                            <input id="reason-${meta.key}-amount" data-reason-input="amount" type="number" min="${REASON_AMOUNT_MIN}" max="${REASON_AMOUNT_MAX}" value="${amount}" required>
+                            <button type="button" class="reason-stepper" data-action="increment" aria-label="Increase duration">+</button>
+                            <select id="reason-${meta.key}-unit" data-reason-input="unit">
+                                ${durationOptions}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="reason-form__actions">
+                    ${draft.editIndex !== null ? '<button type="button" class="command-button" data-action="cancel-edit">Cancel</button>' : ''}
+                    <button type="button" class="command-button primary" data-action="submit">${draftLabel}</button>
+                </div>
+                <div class="reason-card__feedback${feedbackClass}" data-reason-feedback>${escapeHtml(draft.feedback || '')}</div>
+            </form>
+            <div class="reason-table-wrapper">
+                <table class="reason-table">
+                    <thead>
+                        <tr>
+                            <th>Reason</th>
+                            <th>Duration</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows}
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    `;
+}
+
+function renderRoleReasons() {
+    if (!roleReasonsContainer) return;
+
+    if (!roleReasonsState) {
+        roleReasonsContainer.innerHTML = '<div class="empty-state">Reason presets will appear here once loaded.</div>';
+        return;
+    }
+
+    const cards = ROLE_REASON_COMMANDS.map((meta) => {
+        const items = roleReasonsState?.[meta.key] || [];
+        const draft = roleReasonsDrafts[meta.key] || createDefaultReasonDraft();
+        return renderReasonCard(meta, items, draft);
+    }).join('');
+
+    roleReasonsContainer.innerHTML = cards || '<div class="empty-state">No reason presets configured yet.</div>';
+}
+
+// -----------------------------------------------------------------------------
+// Embed builder helpers
+// -----------------------------------------------------------------------------
+
+function createEmptyEmbedDraft() {
+    return {
+        id: null,
+        name: 'Untitled embed',
+        message: '',
+        embed: {
+            enabled: false,
+            title: '',
+            description: '',
+            color: EMBED_COLOR_FALLBACK,
+            footerText: '',
+            footerIcon: '',
+            authorName: '',
+            authorIcon: '',
+            thumbnail: '',
+            image: '',
+            fields: []
+        },
+        buttons: [],
+        selectMenus: [],
+        lastMessage: {}
+    };
+}
+
+function cloneEmbedBuilder(builder) {
+    if (!builder) {
+        return createEmptyEmbedDraft();
+    }
+    return JSON.parse(JSON.stringify(builder));
+}
+
+function normalizeEmbedBuilder(builder) {
+    const draft = createEmptyEmbedDraft();
+    if (!builder || typeof builder !== 'object') {
+        return draft;
+    }
+
+    draft.id = builder.id || builder._id || null;
+    draft.name = builder.name ? String(builder.name) : 'Untitled embed';
+    draft.message = builder.message ? String(builder.message) : '';
+
+    const embed = builder.embed && typeof builder.embed === 'object' ? builder.embed : {};
+    draft.embed = {
+        enabled: Boolean(embed.enabled),
+        title: embed.title ? String(embed.title) : '',
+        description: embed.description ? String(embed.description) : '',
+        color: /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
+            ? embed.color.startsWith('#') ? embed.color : `#${embed.color}`
+            : EMBED_COLOR_FALLBACK,
+        footerText: embed.footerText ? String(embed.footerText) : '',
+        footerIcon: embed.footerIcon ? String(embed.footerIcon) : '',
+        authorName: embed.authorName ? String(embed.authorName) : '',
+        authorIcon: embed.authorIcon ? String(embed.authorIcon) : '',
+        thumbnail: embed.thumbnail ? String(embed.thumbnail) : '',
+        image: embed.image ? String(embed.image) : '',
+        fields: Array.isArray(embed.fields)
+            ? embed.fields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
+                name: field?.name ? String(field.name) : '',
+                value: field?.value ? String(field.value) : '',
+                inline: Boolean(field?.inline)
+            }))
+            : []
+    };
+
+    const mapEmoji = (emoji) => {
+        if (!emoji || typeof emoji !== 'object') return null;
+        const id = emoji.id ? String(emoji.id) : '';
+        const name = emoji.name ? String(emoji.name) : '';
+        if (!id || !name) return null;
+        return {
+            id,
+            name,
+            animated: Boolean(emoji.animated)
+        };
+    };
+
+    draft.buttons = Array.isArray(builder.buttons)
+        ? builder.buttons.slice(0, EMBED_BUTTON_LIMIT).map((button) => ({
+            id: button.id || new Date().getTime().toString(16),
+            label: button.label ? String(button.label) : 'Button',
+            style: ['primary', 'success', 'danger', 'link', 'secondary'].includes(button.style)
+                ? button.style
+                : 'secondary',
+            action: ['none', 'role', 'channel', 'link'].includes(button.action)
+                ? button.action
+                : 'none',
+            targetId: button.targetId ? String(button.targetId) : null,
+            url: button.url ? String(button.url) : null,
+            replyMessage: button.replyMessage ? String(button.replyMessage) : '',
+            emoji: mapEmoji(button.emoji)
+        }))
+        : [];
+
+    draft.selectMenus = Array.isArray(builder.selectMenus)
+        ? builder.selectMenus.slice(0, EMBED_SELECT_LIMIT).map((menu) => ({
+            id: menu.id || new Date().getTime().toString(16),
+            placeholder: menu.placeholder ? String(menu.placeholder) : 'Choose an option',
+            minValues: Number.isFinite(Number(menu.minValues)) ? Number(menu.minValues) : 1,
+            maxValues: Number.isFinite(Number(menu.maxValues)) ? Number(menu.maxValues) : 1,
+            options: Array.isArray(menu.options)
+                ? menu.options.slice(0, EMBED_SELECT_OPTIONS_LIMIT).map((option) => ({
+                    id: option.id || crypto.randomUUID?.() || Math.random().toString(16).slice(2),
+                    label: option.label ? String(option.label) : 'Option',
+                    action: option.action === 'channel' ? 'channel' : 'role',
+                    targetId: option.targetId ? String(option.targetId) : null,
+                    replyMessage: option.replyMessage ? String(option.replyMessage) : '',
+                    emoji: mapEmoji(option.emoji)
+                }))
+                : []
+        }))
+        : [];
+
+    draft.lastMessage = builder.lastMessage && typeof builder.lastMessage === 'object'
+        ? {
+            channelId: builder.lastMessage.channelId || null,
+            webhookId: builder.lastMessage.webhookId || null,
+            webhookToken: builder.lastMessage.webhookToken || null,
+            messageId: builder.lastMessage.messageId || null,
+            lastSentAt: builder.lastMessage.lastSentAt || null
+        }
+        : {};
+
+    return draft;
+}
+
+function sanitizeEmbedPathSegment(segment) {
+    const arrayMatch = segment.match(/^(\w+)\[(\d+)\]$/);
+    if (arrayMatch) {
+        return {
+            key: arrayMatch[1],
+            index: Number(arrayMatch[2])
+        };
+    }
+    return { key: segment, index: null };
+}
+
+function setEmbedDraftValue(path, rawValue, options = {}) {
+    if (!embedBuilderDraft || !path) return;
+    const segments = path.split('.');
+    let target = embedBuilderDraft;
+
+    for (let i = 0; i < segments.length; i += 1) {
+        const { key, index } = sanitizeEmbedPathSegment(segments[i]);
+        if (!(key in target)) {
+            return;
+        }
+
+        if (index !== null) {
+            if (!Array.isArray(target[key]) || !target[key][index]) {
+                return;
+            }
+            if (i === segments.length - 1) {
+                target[key][index] = rawValue;
+            } else {
+                target = target[key][index];
+            }
+        } else if (i === segments.length - 1) {
+            target[key] = rawValue;
+        } else {
+            target = target[key];
+        }
+    }
+}
+
+function getEmbedDraftValue(path) {
+    if (!embedBuilderDraft || !path) return null;
+    const segments = path.split('.');
+    let target = embedBuilderDraft;
+
+    for (let i = 0; i < segments.length; i += 1) {
+        const { key, index } = sanitizeEmbedPathSegment(segments[i]);
+        if (!(key in target)) {
+            return null;
+        }
+
+        if (index !== null) {
+            const collection = target[key];
+            if (!Array.isArray(collection) || collection[index] === undefined) {
+                return null;
+            }
+            target = collection[index];
+        } else {
+            target = target[key];
+        }
+
+        if ((target === undefined || target === null) && i < segments.length - 1) {
+            return null;
+        }
+    }
+
+    return target;
+}
+
+function applyEmbedDraftUpdate(path, value, type = 'text') {
+    if (!embedBuilderDraft) return;
+    let nextValue = value;
+    switch (type) {
+        case 'boolean':
+            nextValue = Boolean(value);
+            break;
+        case 'number': {
+            const parsed = Number(value);
+            nextValue = Number.isFinite(parsed) ? parsed : 0;
+            break;
+        }
+        case 'color': {
+            nextValue = /^#?[0-9A-Fa-f]{6}$/.test(value)
+                ? value.startsWith('#') ? value : `#${value}`
+                : EMBED_COLOR_FALLBACK;
+            break;
+        }
+        default:
+            nextValue = String(value ?? '');
+    }
+
+    setEmbedDraftValue(path, nextValue);
+    renderEmbedBuilderPreview();
+    if (EMBED_MEDIA_FIELDS.has(path)) {
+        updateEmbedMediaCard(path, nextValue);
+        setEmbedMediaFeedback(path, '');
+    }
+    updateEmbedEditorFooter();
+    return nextValue;
+}
+
+function isEmbedDraftDirty() {
+    if (!embedBuilderDraft) return false;
+    if (!embedBuilderBaseline) return true;
+    return JSON.stringify(embedBuilderDraft) !== JSON.stringify(embedBuilderBaseline);
+}
+
+function formatRelativeTimestamp(value) {
+    if (!value) return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+function renderEmbedBuilderList() {
+    if (!embedListContainer) return;
+
+    if (!embedBuildersState.length) {
+        embedListContainer.innerHTML = '<div class="empty-state">No embed builders yet. Create one to get started.</div>';
+    } else {
+        const rows = embedBuildersState.map((builder) => {
+            const isActive = builder.id === embedBuilderActiveId;
+            const lastSent = formatRelativeTimestamp(builder.lastMessage?.lastSentAt);
+            const subtitleParts = [];
+            if (builder.embed?.enabled) subtitleParts.push('Embed on');
+            if (builder.buttons?.length) subtitleParts.push(`${builder.buttons.length} button${builder.buttons.length === 1 ? '' : 's'}`);
+            if (builder.selectMenus?.length) subtitleParts.push(`${builder.selectMenus.length} select`);
+            const subtitle = subtitleParts.length ? subtitleParts.join(' • ') : 'Message only';
+
+            return `
+                <article class="embed-builder-row${isActive ? ' embed-builder-row--active' : ''}" data-embed-action="select" data-embed-builder-id="${builder.id}">
+                    <div class="embed-builder-row__meta">
+                        <span class="embed-builder-row__title">${escapeHtml(builder.name || 'Untitled embed')}</span>
+                        <span class="embed-builder-row__subtitle">${escapeHtml(subtitle)}${lastSent ? ` • Last sent ${escapeHtml(lastSent)}` : ''}</span>
+                    </div>
+                    <div class="embed-builder-row__actions" data-embed-action-root>
+                        <button type="button" class="command-button ghost" data-embed-action="duplicate" data-embed-builder-id="${builder.id}">Duplicate</button>
+                        <button type="button" class="command-button" data-embed-action="delete" data-embed-builder-id="${builder.id}">Delete</button>
+                    </div>
+                </article>
+            `;
+        }).join('');
+        embedListContainer.innerHTML = rows;
+    }
+
+    if (embedCountLabel) {
+        embedCountLabel.textContent = `${Math.min(embedBuildersState.length, EMBED_BUILDER_LIMIT)} / ${EMBED_BUILDER_LIMIT}`;
+    }
+
+    if (embedCreateButton) {
+        embedCreateButton.disabled = embedBuildersState.length >= EMBED_BUILDER_LIMIT;
+    }
+}
+
+function filterEmojiPicker(pickerElement, query = '') {
+    if (!pickerElement) return;
+    const grid = pickerElement.querySelector('[data-emoji-grid]');
+    const emptyNotice = pickerElement.querySelector('[data-emoji-empty]');
+    if (!grid) return;
+
+    const normalized = query.trim().toLowerCase();
+    let visible = 0;
+
+    grid.querySelectorAll('.emoji-grid__item').forEach((item) => {
+        const name = (item.dataset.emojiName || '').toLowerCase();
+        const shouldShow = !normalized || name.includes(normalized);
+        item.hidden = !shouldShow;
+        if (shouldShow) {
+            visible += 1;
+        }
+    });
+
+    if (emptyNotice) {
+        emptyNotice.hidden = visible > 0;
+    }
+}
+
+function renderEmojiPicker(path, currentEmoji) {
+    const emojis = Array.isArray(guildResources.emojis) ? guildResources.emojis : [];
+
+    const selectedEmojiLabel = (() => {
+        if (!currentEmoji || !currentEmoji.id || !currentEmoji.name) {
+            return '<span class="emoji-picker__placeholder">No emoji selected</span>';
+        }
+        const format = currentEmoji.animated ? 'gif' : 'png';
+        const safeName = escapeHtml(currentEmoji.name);
+        return `
+            <span class="emoji-picker__preview">
+                <img src="https://cdn.discordapp.com/emojis/${escapeHtml(currentEmoji.id)}.${format}" alt=":${safeName}:" loading="lazy">
+                <span> :${safeName}:</span>
+            </span>
+        `;
+    })();
+
+    if (!emojis.length) {
+        return `
+            <div class="emoji-picker" data-embed-path="${path}">
+                <div class="emoji-picker__header">
+                    ${selectedEmojiLabel}
+                    <button type="button" class="emoji-picker__clear" data-embed-action="clear-emoji" data-embed-path="${path}">Clear</button>
+                </div>
+                <p class="emoji-picker__empty">No server emojis available.</p>
+            </div>
+        `;
+    }
+
+    const items = emojis.map((emoji) => {
+        const rawName = emoji?.name ? String(emoji.name) : 'emoji';
+        const emojiId = escapeHtml(emoji.id);
+        const emojiFormat = emoji.animated ? 'gif' : 'png';
+        const emojiUrl = escapeHtml(emoji.url || `https://cdn.discordapp.com/emojis/${emojiId}.${emojiFormat}`);
+        const displayName = escapeHtml(rawName);
+        const dataName = escapeHtml(rawName.toLowerCase());
+        return `
+            <button type="button" class="emoji-grid__item" data-embed-action="choose-emoji" data-embed-path="${path}" data-emoji-id="${emojiId}" data-emoji-name="${dataName}" data-emoji-animated="${emoji.animated ? '1' : '0'}">
+                <img src="${emojiUrl}" alt=":${displayName}:" loading="lazy">
+                <span>${displayName}</span>
+            </button>
+        `;
+    }).join('');
+
+    return `
+        <div class="emoji-picker" data-embed-path="${path}" data-emoji-picker>
+            <div class="emoji-picker__header">
+                ${selectedEmojiLabel}
+                <div class="emoji-picker__actions">
+                    <input type="text" class="emoji-picker__search" placeholder="Search emoji" maxlength="32" data-emoji-search>
+                    <button type="button" class="emoji-picker__clear" data-embed-action="clear-emoji" data-embed-path="${path}">Clear</button>
+                </div>
+            </div>
+            <div class="emoji-grid" data-emoji-grid>
+                ${items}
+            </div>
+            <div class="emoji-picker__empty" data-emoji-empty hidden>No emojis match that search.</div>
+        </div>
+    `;
+}
+
+function buildChannelOptions(selectedId = '') {
+    if (!guildResources.channels?.length) return '<option value="">No channels</option>';
+    return ['<option value="">Select channel</option>'].concat(
+        guildResources.channels
+            .filter((channel) => channel && (channel.type === 0 || channel.type === 5))
+            .map((channel) => `<option value="${channel.id}" ${channel.id === selectedId ? 'selected' : ''}>#${escapeHtml(channel.name)}</option>`)
+    ).join('');
+}
+
+function buildRoleOptions(selectedId = '') {
+    if (!guildResources.roles?.length) return '<option value="">No roles</option>';
+    return ['<option value="">Select role</option>'].concat(
+        guildResources.roles
+            .map((role) => `<option value="${role.id}" ${role.id === selectedId ? 'selected' : ''}>${escapeHtml(role.name)}</option>`)
+    ).join('');
+}
+
+function renderEmbedFieldEditor(field, index) {
+    const inlineLabel = field.inline ? 'Inline' : 'Block';
+    return `
+        <article class="embed-block-card embed-block-card--field" data-embed-field-index="${index}">
+            <header class="embed-block-card__header">
+                <div class="embed-block-card__summary">
+                    <span class="embed-block-card__eyebrow">Field ${index + 1}</span>
+                    <h4 class="embed-block-card__title">${escapeHtml(field.name || 'Field title')}</h4>
+                    <span class="embed-block-chip">${inlineLabel}</span>
+                </div>
+                <div class="embed-block-toolbar" role="group" aria-label="Field controls">
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="up" data-embed-action="move-field-up" data-embed-index="${index}" title="Move field up" aria-label="Move field up"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="down" data-embed-action="move-field-down" data-embed-index="${index}" title="Move field down" aria-label="Move field down"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn embed-block-toolbar__btn--danger" data-icon="remove" data-embed-action="remove-field" data-embed-index="${index}" title="Remove field" aria-label="Remove field"><span aria-hidden="true"></span></button>
+                </div>
+            </header>
+            <div class="embed-block-card__body">
+                <div class="embed-form-grid embed-form-grid--2">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Title</span>
+                        <input class="embed-input" type="text" maxlength="256" data-embed-field="embed.fields[${index}].name" value="${escapeHtml(field.name || '')}" required>
+                    </label>
+                    <label class="embed-form-control embed-form-control--inline">
+                        <span class="embed-form-label">Display</span>
+                        <button type="button" class="embed-inline-toggle ${field.inline ? 'is-active' : ''}" data-embed-action="toggle-field-inline" data-embed-index="${index}" aria-pressed="${field.inline ? 'true' : 'false'}">${inlineLabel}</button>
+                    </label>
+                </div>
+                <label class="embed-form-control embed-form-control--stack">
+                    <span class="embed-form-label">Value</span>
+                    <textarea class="embed-input embed-input--textarea" rows="3" maxlength="1024" data-embed-field="embed.fields[${index}].value" placeholder="Field value supports up to 1024 characters" required>${escapeHtml(field.value || '')}</textarea>
+                </label>
+            </div>
+        </article>
+    `;
+}
+
+function renderButtonRow(button, index) {
+    const styleLabels = {
+        primary: 'Primary',
+        secondary: 'Secondary',
+        success: 'Success',
+        danger: 'Danger',
+        link: 'Link'
+    };
+
+    let targetFieldMarkup = '';
+    if (button.action === 'role') {
+        targetFieldMarkup = `
+            <label class="embed-form-control">
+                <span class="embed-form-label">Role</span>
+                <select class="embed-input" data-embed-field="buttons[${index}].targetId">${buildRoleOptions(button.targetId)}</select>
+            </label>
+        `;
+    } else if (button.action === 'channel') {
+        targetFieldMarkup = `
+            <label class="embed-form-control">
+                <span class="embed-form-label">Channel</span>
+                <select class="embed-input" data-embed-field="buttons[${index}].targetId">${buildChannelOptions(button.targetId)}</select>
+            </label>
+        `;
+    } else if (button.action === 'link') {
+        targetFieldMarkup = `
+            <label class="embed-form-control">
+                <span class="embed-form-label">URL</span>
+                <input class="embed-input" type="url" data-embed-field="buttons[${index}].url" value="${escapeHtml(button.url || '')}" placeholder="https://..." required>
+            </label>
+        `;
+    }
+
+    return `
+        <article class="embed-block-card embed-block-card--button" data-embed-button-index="${index}">
+            <header class="embed-block-card__header">
+                <div class="embed-block-card__summary">
+                    <span class="embed-block-card__eyebrow">Button ${index + 1}</span>
+                    <h4 class="embed-block-card__title">${escapeHtml(button.label || 'New button')}</h4>
+                    <span class="embed-block-chip">${styleLabels[button.style] || 'Secondary'}</span>
+                </div>
+                <div class="embed-block-toolbar" role="group" aria-label="Button controls">
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="up" data-embed-action="move-button-up" data-embed-index="${index}" title="Move button up" aria-label="Move button up"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="down" data-embed-action="move-button-down" data-embed-index="${index}" title="Move button down" aria-label="Move button down"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn embed-block-toolbar__btn--danger" data-icon="remove" data-embed-action="remove-button" data-embed-index="${index}" title="Remove button" aria-label="Remove button"><span aria-hidden="true"></span></button>
+                </div>
+            </header>
+            <div class="embed-block-card__body">
+                <div class="embed-form-grid embed-form-grid--3">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Label</span>
+                        <input class="embed-input" type="text" maxlength="80" data-embed-field="buttons[${index}].label" value="${escapeHtml(button.label || '')}" required>
+                    </label>
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Style</span>
+                        <select class="embed-input" data-embed-field="buttons[${index}].style">
+                            ${['primary', 'secondary', 'success', 'danger', 'link'].map((style) => `<option value="${style}" ${button.style === style ? 'selected' : ''}>${styleLabels[style]}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Action</span>
+                        <select class="embed-input" data-embed-field="buttons[${index}].action">
+                            ${['none', 'role', 'channel', 'link'].map((action) => `<option value="${action}" ${button.action === action ? 'selected' : ''}>${action === 'none' ? 'No action' : action[0].toUpperCase() + action.slice(1)}</option>`).join('')}
+                        </select>
+                    </label>
+                </div>
+                ${targetFieldMarkup ? `<div class="embed-form-grid embed-form-grid--1">${targetFieldMarkup}</div>` : ''}
+                <label class="embed-form-control embed-form-control--stack">
+                    <span class="embed-form-label">Reply message <span class="embed-form-hint">Optional</span></span>
+                    <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="buttons[${index}].replyMessage" placeholder="Message sent when this button is used">${escapeHtml(button.replyMessage || '')}</textarea>
+                </label>
+                <div class="embed-form-control">
+                    <span class="embed-form-label">Emoji</span>
+                    ${renderEmojiPicker(`buttons[${index}].emoji`, button.emoji)}
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderSelectOption(option, menuIndex, optionIndex) {
+    const targetField = option.action === 'channel'
+        ? `<label class="embed-form-control"><span class="embed-form-label">Channel</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId">${buildChannelOptions(option.targetId)}</select></label>`
+        : `<label class="embed-form-control"><span class="embed-form-label">Role</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId">${buildRoleOptions(option.targetId)}</select></label>`;
+
+    return `
+        <article class="embed-option-card" data-embed-option-index="${optionIndex}">
+            <header class="embed-option-card__header">
+                <div class="embed-option-card__summary">
+                    <span class="embed-option-card__eyebrow">Option ${optionIndex + 1}</span>
+                    <h5 class="embed-option-card__title">${escapeHtml(option.label || 'Option')}</h5>
+                </div>
+                <button type="button" class="embed-block-toolbar__btn embed-block-toolbar__btn--danger" data-icon="remove" data-embed-action="remove-option" data-embed-menu-index="${menuIndex}" data-embed-option-index="${optionIndex}" title="Remove option" aria-label="Remove option"><span aria-hidden="true"></span></button>
+            </header>
+            <div class="embed-option-card__body">
+                <div class="embed-form-grid embed-form-grid--3">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Label</span>
+                        <input class="embed-input" type="text" maxlength="100" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].label" value="${escapeHtml(option.label || '')}" required>
+                    </label>
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Action</span>
+                        <select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].action">
+                            <option value="role" ${option.action === 'role' ? 'selected' : ''}>Give role</option>
+                            <option value="channel" ${option.action === 'channel' ? 'selected' : ''}>Send to channel</option>
+                        </select>
+                    </label>
+                    ${targetField}
+                </div>
+                <label class="embed-form-control embed-form-control--stack">
+                    <span class="embed-form-label">Reply message</span>
+                    <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].replyMessage" placeholder="Message sent when this option is chosen" required>${escapeHtml(option.replyMessage || '')}</textarea>
+                </label>
+                <div class="embed-form-control">
+                    <span class="embed-form-label">Emoji</span>
+                    ${renderEmojiPicker(`selectMenus[${menuIndex}].options[${optionIndex}].emoji`, option.emoji)}
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderSelectMenu(menu, index) {
+    const optionsHtml = menu.options && menu.options.length
+        ? menu.options.map((option, optionIndex) => renderSelectOption(option, index, optionIndex)).join('')
+        : '<div class="embed-empty-state embed-empty-state--inline">No options yet. Add at least one option.</div>';
+
+    const addDisabled = menu.options.length >= EMBED_SELECT_OPTIONS_LIMIT;
+
+    return `
+        <article class="embed-block-card embed-block-card--select" data-embed-select-index="${index}">
+            <header class="embed-block-card__header">
+                <div class="embed-block-card__summary">
+                    <span class="embed-block-card__eyebrow">Select menu ${index + 1}</span>
+                    <h4 class="embed-block-card__title">${escapeHtml(menu.placeholder || 'Choose an option')}</h4>
+                    <span class="embed-block-chip">${menu.options.length} option${menu.options.length === 1 ? '' : 's'}</span>
+                </div>
+                <div class="embed-block-toolbar" role="group" aria-label="Select menu controls">
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="up" data-embed-action="move-select-up" data-embed-index="${index}" title="Move select menu up" aria-label="Move select menu up"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn" data-icon="down" data-embed-action="move-select-down" data-embed-index="${index}" title="Move select menu down" aria-label="Move select menu down"><span aria-hidden="true"></span></button>
+                    <button type="button" class="embed-block-toolbar__btn embed-block-toolbar__btn--danger" data-icon="remove" data-embed-action="remove-select" data-embed-index="${index}" title="Remove select menu" aria-label="Remove select menu"><span aria-hidden="true"></span></button>
+                </div>
+            </header>
+            <div class="embed-block-card__body">
+                <div class="embed-form-grid embed-form-grid--3">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Placeholder</span>
+                        <input class="embed-input" type="text" maxlength="150" data-embed-field="selectMenus[${index}].placeholder" value="${escapeHtml(menu.placeholder || '')}" required>
+                    </label>
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Min values</span>
+                        <input class="embed-input" type="number" min="1" max="25" data-embed-field="selectMenus[${index}].minValues" data-embed-type="number" value="${escapeHtml(String(menu.minValues ?? 1))}">
+                    </label>
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Max values</span>
+                        <input class="embed-input" type="number" min="1" max="25" data-embed-field="selectMenus[${index}].maxValues" data-embed-type="number" value="${escapeHtml(String(menu.maxValues ?? 1))}">
+                    </label>
+                </div>
+                <div class="embed-option-list">
+                    ${optionsHtml}
+                </div>
+                <button type="button" class="embed-add-button" data-embed-action="add-option" data-embed-index="${index}" ${addDisabled ? 'disabled' : ''}>Add option</button>
+            </div>
+        </article>
+    `;
+}
+
+function escapeCssSelector(value) {
+    if (typeof value !== 'string') return '';
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+        return CSS.escape(value);
+    }
+    return value.replace(/([\s!"#$%&'()*+,./:;<=>?@[\]^`{|}~])/g, '\\$1');
+}
+
+function getEmbedMediaCard(path) {
+    if (!embedEditorContainer || !path) return null;
+    const safe = escapeCssSelector(path);
+    return embedEditorContainer.querySelector(`[data-embed-media-field="${safe}"]`);
+}
+
+function setEmbedMediaFeedback(path, message = '', tone = 'neutral') {
+    const card = getEmbedMediaCard(path);
+    if (!card) return;
+    const feedback = card.querySelector('[data-embed-media-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    feedback.classList.remove('is-success', 'is-error');
+    if (tone === 'success') {
+        feedback.classList.add('is-success');
+    } else if (tone === 'error') {
+        feedback.classList.add('is-error');
+    }
+}
+
+function setEmbedMediaUploading(path, uploading) {
+    const card = getEmbedMediaCard(path);
+    if (!card) return;
+    if (uploading) {
+        card.dataset.uploading = 'true';
+    } else {
+        delete card.dataset.uploading;
+    }
+
+    const uploadButton = card.querySelector('[data-embed-action="trigger-upload"]');
+    if (uploadButton) {
+        if (!uploadButton.dataset.uploadLabel) {
+            uploadButton.dataset.uploadLabel = uploadButton.textContent.trim();
+        }
+        uploadButton.textContent = uploading ? 'Uploading…' : uploadButton.dataset.uploadLabel;
+    }
+
+    const removeButton = card.querySelector('[data-embed-action="clear-media"]');
+    if (removeButton) {
+        if (uploading) {
+            removeButton.disabled = true;
+        } else {
+            const currentValue = getEmbedDraftValue(path);
+            removeButton.disabled = !currentValue;
+        }
+    }
+}
+
+function updateEmbedMediaCard(path, value) {
+    const card = getEmbedMediaCard(path);
+    if (!card) return;
+    const resolvedValue = value !== undefined ? value : getEmbedDraftValue(path);
+    const preview = card.querySelector('[data-embed-media-preview]');
+    if (preview) {
+        if (resolvedValue) {
+            const label = card.dataset.embedMediaLabel || 'Embed media preview';
+            preview.innerHTML = `<img src="${escapeHtml(resolvedValue)}" alt="${escapeHtml(label)}" loading="lazy">`;
+            preview.removeAttribute('data-empty');
+        } else {
+            preview.innerHTML = '<span class="embed-media-preview__placeholder">No image selected</span>';
+            preview.setAttribute('data-empty', '');
+        }
+    }
+
+    const removeButton = card.querySelector('[data-embed-action="clear-media"]');
+    if (removeButton) {
+        removeButton.disabled = !resolvedValue;
+    }
+
+    const uploadButton = card.querySelector('[data-embed-action="trigger-upload"]');
+    if (uploadButton && uploadButton.dataset.uploadLabel) {
+        uploadButton.textContent = uploadButton.dataset.uploadLabel;
+    }
+
+    const safePath = escapeCssSelector(path);
+    const urlInput = card.querySelector(`[data-embed-field="${safePath}"]`);
+    if (urlInput && urlInput.value !== (resolvedValue || '')) {
+        urlInput.value = resolvedValue || '';
+    }
+}
+
+function renderEmbedMediaControl({ field, value, heading, hint = '', buttonLabel = 'Upload image', aspect = 'square', shape = 'square' }) {
+    const escapedField = escapeHtml(field);
+    const previewClasses = ['embed-media-preview'];
+    if (aspect === 'landscape') {
+        previewClasses.push('embed-media-preview--landscape');
+    } else {
+        previewClasses.push('embed-media-preview--square');
+    }
+    if (shape === 'circle') {
+        previewClasses.push('embed-media-preview--circle');
+    }
+
+    const hasValue = Boolean(value);
+    const previewHtml = hasValue
+        ? `<img src="${escapeHtml(value)}" alt="${escapeHtml(heading)}" loading="lazy">`
+        : '<span class="embed-media-preview__placeholder">No image selected</span>';
+
+    return `
+        <div class="embed-media-control" data-embed-media-field="${escapedField}" data-embed-media-label="${escapeHtml(heading)}">
+            <header class="embed-media-control__header">
+                <span>${escapeHtml(heading)}</span>
+                ${hint ? `<p>${escapeHtml(hint)}</p>` : ''}
+            </header>
+            <div class="embed-media-control__body">
+                <div class="${previewClasses.join(' ')}" data-embed-media-preview ${hasValue ? '' : 'data-empty'}>
+                    ${previewHtml}
+                </div>
+                <div class="embed-media-control__inputs">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Image URL</span>
+                        <input class="embed-input" type="url" data-embed-field="${escapedField}" value="${escapeHtml(value || '')}" placeholder="https://...">
+                    </label>
+                    <div class="embed-media-actions">
+                        <button type="button" class="embed-media-button" data-embed-action="trigger-upload" data-embed-path="${escapedField}" data-upload-label="${escapeHtml(buttonLabel)}">${escapeHtml(buttonLabel)}</button>
+                        <button type="button" class="embed-media-button embed-media-button--ghost" data-embed-action="clear-media" data-embed-path="${escapedField}" ${hasValue ? '' : 'disabled'}>Remove</button>
+                        <input type="file" accept="image/*" data-embed-upload-input data-embed-path="${escapedField}" hidden>
+                    </div>
+                    <p class="embed-media-feedback" data-embed-media-feedback></p>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderEmbedBuilderEditor() {
+    if (!embedEditorContainer) return;
+
+    if (!embedBuilderDraft) {
+        embedEditorContainer.innerHTML = '';
+        if (embedEditorPlaceholder) {
+            embedEditorPlaceholder.hidden = false;
+        }
+        return;
+    }
+
+    if (embedEditorPlaceholder) {
+        embedEditorPlaceholder.hidden = true;
+    }
+
+    ensureEmbedDraftArrays();
+
+    const embedEnabled = Boolean(embedBuilderDraft.embed?.enabled);
+    const buttonCount = embedBuilderDraft.buttons?.length || 0;
+    const selectCount = embedBuilderDraft.selectMenus?.length || 0;
+    const fieldCount = embedBuilderDraft.embed?.fields?.length || 0;
+
+    const buttonsHtml = buttonCount
+        ? embedBuilderDraft.buttons.map((button, index) => renderButtonRow(button, index)).join('')
+        : '<div class="embed-empty-state">No buttons yet. Add up to five interactive buttons.</div>';
+
+    const selectMenusHtml = selectCount
+        ? embedBuilderDraft.selectMenus.map((menu, index) => renderSelectMenu(menu, index)).join('')
+        : '<div class="embed-empty-state">No select menus yet. Add dropdowns for multi-option interactions.</div>';
+
+    let rawFieldsHtml = '';
+    if (fieldCount) {
+        rawFieldsHtml = embedBuilderDraft.embed.fields.map((field, index) => renderEmbedFieldEditor(field, index)).join('');
+    } else if (embedEnabled) {
+        rawFieldsHtml = '<div class="embed-empty-state embed-empty-state--inline">No embed fields yet. Add up to twenty-five title/value pairs.</div>';
+    } else {
+        rawFieldsHtml = '<div class="embed-empty-state embed-empty-state--inline">Enable the embed to manage fields.</div>';
+    }
+
+    const fieldsHtml = `
+        <fieldset class="embed-panel__fieldset embed-panel__fieldset--list ${embedEnabled ? '' : 'is-disabled'}" ${embedEnabled ? '' : 'disabled'}>
+            ${rawFieldsHtml}
+        </fieldset>
+    `;
+
+    const canAddButton = buttonCount < EMBED_BUTTON_LIMIT;
+    const canAddSelect = selectCount < EMBED_SELECT_LIMIT;
+    const canAddField = fieldCount < EMBED_FIELD_LIMIT;
+
+    const embedFieldsetClasses = ['embed-panel__fieldset', 'embed-panel__fieldset--sections'];
+    if (!embedEnabled) {
+        embedFieldsetClasses.push('is-disabled');
+    }
+    const embedFieldsetAttributes = embedEnabled ? '' : 'disabled';
+    embedEditorContainer.innerHTML = `
+        <form class="embed-editor-layout" data-embed-form>
+            <section class="embed-panel embed-panel--general">
+                <header class="embed-panel__header">
+                    <div>
+                        <span class="embed-panel__eyebrow">General</span>
+                        <h3 class="embed-panel__title">Message content</h3>
+                        <p class="embed-panel__hint">Give the builder a name and optional plain-text message that appears above the embed.</p>
+                    </div>
+                </header>
+                <div class="embed-panel__body">
+                    <div class="embed-form-grid embed-form-grid--2">
+                        <label class="embed-form-control">
+                            <span class="embed-form-label">Builder name</span>
+                            <input class="embed-input" type="text" maxlength="100" data-embed-field="name" value="${escapeHtml(embedBuilderDraft.name || '')}" required>
+                        </label>
+                        <label class="embed-form-control embed-form-control--meta">
+                            <span class="embed-form-label">Status</span>
+                            <span class="embed-form-static">${embedBuilderDraft.id ? 'Saved builder' : 'Unsaved draft'}</span>
+                        </label>
+                    </div>
+                    <label class="embed-form-control embed-form-control--stack">
+                        <span class="embed-form-label">Message content <span class="embed-form-hint">Optional</span></span>
+                        <textarea class="embed-input embed-input--textarea" rows="4" maxlength="2000" data-embed-field="message" placeholder="Message content sent alongside the embed">${escapeHtml(embedBuilderDraft.message || '')}</textarea>
+                    </label>
+                </div>
+            </section>
+
+            <section class="embed-panel embed-panel--embed">
+                <header class="embed-panel__header">
+                    <div>
+                        <span class="embed-panel__eyebrow">Embed</span>
+                        <h3 class="embed-panel__title">Embed appearance</h3>
+                        <p class="embed-panel__hint">Control the title, colour, description, and metadata shown inside the Discord embed.</p>
+                    </div>
+                    <label class="embed-switch">
+                        <input type="checkbox" data-embed-field="embed.enabled" data-embed-type="boolean" ${embedEnabled ? 'checked' : ''}>
+                        <span>Enable embed</span>
+                    </label>
+                </header>
+                <fieldset class="${embedFieldsetClasses.join(' ')}" ${embedFieldsetAttributes}>
+                    <div class="embed-meta-grid">
+                        <article class="embed-meta-card embed-meta-card--content">
+                            <div class="embed-meta-card__header">
+                                <span class="embed-meta-card__title">Title & description</span>
+                                <p class="embed-meta-card__hint">Matches Discord’s embed composer for quick transfer.</p>
+                            </div>
+                            <div class="embed-meta-card__fields embed-meta-card__fields--split">
+                                <label class="embed-form-control">
+                                    <span class="embed-form-label">Title</span>
+                                    <input class="embed-input" type="text" maxlength="256" data-embed-field="embed.title" value="${escapeHtml(embedBuilderDraft.embed.title || '')}">
+                                </label>
+                                <label class="embed-form-control">
+                                    <span class="embed-form-label">Colour</span>
+                                    <input class="embed-input embed-input--color" type="color" data-embed-field="embed.color" data-embed-type="color" value="${escapeHtml(embedBuilderDraft.embed.color || EMBED_COLOR_FALLBACK)}">
+                                </label>
+                            </div>
+                            <label class="embed-form-control embed-form-control--stack">
+                                <span class="embed-form-label">Description</span>
+                                <textarea class="embed-input embed-input--textarea" rows="4" maxlength="4096" data-embed-field="embed.description" placeholder="Embed description">${escapeHtml(embedBuilderDraft.embed.description || '')}</textarea>
+                            </label>
+                        </article>
+
+                        <article class="embed-meta-card embed-meta-card--author">
+                            <div class="embed-meta-card__header">
+                                <span class="embed-meta-card__title">Author</span>
+                                <p class="embed-meta-card__hint">Optional metadata that appears above your embed content.</p>
+                            </div>
+                            <div class="embed-meta-card__fields embed-meta-card__fields--split">
+                                <label class="embed-form-control">
+                                    <span class="embed-form-label">Author name</span>
+                                    <input class="embed-input" type="text" maxlength="256" data-embed-field="embed.authorName" value="${escapeHtml(embedBuilderDraft.embed.authorName || '')}">
+                                </label>
+                            </div>
+                            ${renderEmbedMediaControl({
+                                field: 'embed.authorIcon',
+                                value: embedBuilderDraft.embed.authorIcon,
+                                heading: 'Author icon',
+                                hint: 'Shown to the left of the author name.',
+                                buttonLabel: 'Upload icon',
+                                aspect: 'square',
+                                shape: 'circle'
+                            })}
+                        </article>
+
+                        <article class="embed-meta-card embed-meta-card--images">
+                            <div class="embed-meta-card__header">
+                                <span class="embed-meta-card__title">Images</span>
+                                <p class="embed-meta-card__hint">Upload or link visuals exactly where Discord shows them.</p>
+                            </div>
+                            ${renderEmbedMediaControl({
+                                field: 'embed.thumbnail',
+                                value: embedBuilderDraft.embed.thumbnail,
+                                heading: 'Thumbnail',
+                                hint: 'Appears on the right edge of the embed.',
+                                buttonLabel: 'Upload thumbnail',
+                                aspect: 'square'
+                            })}
+                            ${renderEmbedMediaControl({
+                                field: 'embed.image',
+                                value: embedBuilderDraft.embed.image,
+                                heading: 'Main image',
+                                hint: 'Large banner shown beneath your embed content.',
+                                buttonLabel: 'Upload image',
+                                aspect: 'landscape'
+                            })}
+                        </article>
+
+                        <article class="embed-meta-card embed-meta-card--footer">
+                            <div class="embed-meta-card__header">
+                                <span class="embed-meta-card__title">Footer</span>
+                                <p class="embed-meta-card__hint">Displayed at the base of the embed to add signature text.</p>
+                            </div>
+                            <div class="embed-meta-card__fields">
+                                <label class="embed-form-control">
+                                    <span class="embed-form-label">Footer text</span>
+                                    <input class="embed-input" type="text" maxlength="2048" data-embed-field="embed.footerText" value="${escapeHtml(embedBuilderDraft.embed.footerText || '')}">
+                                </label>
+                            </div>
+                            ${renderEmbedMediaControl({
+                                field: 'embed.footerIcon',
+                                value: embedBuilderDraft.embed.footerIcon,
+                                heading: 'Footer icon',
+                                hint: 'Sits beside the footer text in Discord.',
+                                buttonLabel: 'Upload icon',
+                                aspect: 'square',
+                                shape: 'circle'
+                            })}
+                        </article>
+                    </div>
+                </fieldset>
+            </section>
+
+            <section class="embed-panel embed-panel--fields">
+                <header class="embed-panel__header">
+                    <div>
+                        <span class="embed-panel__eyebrow">Fields</span>
+                        <h3 class="embed-panel__title">Embed fields</h3>
+                        <p class="embed-panel__hint">Add up to twenty-five title/value pairs. Inline fields sit next to each other just like Discord.</p>
+                    </div>
+                    <button type="button" class="embed-add-button" data-embed-action="add-field" ${embedEnabled && canAddField ? '' : 'disabled'}>Add field</button>
+                </header>
+                <div class="embed-panel__body">
+                    ${fieldsHtml}
+                </div>
+            </section>
+
+            <section class="embed-panel embed-panel--components">
+                <header class="embed-panel__header">
+                    <div>
+                        <span class="embed-panel__eyebrow">Components</span>
+                        <h3 class="embed-panel__title">Interactive components</h3>
+                        <p class="embed-panel__hint">Create Discord buttons and select menus to let members take action straight from the message.</p>
+                    </div>
+                </header>
+                <div class="embed-panel__body embed-panel__body--split">
+                    <div class="embed-panel__group">
+                        <div class="embed-panel__group-header">
+                            <h4>Buttons</h4>
+                            <button type="button" class="embed-add-button" data-embed-action="add-button" ${canAddButton ? '' : 'disabled'}>Add button</button>
+                        </div>
+                        <div class="embed-component-column">
+                            ${buttonsHtml}
+                        </div>
+                    </div>
+                    <div class="embed-panel__group">
+                        <div class="embed-panel__group-header">
+                            <h4>Select menus</h4>
+                            <button type="button" class="embed-add-button" data-embed-action="add-select" ${canAddSelect ? '' : 'disabled'}>Add select menu</button>
+                        </div>
+                        <div class="embed-component-column">
+                            ${selectMenusHtml}
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <footer class="embed-editor-actions">
+                <div class="embed-editor-actions__status" data-embed-footer-status></div>
+                <div class="embed-editor-actions__buttons">
+                    <button type="button" class="embed-editor-button embed-editor-button--ghost" data-embed-action="reset" ${embedBuilderBaseline ? '' : 'disabled'}>Reset changes</button>
+                    <button type="button" class="embed-editor-button embed-editor-button--primary" data-embed-action="save" ${isEmbedDraftDirty() ? '' : 'disabled'}>${embedBuilderDraft.id ? 'Save changes' : 'Create builder'}</button>
+                </div>
+            </footer>
+        </form>
+    `;
+}
+
+function updateEmbedEditorFooter(message = '', tone = 'neutral') {
+    const footer = embedEditorContainer?.querySelector('[data-embed-footer-status]');
+    if (!footer) return;
+    footer.textContent = message;
+    footer.classList.remove('success', 'error');
+    if (tone === 'success') {
+        footer.classList.add('success');
+    } else if (tone === 'error') {
+        footer.classList.add('error');
+    }
+
+    const saveButton = embedEditorContainer?.querySelector('[data-embed-action="save"]');
+    if (saveButton) {
+        saveButton.disabled = embedBuilderSaving || !isEmbedDraftDirty();
+    }
+
+    const resetButton = embedEditorContainer?.querySelector('[data-embed-action="reset"]');
+    if (resetButton) {
+        resetButton.disabled = embedBuilderSaving || !embedBuilderBaseline || !isEmbedDraftDirty();
+    }
+}
+
+function renderEmbedBuilderPreview() {
+    if (!embedPreviewContainer) return;
+
+    closeAllPreviewSelects();
+
+    const timestampLabel = (() => {
+        const now = new Date();
+        const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return `Today at ${time}`;
+    })();
+
+    if (embedPreviewUsername) {
+        embedPreviewUsername.textContent = guildName?.textContent || 'Vice Store';
+    }
+
+    if (embedPreviewTimestamp) {
+        embedPreviewTimestamp.textContent = timestampLabel;
+    }
+
+    if (embedPreviewAvatar) {
+        const avatarSrc = guildAvatar?.src || embedPreviewAvatar.getAttribute('src') || 'https://cdn.discordapp.com/embed/avatars/0.png';
+        embedPreviewAvatar.src = avatarSrc;
+    }
+
+    const placeholderHtml = '<p class="discord-message__placeholder">Preview your message content here.</p>';
+
+    if (!embedBuilderDraft) {
+        if (embedPreviewContent) {
+            embedPreviewContent.innerHTML = placeholderHtml;
+        }
+        if (embedPreviewEmbed) {
+            embedPreviewEmbed.hidden = true;
+            embedPreviewEmbed.innerHTML = '';
+        }
+        if (embedPreviewComponents) {
+            embedPreviewComponents.hidden = true;
+            embedPreviewComponents.innerHTML = '';
+        }
+        return;
+    }
+
+    ensureEmbedDraftArrays();
+
+    if (embedPreviewContent) {
+        if (embedBuilderDraft.message) {
+            const content = escapeHtml(embedBuilderDraft.message).replace(/\n/g, '<br>');
+            embedPreviewContent.innerHTML = `<p>${content}</p>`;
+        } else {
+            embedPreviewContent.innerHTML = placeholderHtml;
+        }
+    }
+
+    const renderEmojiImage = (emoji) => {
+        if (!emoji || !emoji.id || !emoji.name) return '';
+        const format = emoji.animated ? 'gif' : 'png';
+        return `<img src="https://cdn.discordapp.com/emojis/${escapeHtml(emoji.id)}.${format}" alt=":${escapeHtml(emoji.name)}:" loading="lazy">`;
+    };
+
+    const normalizeEmbedColor = (color) => {
+        if (typeof color !== 'string' || !color) return EMBED_COLOR_FALLBACK;
+        const trimmed = color.trim();
+        if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
+            return trimmed;
+        }
+        const hex = trimmed.replace(/[^0-9A-Fa-f]/g, '');
+        if (hex.length === 6) {
+            return `#${hex}`;
+        }
+        return EMBED_COLOR_FALLBACK;
+    };
+
+    const embedData = embedBuilderDraft.embed || {};
+    if (embedPreviewEmbed) {
+        if (embedData.enabled) {
+            const parts = [];
+
+            if (embedData.authorName || embedData.authorIcon) {
+                const authorIcon = embedData.authorIcon ? `<img src="${escapeHtml(embedData.authorIcon)}" alt="Author icon" loading="lazy">` : '';
+                parts.push(`
+                    <div class="discord-embed__author">
+                        ${authorIcon}
+                        <span>${escapeHtml(embedData.authorName || '')}</span>
+                    </div>
+                `);
+            }
+
+            if (embedData.title) {
+                parts.push(`<div class="discord-embed__title">${escapeHtml(embedData.title)}</div>`);
+            }
+
+            if (embedData.description) {
+                parts.push(`<div class="discord-embed__description">${escapeHtml(embedData.description).replace(/\n/g, '<br>')}</div>`);
+            }
+
+            const embedFields = Array.isArray(embedData.fields)
+                ? embedData.fields.filter((field) => field && (field.name || field.value))
+                : [];
+
+            if (embedFields.length) {
+                const rows = [];
+                const inlineBuffer = [];
+
+                const flushInlineBuffer = () => {
+                    if (!inlineBuffer.length) return;
+                    const rowHtml = inlineBuffer.map((field) => `
+                        <div class="discord-embed__field discord-embed__field--inline">
+                            <div class="discord-embed__field-name">${escapeHtml(field.name)}</div>
+                            <div class="discord-embed__field-value">${escapeHtml(field.value).replace(/\n/g, '<br>')}</div>
+                        </div>
+                    `).join('');
+                    rows.push(`<div class="discord-embed__field-row">${rowHtml}</div>`);
+                    inlineBuffer.length = 0;
+                };
+
+                embedFields.forEach((field) => {
+                    const sanitized = {
+                        name: field.name ? String(field.name) : '',
+                        value: field.value ? String(field.value) : '',
+                        inline: Boolean(field.inline)
+                    };
+
+                    if (!sanitized.name && !sanitized.value) {
+                        return;
+                    }
+
+                    if (sanitized.inline) {
+                        inlineBuffer.push(sanitized);
+                        if (inlineBuffer.length === 3) {
+                            flushInlineBuffer();
+                        }
+                    } else {
+                        flushInlineBuffer();
+                        rows.push(`
+                            <div class="discord-embed__field">
+                                <div class="discord-embed__field-name">${escapeHtml(sanitized.name || 'Field')}</div>
+                                <div class="discord-embed__field-value">${escapeHtml(sanitized.value || '').replace(/\n/g, '<br>')}</div>
+                            </div>
+                        `);
+                    }
+                });
+
+                flushInlineBuffer();
+
+                if (rows.length) {
+                    parts.push(`<div class="discord-embed__fields">${rows.join('')}</div>`);
+                }
+            }
+
+            if (embedData.image) {
+                parts.push(`
+                    <div class="discord-embed__image">
+                        <img src="${escapeHtml(embedData.image)}" alt="Embed image" loading="lazy">
+                    </div>
+                `);
+            }
+
+            if (embedData.footerText || embedData.footerIcon) {
+                const footerIcon = embedData.footerIcon ? `<img src="${escapeHtml(embedData.footerIcon)}" alt="Footer icon" loading="lazy">` : '';
+                parts.push(`
+                    <div class="discord-embed__footer">
+                        ${footerIcon}
+                        <span>${escapeHtml(embedData.footerText || '')}</span>
+                    </div>
+                `);
+            }
+
+            const thumbnailHtml = embedData.thumbnail
+                ? `<div class="discord-embed__thumbnail"><img src="${escapeHtml(embedData.thumbnail)}" alt="Embed thumbnail" loading="lazy"></div>`
+                : '';
+
+            embedPreviewEmbed.innerHTML = `
+                <div class="discord-embed" style="--discord-embed-accent:${normalizeEmbedColor(embedData.color)};">
+                    <div class="discord-embed__inner">
+                        ${parts.join('') || '<div class="discord-embed__description">No embed content.</div>'}
+                    </div>
+                    ${thumbnailHtml}
+                </div>
+            `;
+            embedPreviewEmbed.hidden = false;
+        } else {
+            embedPreviewEmbed.hidden = true;
+            embedPreviewEmbed.innerHTML = '';
+        }
+    }
+
+    if (embedPreviewComponents) {
+        const componentRows = [];
+
+        if (Array.isArray(embedBuilderDraft.buttons) && embedBuilderDraft.buttons.length) {
+            const buttonHtml = embedBuilderDraft.buttons.slice(0, EMBED_BUTTON_LIMIT).map((button) => {
+                const style = ['primary', 'secondary', 'success', 'danger', 'link'].includes(button.style)
+                    ? button.style
+                    : 'secondary';
+                const emoji = renderEmojiImage(button.emoji);
+                const label = escapeHtml(button.label || 'Button');
+                return `<button type="button" class="discord-button discord-button--${style}">${emoji}<span>${label}</span></button>`;
+            }).join('');
+            componentRows.push(`<div class="discord-component-row">${buttonHtml}</div>`);
+        }
+
+        if (Array.isArray(embedBuilderDraft.selectMenus) && embedBuilderDraft.selectMenus.length) {
+            embedBuilderDraft.selectMenus.slice(0, EMBED_SELECT_LIMIT).forEach((menu) => {
+                const placeholderText = escapeHtml(menu.placeholder || 'Select an option');
+                const minRaw = Number(menu.minValues);
+                const maxRaw = Number(menu.maxValues);
+                const min = Number.isFinite(minRaw) && minRaw > 0 ? minRaw : 1;
+                const max = Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : 1;
+                const [minLabel, maxLabel] = min <= max ? [min, max] : [max, min];
+                const rangeLabel = minLabel === maxLabel
+                    ? `Select ${minLabel}`
+                    : `Select ${minLabel}-${maxLabel}`;
+                const options = Array.isArray(menu.options)
+                    ? menu.options.slice(0, EMBED_SELECT_OPTIONS_LIMIT)
+                    : [];
+                const hasOptions = options.length > 0;
+                const optionItems = hasOptions
+                    ? options.map((option) => {
+                        const emojiHtml = renderEmojiImage(option.emoji);
+                        const labelText = escapeHtml(option.label || 'Option');
+                        const descriptionText = option.description ? escapeHtml(option.description) : '';
+                        return `
+                            <button type="button" class="discord-select__option" role="option" aria-selected="false">
+                                ${emojiHtml ? `<span class="discord-select__option-emoji">${emojiHtml}</span>` : ''}
+                                <span class="discord-select__option-text">
+                                    <span class="discord-select__option-label">${labelText}</span>
+                                    ${descriptionText ? `<span class="discord-select__option-description">${descriptionText}</span>` : ''}
+                                </span>
+                                <span class="discord-select__option-check" aria-hidden="true"></span>
+                            </button>
+                        `;
+                    }).join('')
+                    : '<div class="discord-select__empty">No options added yet</div>';
+
+                const maxSelections = Math.max(maxLabel, 1);
+                const metaLabel = hasOptions
+                    ? `0/${maxSelections}`
+                    : 'No options added yet';
+
+                componentRows.push(`
+                    <div class="discord-select${hasOptions ? '' : ' is-disabled'}" data-preview-select data-preview-select-min="${minLabel}" data-preview-select-max="${maxSelections}" data-preview-placeholder="${placeholderText}">
+                        <button type="button" class="discord-select__trigger" data-preview-select-trigger ${hasOptions ? '' : 'disabled'} aria-haspopup="listbox" aria-expanded="false">
+                            <span class="discord-select__value" data-preview-select-label>${placeholderText}</span>
+                            <span class="discord-select__chevron" aria-hidden="true"></span>
+                        </button>
+                        <span class="discord-select__meta" data-preview-select-meta>${metaLabel}</span>
+                        <div class="discord-select__dropdown" data-preview-select-dropdown hidden role="listbox">
+                            ${optionItems}
+                        </div>
+                    </div>
+                `);
+            });
+        }
+
+        if (componentRows.length) {
+            embedPreviewComponents.innerHTML = componentRows.join('');
+            embedPreviewComponents.hidden = false;
+        } else {
+            embedPreviewComponents.hidden = true;
+            embedPreviewComponents.innerHTML = '';
+        }
+
+        initializePreviewSelectInteractions();
+        closeAllPreviewSelects();
+    }
+}
+
+function initializePreviewSelectInteractions() {
+    if (!embedPreviewComponents || embedPreviewSelectHandlersBound) return;
+
+    embedPreviewComponents.addEventListener('click', (event) => {
+        const trigger = event.target.closest('[data-preview-select-trigger]');
+        if (trigger) {
+            const selectEl = trigger.closest('[data-preview-select]');
+            if (!selectEl || trigger.disabled) return;
+            if (selectEl.classList.contains('is-open')) {
+                closePreviewSelect(selectEl);
+            } else {
+                openPreviewSelect(selectEl);
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+
+        const optionEl = event.target.closest('.discord-select__option');
+        if (optionEl) {
+            const selectEl = optionEl.closest('[data-preview-select]');
+            if (!selectEl) return;
+            const maxSelections = Number(selectEl.getAttribute('data-preview-select-max')) || 1;
+            markPreviewSelectOption(selectEl, optionEl);
+            if (maxSelections === 1) {
+                closePreviewSelect(selectEl);
+            }
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    });
+
+    document.addEventListener('click', handlePreviewSelectOutsideClick);
+    document.addEventListener('scroll', handlePreviewSelectScroll, true);
+    document.addEventListener('keydown', handlePreviewSelectKeydown);
+
+    embedPreviewSelectHandlersBound = true;
+}
+
+function handlePreviewSelectOutsideClick(event) {
+    if (!embedPreviewComponents) return;
+    const clickedSelect = event.target.closest('[data-preview-select]');
+    if (!clickedSelect || !embedPreviewComponents.contains(clickedSelect)) {
+        closeAllPreviewSelects();
+        return;
+    }
+
+    const openSelect = embedPreviewComponents.querySelector('[data-preview-select].is-open');
+    if (openSelect && clickedSelect !== openSelect) {
+        closeAllPreviewSelects(clickedSelect);
+    }
+}
+
+function handlePreviewSelectKeydown(event) {
+    if (event.key === 'Escape') {
+        closeAllPreviewSelects();
+    }
+}
+
+function handlePreviewSelectScroll(event) {
+    if (!embedPreviewComponents) return;
+    if (!embedPreviewComponents.contains(event.target)) return;
+    const openSelect = embedPreviewComponents.querySelector('[data-preview-select].is-open');
+    if (openSelect) {
+        closePreviewSelect(openSelect);
+    }
+}
+
+function openPreviewSelect(selectEl) {
+    if (!selectEl) return;
+    const trigger = selectEl.querySelector('[data-preview-select-trigger]');
+    const dropdown = selectEl.querySelector('[data-preview-select-dropdown]');
+    if (!trigger || !dropdown || trigger.disabled) return;
+    closeAllPreviewSelects(selectEl);
+    selectEl.classList.add('is-open');
+    dropdown.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+}
+
+function closePreviewSelect(selectEl) {
+    if (!selectEl) return;
+    const trigger = selectEl.querySelector('[data-preview-select-trigger]');
+    const dropdown = selectEl.querySelector('[data-preview-select-dropdown]');
+    selectEl.classList.remove('is-open');
+    if (dropdown && dropdown.hidden === false) {
+        dropdown.hidden = true;
+    }
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function closeAllPreviewSelects(except) {
+    if (!embedPreviewComponents) return;
+    embedPreviewComponents.querySelectorAll('[data-preview-select]').forEach((selectEl) => {
+        if (except && selectEl === except) return;
+        closePreviewSelect(selectEl);
+    });
+}
+
+function markPreviewSelectOption(selectEl, optionEl) {
+    if (!selectEl || !optionEl) return;
+    const options = Array.from(selectEl.querySelectorAll('.discord-select__option'));
+    const max = Number(selectEl.getAttribute('data-preview-select-max')) || 1;
+    const isMultiSelect = max > 1;
+
+    if (isMultiSelect) {
+        const alreadySelected = optionEl.classList.contains('is-selected');
+        if (alreadySelected) {
+            optionEl.classList.remove('is-selected');
+            optionEl.setAttribute('aria-selected', 'false');
+        } else {
+            const currentSelected = options.filter((option) => option.classList.contains('is-selected')).length;
+            if (currentSelected >= max) {
+                optionEl.classList.add('is-denied');
+                setTimeout(() => optionEl.classList.remove('is-denied'), 180);
+                return;
+            }
+            optionEl.classList.add('is-selected');
+            optionEl.setAttribute('aria-selected', 'true');
+        }
+    } else {
+        options.forEach((option) => {
+            const isSelected = option === optionEl;
+            option.classList.toggle('is-selected', isSelected);
+            option.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        });
+    }
+
+    const selectedOptions = options.filter((option) => option.classList.contains('is-selected'));
+    const valueEl = selectEl.querySelector('[data-preview-select-label]');
+    if (valueEl) {
+        if (selectedOptions.length) {
+            const labels = selectedOptions.map((option) => option.querySelector('.discord-select__option-label')?.textContent?.trim()
+                || option.textContent.trim()).join(', ');
+            valueEl.textContent = labels;
+            selectEl.classList.add('has-selection');
+        } else {
+            const placeholder = selectEl.getAttribute('data-preview-placeholder') || 'Select an option';
+            valueEl.textContent = placeholder;
+            selectEl.classList.remove('has-selection');
+        }
+    }
+
+    const metaEl = selectEl.querySelector('[data-preview-select-meta]');
+    if (metaEl) {
+        const min = Number(selectEl.getAttribute('data-preview-select-min')) || 0;
+        const selectedCount = selectedOptions.length;
+        metaEl.textContent = `${selectedCount}/${max}`;
+        metaEl.classList.toggle('is-warning', selectedCount < min);
+    }
+}
+
+async function uploadEmbedMedia(file) {
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const response = await fetch(EMBED_MEDIA_UPLOAD_ENDPOINT, {
+        method: 'POST',
+        body: formData
+    });
+
+    if (!response.ok) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    let payload;
+    try {
+        payload = await response.json();
+    } catch (_error) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    const url = payload?.data?.url;
+    if (!url) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    return url;
+}
+
+async function handleEmbedMediaUploadInput(event) {
+    const input = event.target;
+    if (!input?.dataset?.embedPath) return;
+
+    const { embedPath: path } = input.dataset;
+    const file = input.files?.[0];
+    input.value = '';
+
+    if (!file) return;
+
+    if (file.size > EMBED_MEDIA_MAX_SIZE) {
+        setEmbedMediaFeedback(path, 'Image is too large. Choose a file under 8 MB.', 'error');
+        return;
+    }
+
+    if (file.type && EMBED_MEDIA_ALLOWED_TYPES.length && !EMBED_MEDIA_ALLOWED_TYPES.includes(file.type)) {
+        setEmbedMediaFeedback(path, 'Unsupported file type. Use PNG, JPG, GIF, or WEBP.', 'error');
+        return;
+    }
+
+    setEmbedMediaFeedback(path, 'Uploading image...', 'neutral');
+    setEmbedMediaUploading(path, true);
+
+    try {
+        const url = await uploadEmbedMedia(file);
+        const sanitized = applyEmbedDraftUpdate(path, url, 'text');
+        updateEmbedMediaCard(path, sanitized);
+        setEmbedMediaFeedback(path, 'Image uploaded. Save to keep changes.', 'success');
+        updateEmbedEditorFooter('Media uploaded. Remember to save.', 'success');
+    } catch (error) {
+        console.error('[embed-builder] Failed to upload media:', error);
+        const message = error?.message && typeof error.message === 'string'
+            ? error.message
+            : 'Upload failed. Please try again.';
+        setEmbedMediaFeedback(path, message, 'error');
+        updateEmbedEditorFooter('Upload failed. Try again.', 'error');
+    } finally {
+        setEmbedMediaUploading(path, false);
+    }
+}
+
+function renderEmbedSendControls() {
+    if (!embedSendContainer) return;
+
+    if (embedSendBuilderSelect) {
+        const savedBuilders = embedBuildersState.filter((builder) => builder.id);
+        if (!savedBuilders.length) {
+            embedSendBuilderSelect.innerHTML = '<option value="">No saved builders</option>';
+            embedSendBuilderSelect.disabled = true;
+        } else {
+            embedSendBuilderSelect.innerHTML = ['<option value="">Select builder</option>']
+                .concat(savedBuilders.map((builder) => `<option value="${builder.id}">${escapeHtml(builder.name || 'Untitled embed')}</option>`))
+                .join('');
+            embedSendBuilderSelect.disabled = false;
+        }
+    }
+
+    if (embedSendChannelSelect) {
+        const channelOptions = buildChannelOptions();
+        embedSendChannelSelect.innerHTML = channelOptions;
+        embedSendChannelSelect.disabled = !guildResources.channels.length;
+    }
+
+    if (embedSendButton) {
+        embedSendButton.disabled = embedBuilderSending;
+    }
+}
+
+function refreshEmbedBuilderUI() {
+    renderEmbedBuilderList();
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    renderEmbedSendControls();
+}
+
+function setEmbedSendFeedback(message = '', tone = 'neutral') {
+    if (!embedSendFeedback) return;
+    embedSendFeedback.textContent = message;
+    embedSendFeedback.classList.remove('success', 'error');
+    if (tone === 'success') {
+        embedSendFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        embedSendFeedback.classList.add('error');
+    }
+}
+
+function generateEmbedId() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+        return crypto.randomUUID();
+    }
+    return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function createDefaultButton() {
+    return {
+        id: generateEmbedId(),
+        label: 'New button',
+        style: 'secondary',
+        action: 'none',
+        targetId: null,
+        url: null,
+        replyMessage: '',
+        emoji: null
+    };
+}
+
+function createDefaultSelectOption() {
+    return {
+        id: generateEmbedId(),
+        label: 'Option',
+        action: 'role',
+        targetId: null,
+        replyMessage: '',
+        emoji: null
+    };
+}
+
+function createDefaultSelectMenu() {
+    return {
+        id: generateEmbedId(),
+        placeholder: 'Choose an option',
+        minValues: 1,
+        maxValues: 1,
+        options: [createDefaultSelectOption()]
+    };
+}
+
+function createDefaultEmbedField() {
+    return {
+        name: 'Field title',
+        value: 'Field value',
+        inline: false
+    };
+}
+
+function ensureEmbedDraftArrays() {
+    if (!embedBuilderDraft) return;
+    if (!Array.isArray(embedBuilderDraft.buttons)) {
+        embedBuilderDraft.buttons = [];
+    }
+    if (!Array.isArray(embedBuilderDraft.selectMenus)) {
+        embedBuilderDraft.selectMenus = [];
+    }
+    if (!embedBuilderDraft.embed || typeof embedBuilderDraft.embed !== 'object') {
+        embedBuilderDraft.embed = {};
+    }
+    if (!Array.isArray(embedBuilderDraft.embed.fields)) {
+        embedBuilderDraft.embed.fields = [];
+    } else if (embedBuilderDraft.embed.fields.length > EMBED_FIELD_LIMIT) {
+        embedBuilderDraft.embed.fields = embedBuilderDraft.embed.fields.slice(0, EMBED_FIELD_LIMIT);
+    }
+    embedBuilderDraft.embed.fields = embedBuilderDraft.embed.fields.map((field) => ({
+        name: field?.name ? String(field.name) : '',
+        value: field?.value ? String(field.value) : '',
+        inline: Boolean(field?.inline)
+    }));
+    embedBuilderDraft.selectMenus.forEach((menu) => {
+        if (!Array.isArray(menu.options)) {
+            menu.options = [];
+        }
+    });
+}
+
+function openEmbedBuilder(builderId) {
+    embedBuilderActiveId = builderId;
+    if (!builderId) {
+        embedBuilderDraft = null;
+        embedBuilderBaseline = null;
+        refreshEmbedBuilderUI();
+        return;
+    }
+
+    const builder = embedBuildersState.find((item) => item.id === builderId);
+    if (!builder) {
+        embedBuilderDraft = null;
+        embedBuilderBaseline = null;
+        refreshEmbedBuilderUI();
+        return;
+    }
+
+    embedBuilderDraft = cloneEmbedBuilder(builder);
+    embedBuilderBaseline = cloneEmbedBuilder(builder);
+    ensureEmbedDraftArrays();
+    refreshEmbedBuilderUI();
+}
+
+function startNewEmbedBuilder() {
+    embedBuilderActiveId = null;
+    embedBuilderDraft = createEmptyEmbedDraft();
+    embedBuilderBaseline = null;
+    ensureEmbedDraftArrays();
+    refreshEmbedBuilderUI();
+}
+
+async function loadEmbedBuilders() {
+    if (!embedPanel) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/embed-builders`, {
+            loaderMessage: 'Loading embed builders...'
+        });
+        const builders = Array.isArray(response?.builders) ? response.builders : [];
+        embedBuildersState = builders.map((builder) => normalizeEmbedBuilder(builder));
+
+        if (embedBuildersState.length) {
+            const preferredId = embedBuilderActiveId || embedBuildersState[0].id;
+            openEmbedBuilder(preferredId);
+        } else {
+            embedBuilderDraft = null;
+            embedBuilderBaseline = null;
+            embedBuilderActiveId = null;
+            refreshEmbedBuilderUI();
+        }
+    } catch (error) {
+        console.error('[embed-builder] Failed to load embed builders:', error);
+        if (embedListContainer) {
+            embedListContainer.innerHTML = `<div class="empty-state">${escapeHtml(error.message || 'Unable to load embed builders.')}</div>`;
+        }
+    }
+}
+
+function addEmbedButton() {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    if (embedBuilderDraft.buttons.length >= EMBED_BUTTON_LIMIT) return;
+    embedBuilderDraft.buttons.push(createDefaultButton());
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function removeEmbedButton(index) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    embedBuilderDraft.buttons.splice(index, 1);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function moveEmbedButton(index, direction) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= embedBuilderDraft.buttons.length) return;
+    const [item] = embedBuilderDraft.buttons.splice(index, 1);
+    embedBuilderDraft.buttons.splice(targetIndex, 0, item);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function addEmbedSelectMenu() {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    if (embedBuilderDraft.selectMenus.length >= EMBED_SELECT_LIMIT) return;
+    embedBuilderDraft.selectMenus.push(createDefaultSelectMenu());
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function addEmbedField() {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    if (embedBuilderDraft.embed.fields.length >= EMBED_FIELD_LIMIT) return;
+    embedBuilderDraft.embed.fields.push(createDefaultEmbedField());
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function removeEmbedSelectMenu(index) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    embedBuilderDraft.selectMenus.splice(index, 1);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function removeEmbedField(index) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    embedBuilderDraft.embed.fields.splice(index, 1);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function moveEmbedSelectMenu(index, direction) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= embedBuilderDraft.selectMenus.length) return;
+    const [item] = embedBuilderDraft.selectMenus.splice(index, 1);
+    embedBuilderDraft.selectMenus.splice(targetIndex, 0, item);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function moveEmbedField(index, direction) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= embedBuilderDraft.embed.fields.length) return;
+    const [item] = embedBuilderDraft.embed.fields.splice(index, 1);
+    embedBuilderDraft.embed.fields.splice(targetIndex, 0, item);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function addSelectMenuOption(menuIndex) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const menu = embedBuilderDraft.selectMenus[menuIndex];
+    if (!menu) return;
+    if (menu.options.length >= EMBED_SELECT_OPTIONS_LIMIT) return;
+    menu.options.push(createDefaultSelectOption());
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function toggleEmbedFieldInline(index) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const field = embedBuilderDraft.embed.fields[index];
+    if (!field) return;
+    field.inline = !field.inline;
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function removeSelectMenuOption(menuIndex, optionIndex) {
+    if (!embedBuilderDraft) return;
+    ensureEmbedDraftArrays();
+    const menu = embedBuilderDraft.selectMenus[menuIndex];
+    if (!menu) return;
+    menu.options.splice(optionIndex, 1);
+    renderEmbedBuilderEditor();
+    renderEmbedBuilderPreview();
+    updateEmbedEditorFooter();
+}
+
+function applyEmojiSelection(path, emoji) {
+    if (!embedBuilderDraft) return;
+    setEmbedDraftValue(path, emoji);
+    renderEmbedBuilderPreview();
+    renderEmbedBuilderEditor();
+    updateEmbedEditorFooter();
+}
+
+function clearEmojiSelection(path) {
+    applyEmojiSelection(path, null);
+}
+
+function buildEmbedPayloadForRequest(draft) {
+    return {
+        name: draft.name,
+        message: draft.message,
+        embed: {
+            enabled: Boolean(draft.embed?.enabled),
+            title: draft.embed?.title || '',
+            description: draft.embed?.description || '',
+            color: draft.embed?.color || EMBED_COLOR_FALLBACK,
+            footerText: draft.embed?.footerText || '',
+            footerIcon: draft.embed?.footerIcon || '',
+            authorName: draft.embed?.authorName || '',
+            authorIcon: draft.embed?.authorIcon || '',
+            thumbnail: draft.embed?.thumbnail || '',
+            image: draft.embed?.image || '',
+            fields: Array.isArray(draft.embed?.fields)
+                ? draft.embed.fields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
+                    name: field?.name || '',
+                    value: field?.value || '',
+                    inline: Boolean(field?.inline)
+                }))
+                : []
+        },
+        buttons: (draft.buttons || []).map((button) => ({
+            id: button.id || generateEmbedId(),
+            label: button.label,
+            style: button.style,
+            action: button.action,
+            targetId: button.targetId,
+            url: button.url,
+            replyMessage: button.replyMessage,
+            emoji: button.emoji ? { ...button.emoji } : null
+        })),
+        selectMenus: (draft.selectMenus || []).map((menu) => ({
+            id: menu.id || generateEmbedId(),
+            placeholder: menu.placeholder,
+            minValues: Number(menu.minValues) || 1,
+            maxValues: Number(menu.maxValues) || 1,
+            options: (menu.options || []).map((option) => ({
+                id: option.id || generateEmbedId(),
+                label: option.label,
+                action: option.action,
+                targetId: option.targetId,
+                replyMessage: option.replyMessage,
+                emoji: option.emoji ? { ...option.emoji } : null
+            }))
+        }))
+    };
+}
+
+async function saveEmbedBuilder() {
+    if (!embedBuilderDraft || embedBuilderSaving) return;
+
+    const payload = buildEmbedPayloadForRequest(embedBuilderDraft);
+    if (!payload.message && !payload.embed.enabled) {
+        updateEmbedEditorFooter('Add message content or enable the embed before saving.', 'error');
+        return;
+    }
+
+    embedBuilderSaving = true;
+    updateEmbedEditorFooter('Saving...');
+
+    try {
+        let response;
+        if (embedBuilderDraft.id) {
+            response = await fetchJSON(`/api/guild/${guildId}/embed-builders/${embedBuilderDraft.id}`, {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+            });
+        } else {
+            response = await fetchJSON(`/api/guild/${guildId}/embed-builders`, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+        }
+
+        const savedBuilder = normalizeEmbedBuilder(response?.builder || {});
+        const existingIndex = embedBuildersState.findIndex((builder) => builder.id === savedBuilder.id);
+        if (existingIndex >= 0) {
+            embedBuildersState[existingIndex] = savedBuilder;
+        } else {
+            embedBuildersState.push(savedBuilder);
+        }
+
+        embedBuilderDraft = cloneEmbedBuilder(savedBuilder);
+        embedBuilderBaseline = cloneEmbedBuilder(savedBuilder);
+        embedBuilderActiveId = savedBuilder.id;
+
+        updateEmbedEditorFooter('Builder saved successfully.', 'success');
+        refreshEmbedBuilderUI();
+    } catch (error) {
+        console.error('[embed-builder] Failed to save builder:', error);
+        updateEmbedEditorFooter(error.message || 'Failed to save builder.', 'error');
+    } finally {
+        embedBuilderSaving = false;
+        updateEmbedEditorFooter();
+    }
+}
+
+async function deleteEmbedBuilder(builderId) {
+    if (!builderId) return;
+    const confirmed = window.confirm('Delete this embed builder? This cannot be undone.');
+    if (!confirmed) return;
+
+    try {
+        await fetchJSON(`/api/guild/${guildId}/embed-builders/${builderId}`, {
+            method: 'DELETE'
+        });
+        embedBuildersState = embedBuildersState.filter((builder) => builder.id !== builderId);
+        if (embedBuilderActiveId === builderId) {
+            if (embedBuildersState.length) {
+                openEmbedBuilder(embedBuildersState[0].id);
+            } else {
+                embedBuilderDraft = null;
+                embedBuilderBaseline = null;
+                embedBuilderActiveId = null;
+                refreshEmbedBuilderUI();
+            }
+        } else {
+            refreshEmbedBuilderUI();
+        }
+    } catch (error) {
+        console.error('[embed-builder] Failed to delete builder:', error);
+        alert(error.message || 'Failed to delete builder.');
+    }
+}
+
+function duplicateEmbedBuilder(builderId) {
+    const builder = embedBuildersState.find((item) => item.id === builderId);
+    if (!builder) return;
+    const copy = cloneEmbedBuilder(builder);
+    copy.id = null;
+    copy.name = `${builder.name || 'Untitled embed'} copy`;
+    embedBuilderDraft = copy;
+    embedBuilderBaseline = null;
+    embedBuilderActiveId = null;
+    ensureEmbedDraftArrays();
+    refreshEmbedBuilderUI();
+    updateEmbedEditorFooter('Duplicated builder. Save to store it.', 'success');
+}
+
+async function sendEmbedBuilder() {
+    if (!embedSendButton || embedBuilderSending) return;
+    const builderId = embedSendBuilderSelect?.value;
+    const channelId = embedSendChannelSelect?.value;
+
+    if (!builderId) {
+        setEmbedSendFeedback('Select a builder to send.', 'error');
+        return;
+    }
+    if (!channelId) {
+        setEmbedSendFeedback('Select a channel to send into.', 'error');
+        return;
+    }
+
+    embedBuilderSending = true;
+    setEmbedSendFeedback('Sending message...');
+    if (embedSendButton) embedSendButton.disabled = true;
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/embed-builders/${builderId}/send`, {
+            method: 'POST',
+            body: JSON.stringify({ channelId })
+        });
+
+        const builder = embedBuildersState.find((item) => item.id === builderId);
+        if (builder) {
+            builder.lastMessage = response?.result || builder.lastMessage;
+            if (embedBuilderActiveId === builderId) {
+                embedBuilderDraft.lastMessage = { ...builder.lastMessage };
+                if (embedBuilderBaseline) {
+                    embedBuilderBaseline.lastMessage = { ...builder.lastMessage };
+                }
+            }
+        }
+
+        refreshEmbedBuilderUI();
+        setEmbedSendFeedback('Sent successfully. Future updates will edit the same message.', 'success');
+    } catch (error) {
+        console.error('[embed-builder] Failed to send builder:', error);
+        setEmbedSendFeedback(error.message || 'Failed to send embed.', 'error');
+    } finally {
+        embedBuilderSending = false;
+        if (embedSendButton) embedSendButton.disabled = false;
+    }
+}
+
+function handleEmbedPanelClick(event) {
+    const target = event.target.closest('[data-embed-action]');
+    if (!target) return;
+
+    const action = target.dataset.embedAction;
+    const builderId = target.dataset.embedBuilderId;
+    const index = Number(target.dataset.embedIndex);
+    const menuIndex = Number(target.dataset.embedMenuIndex);
+    const optionIndex = Number(target.dataset.embedOptionIndex);
+    const path = target.dataset.embedPath;
+
+    switch (action) {
+        case 'create':
+            startNewEmbedBuilder();
+            break;
+        case 'select':
+            if (builderId) {
+                openEmbedBuilder(builderId);
+            }
+            break;
+        case 'duplicate':
+            if (builderId) duplicateEmbedBuilder(builderId);
+            break;
+        case 'delete':
+            if (builderId) deleteEmbedBuilder(builderId);
+            break;
+        case 'add-button':
+            addEmbedButton();
+            break;
+        case 'add-field':
+            addEmbedField();
+            break;
+        case 'remove-button':
+            removeEmbedButton(index);
+            break;
+        case 'move-button-up':
+            moveEmbedButton(index, -1);
+            break;
+        case 'move-button-down':
+            moveEmbedButton(index, 1);
+            break;
+        case 'remove-field':
+            removeEmbedField(index);
+            break;
+        case 'move-field-up':
+            moveEmbedField(index, -1);
+            break;
+        case 'move-field-down':
+            moveEmbedField(index, 1);
+            break;
+        case 'toggle-field-inline':
+            toggleEmbedFieldInline(index);
+            break;
+        case 'add-select':
+            addEmbedSelectMenu();
+            break;
+        case 'remove-select':
+            removeEmbedSelectMenu(index);
+            break;
+        case 'move-select-up':
+            moveEmbedSelectMenu(index, -1);
+            break;
+        case 'move-select-down':
+            moveEmbedSelectMenu(index, 1);
+            break;
+        case 'add-option':
+            addSelectMenuOption(index);
+            break;
+        case 'remove-option':
+            removeSelectMenuOption(menuIndex, optionIndex);
+            break;
+        case 'choose-emoji':
+            if (path) {
+                applyEmojiSelection(path, {
+                    id: target.dataset.emojiId,
+                    name: target.dataset.emojiName,
+                    animated: target.dataset.emojiAnimated === '1'
+                });
+            }
+            break;
+        case 'clear-emoji':
+            if (path) {
+                clearEmojiSelection(path);
+            }
+            break;
+        case 'trigger-upload':
+            if (path) {
+                const uploadCard = getEmbedMediaCard(path);
+                const inputEl = uploadCard?.querySelector('[data-embed-upload-input]');
+                inputEl?.click();
+            }
+            break;
+        case 'clear-media':
+            if (path) {
+                const cleared = applyEmbedDraftUpdate(path, '', 'text');
+                updateEmbedMediaCard(path, cleared);
+                setEmbedMediaFeedback(path, 'Media removed. Save to keep changes.');
+                updateEmbedEditorFooter('Media removed. Save to keep changes.', 'neutral');
+            }
+            break;
+        case 'save':
+            saveEmbedBuilder();
+            break;
+        case 'reset':
+            if (embedBuilderBaseline) {
+                embedBuilderDraft = cloneEmbedBuilder(embedBuilderBaseline);
+                ensureEmbedDraftArrays();
+                refreshEmbedBuilderUI();
+                updateEmbedEditorFooter('Changes reverted.', 'success');
+            } else {
+                embedBuilderDraft = createEmptyEmbedDraft();
+                ensureEmbedDraftArrays();
+                refreshEmbedBuilderUI();
+            }
+            break;
+        case 'send':
+            sendEmbedBuilder();
+            break;
+        default:
+            break;
+    }
+}
+
+function handleEmbedPanelInput(event) {
+    if (event.target.matches('[data-emoji-search]')) {
+        const picker = event.target.closest('[data-emoji-picker]');
+        filterEmojiPicker(picker, event.target.value);
+        return;
+    }
+
+    const field = event.target.dataset.embedField;
+    if (!field || !embedBuilderDraft) return;
+
+    let type = event.target.dataset.embedType || 'text';
+    if (!event.target.dataset.embedType) {
+        if (event.target.type === 'checkbox') {
+            type = 'boolean';
+        } else if (event.target.type === 'number') {
+            type = 'number';
+        } else if (event.target.type === 'color') {
+            type = 'color';
+        }
+    }
+
+    const rawValue = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+    const sanitizedValue = applyEmbedDraftUpdate(field, rawValue, type);
+
+    if (type === 'color' && typeof sanitizedValue === 'string' && event.target.value !== sanitizedValue) {
+        event.target.value = sanitizedValue;
+    } else if (type === 'number' && typeof sanitizedValue === 'number' && event.target.type === 'number') {
+        event.target.value = String(sanitizedValue);
+    }
+
+    if (field) {
+        const fieldNameMatch = field.match(/^embed\.fields\[(\d+)\]\.name$/);
+        if (fieldNameMatch) {
+            const fieldIndex = Number(fieldNameMatch[1]);
+            const title = embedEditorContainer?.querySelector(`[data-embed-field-index="${fieldIndex}"] .embed-block-card__title`);
+            if (title) {
+                title.textContent = sanitizedValue ? String(sanitizedValue) : 'Field title';
+            }
+        }
+
+        const buttonLabelMatch = field.match(/^buttons\[(\d+)\]\.label$/);
+        if (buttonLabelMatch) {
+            const buttonIndex = Number(buttonLabelMatch[1]);
+            const title = embedEditorContainer?.querySelector(`[data-embed-button-index="${buttonIndex}"] .embed-block-card__title`);
+            if (title) {
+                title.textContent = sanitizedValue ? String(sanitizedValue) : 'New button';
+            }
+        }
+
+        const selectPlaceholderMatch = field.match(/^selectMenus\[(\d+)\]\.placeholder$/);
+        if (selectPlaceholderMatch) {
+            const selectIndex = Number(selectPlaceholderMatch[1]);
+            const title = embedEditorContainer?.querySelector(`[data-embed-select-index="${selectIndex}"] .embed-block-card__title`);
+            if (title) {
+                title.textContent = sanitizedValue ? String(sanitizedValue) : 'Choose an option';
+            }
+        }
+
+        const optionLabelMatch = field.match(/^selectMenus\[(\d+)\]\.options\[(\d+)\]\.label$/);
+        if (optionLabelMatch) {
+            const menuIndex = Number(optionLabelMatch[1]);
+            const optionIndex = Number(optionLabelMatch[2]);
+            const title = embedEditorContainer?.querySelector(`[data-embed-select-index="${menuIndex}"] [data-embed-option-index="${optionIndex}"] .embed-option-card__title`);
+            if (title) {
+                title.textContent = sanitizedValue ? String(sanitizedValue) : 'Option';
+            }
+        }
+
+    }
+
+    if (field === 'embed.enabled' || field.endsWith('.action')) {
+        renderEmbedBuilderEditor();
+    }
+}
+
+function handleEmbedPanelChange(event) {
+    if (event.target.matches('[data-embed-upload-input]')) {
+        handleEmbedMediaUploadInput(event);
+        return;
+    }
+    handleEmbedPanelInput(event);
+}
+
+function buildDefaultProtectionState() {
+    return { ...PROTECTION_DEFAULT_STATE };
+}
+
+function sanitizeProtectionLimitValue(value, fallback) {
+    const baseline = typeof fallback === 'number' ? fallback : PROTECTION_LIMIT_MIN;
+    if (value === null || value === undefined || value === '') {
+        return baseline;
+    }
+
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) {
+        const rounded = Math.round(numeric);
+        if (!Number.isNaN(rounded)) {
+            return Math.min(PROTECTION_LIMIT_MAX, Math.max(PROTECTION_LIMIT_MIN, rounded));
+        }
+    }
+
+    const parsed = Number.parseInt(String(value), 10);
+    if (Number.isFinite(parsed)) {
+        return Math.min(PROTECTION_LIMIT_MAX, Math.max(PROTECTION_LIMIT_MIN, parsed));
+    }
+
+    return baseline;
+}
+
+function cloneProtectionState(source = {}) {
+    const state = buildDefaultProtectionState();
+    const actionValue = typeof source.action === 'string' ? source.action.toLowerCase() : '';
+    state.action = PROTECTION_ACTION_OPTIONS.some((option) => option.value === actionValue)
+        ? actionValue
+        : PROTECTION_DEFAULT_STATE.action;
+
+    PROTECTION_BOOLEAN_FIELDS.forEach(({ key }) => {
+        state[key] = Boolean(source[key]);
+    });
+
+    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+        state[key] = sanitizeProtectionLimitValue(source[key], PROTECTION_DEFAULT_STATE[key]);
+    });
+
+    return state;
+}
+
+function describeLimitStrictness(value) {
+    if (value <= 3) return 'Aggressive';
+    if (value >= 8) return 'Relaxed';
+    return 'Balanced';
+}
+
+function serializeProtectionState(state) {
+    if (!state) return '';
+    const snapshot = { action: state.action };
+    PROTECTION_BOOLEAN_FIELDS.forEach(({ key }) => {
+        snapshot[key] = Boolean(state[key]);
+    });
+    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+        snapshot[key] = Number(state[key]);
+    });
+    return JSON.stringify(snapshot);
+}
+
+function getSortedRoles() {
+    const roles = Array.isArray(guildResources.roles) ? guildResources.roles : [];
+    return [...roles].sort((a, b) => {
+        const posDiff = (b.position ?? 0) - (a.position ?? 0);
+        if (posDiff !== 0) return posDiff;
+        return (a.name || '').localeCompare(b.name || '');
+    });
+}
+
+function resolveRoleColorHex(role) {
+    const raw = role?.color;
+    if (typeof raw === 'number') {
+        if (raw <= 0) return '';
+        return `#${raw.toString(16).padStart(6, '0')}`;
+    }
+    if (typeof raw === 'string') {
+        if (!raw) return '';
+        if (raw.startsWith('#') && raw.length === 7) return raw;
+        const parsed = Number(raw);
+        if (!Number.isNaN(parsed) && parsed > 0) {
+            return `#${parsed.toString(16).padStart(6, '0')}`;
+        }
+    }
+    return '';
+}
+
+function getRoleSelectionDisplay(roleId) {
+    if (!roleId) {
+        return {
+            id: null,
+            label: 'No role selected',
+            color: '',
+            isNone: true,
+            isUnknown: false
+        };
+    }
+
+    const roles = Array.isArray(guildResources.roles) ? guildResources.roles : [];
+    const match = roles.find((role) => role.id === roleId);
+    if (!match) {
+        return {
+            id: roleId ? String(roleId) : null,
+            label: `Unknown role (${roleId})`,
+            color: '',
+            isNone: false,
+            isUnknown: true
+        };
+    }
+
+    const resolvedId = match.id ? String(match.id) : null;
+    return {
+        id: resolvedId,
+        label: match.name || resolvedId || '',
+        color: resolveRoleColorHex(match),
+        isNone: false,
+        isUnknown: false
+    };
+}
+
+function renderRoleOptions(roleKey, selectedRoleId) {
+    const options = [];
+
+    const noneSelected = !selectedRoleId;
+    options.push(`
+        <label class="role-option role-option--none" data-role-option data-role-id="" data-role-name="No role selected" data-role-color="">
+            <input type="radio" name="role-${roleKey}" value="" ${noneSelected ? 'checked' : ''} data-role-option-input>
+            <span class="role-option__swatch"></span>
+            <span class="role-option__name">No role selected</span>
+        </label>
+    `);
+
+    const sortedRoles = getSortedRoles();
+    sortedRoles.forEach((role) => {
+        if (!role || !role.id) return;
+        const roleId = String(role.id);
+        const color = resolveRoleColorHex(role);
+        const isActive = roleId === (selectedRoleId ?? '');
+        const displayName = role.name ? String(role.name) : roleId;
+        const style = color ? ` style="--role-color:${color};"` : '';
+        options.push(`
+            <label class="role-option" data-role-option data-role-id="${escapeHtml(roleId)}" data-role-name="${escapeHtml(displayName)}" data-role-color="${escapeHtml(color)}"${style}>
+                <input type="radio" name="role-${roleKey}" value="${escapeHtml(roleId)}" ${isActive ? 'checked' : ''} data-role-option-input>
+                <span class="role-option__swatch"></span>
+                <span class="role-option__name">${escapeHtml(displayName)}</span>
+            </label>
+        `);
+    });
+
+    return options.join('');
+}
+
+function renderRoleCard(field, state) {
+    const currentRoleId = state?.[field.key] || null;
+    const selection = getRoleSelectionDisplay(currentRoleId);
+    const triggerClasses = ['role-selector__trigger'];
+    if (selection.isNone || selection.isUnknown) {
+        triggerClasses.push('role-selector__trigger--empty');
+    }
+    const colorStyle = selection.color ? ` style="--role-color:${selection.color};"` : '';
+
+    return `
+        <div class="role-card" data-role-card="${field.key}">
+            <div class="role-card__heading">
+                <h3>${escapeHtml(field.label)}</h3>
+                <p class="role-card__hint">${escapeHtml(field.hint)}</p>
+            </div>
+            <div class="role-selector">
+                <button type="button" class="${triggerClasses.join(' ')}" data-role-trigger="${field.key}" data-role-selected="${selection.id ?? ''}" aria-haspopup="listbox" aria-expanded="false"${colorStyle}>
+                    <span class="role-selector__swatch"></span>
+                    <span class="role-selector__value">${escapeHtml(selection.label)}</span>
+                    <span class="role-selector__chevron"></span>
+                </button>
+                <div class="role-dropdown" data-selector="role-single" data-role-selector="${field.key}">
+                    <div class="role-dropdown__list" data-selector-list aria-hidden="true">
+                        ${renderRoleOptions(field.key, selection.id)}
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderRoleSettings() {
+    if (!roleSettingsContainer) return;
+    if (!roleSettingsState) {
+        roleSettingsContainer.innerHTML = '<div class="empty-state">Role assignments will appear here once loaded.</div>';
+        return;
+    }
+
+    const cards = ROLE_SETTINGS_FIELDS.map((field) => renderRoleCard(field, roleSettingsState)).join('');
+    roleSettingsContainer.innerHTML = cards;
+}
+
+function setRoleSettingsFeedback(message = '', tone = 'neutral') {
+    if (!roleSettingsFeedback) return;
+    roleSettingsFeedback.textContent = message;
+    roleSettingsFeedback.classList.remove('success', 'error');
+    if (tone === 'success') {
+        roleSettingsFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        roleSettingsFeedback.classList.add('error');
+    }
+}
+
+function isRoleSettingsDirty() {
+    if (!roleSettingsState || !roleSettingsBaseline) return false;
+    return ROLE_SETTINGS_FIELDS.some(({ key }) => {
+        const current = roleSettingsState[key] || null;
+        const baseline = roleSettingsBaseline[key] || null;
+        return current !== baseline;
+    });
+}
+
+function isRoleReasonsDirty() {
+    if (!roleReasonsState || !roleReasonsBaseline) return false;
+    return serializeRoleReasonsState(roleReasonsState) !== serializeRoleReasonsState(roleReasonsBaseline);
+}
+
+function openSelectorDropdown(selector) {
+    if (!selector) return;
+    const isRoleDropdown = selector.classList.contains('role-dropdown');
+    selector.classList.add(isRoleDropdown ? 'role-dropdown--open' : 'multi-selector--open');
+    const list = selector.querySelector('[data-selector-list]');
+    if (list) {
+        list.setAttribute('aria-hidden', 'false');
+    }
+    const roleKey = selector.dataset.roleSelector || '';
+    if (roleKey && roleSettingsContainer) {
+        const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+        if (trigger) {
+            trigger.classList.add('role-selector__trigger--open');
+            trigger.setAttribute('aria-expanded', 'true');
+        }
+    }
+}
+
+function closeSelectorDropdown(selector) {
+    if (!selector) return;
+    const isRoleDropdown = selector.classList.contains('role-dropdown');
+    selector.classList.remove(isRoleDropdown ? 'role-dropdown--open' : 'multi-selector--open');
+    const list = selector.querySelector('[data-selector-list]');
+    if (list) {
+        list.setAttribute('aria-hidden', 'true');
+    }
+    const roleKey = selector.dataset.roleSelector || '';
+    if (roleKey && roleSettingsContainer) {
+        const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+        if (trigger) {
+            trigger.classList.remove('role-selector__trigger--open');
+            trigger.setAttribute('aria-expanded', 'false');
+        }
+    }
+}
+
+function closeAllSelectors(exceptSelector) {
+    getAllSelectorContainers().forEach((container) => {
+        container.querySelectorAll('.multi-selector, .role-dropdown').forEach((selector) => {
+            if (!exceptSelector || selector !== exceptSelector) {
+                closeSelectorDropdown(selector);
+            }
+        });
+    });
+}
+function renderOverview(overview) {
+    if (!overview) {
+        overviewStats.innerHTML = '<div class="empty-state">No overview data available for this guild.</div>';
+        return;
+    }
+
+    const tiles = [
+        {
+            title: 'Prefix',
+            value: overview.prefix || '-',
+            hint: 'Current command trigger'
+        },
+        {
+            title: 'Status message',
+            value: overview.status?.message || 'Vice Store',
+            hint: 'Presence displayed by the bot'
+        },
+        {
+            title: 'Commands enabled',
+            value: `${overview.commands.enabled}/${overview.commands.total}`,
+            hint: 'Active commands out of total'
+        },
+        {
+            title: 'Protections',
+            value: overview.protections.toggle
+                ? (overview.protections.ownerProtection ? 'Guarded' : 'Enabled')
+                : 'Disabled',
+            hint: (() => {
+                const mode = String(overview.protections.allowedEnterWeb || 'none').toLowerCase();
+                const modeLabelMap = {
+                    none: 'Owner only',
+                    owneradmin: 'Owner + full access list',
+                    admins: 'Owner + admins'
+                };
+                const modeLabel = modeLabelMap[mode] || modeLabelMap.none;
+                const trusted = Number(overview.protections.allows || 0);
+                const admins = Number(overview.protections.admins || 0);
+                return `${modeLabel} • ${trusted} full access • ${admins} dashboard admins`;
+            })()
+        },
+        {
+            title: 'Welcome module',
+            value: overview.welcome.toggle ? 'Active' : 'Inactive',
+            hint: overview.welcome.message ? 'Custom message set' : 'Default messaging'
+        },
+        {
+            title: 'Logging channels',
+            value: `${overview.logging.enabled}/${overview.logging.total}`,
+            hint: 'Modules with logging destinations'
+        },
+        {
+            title: 'Prison records',
+            value: overview.prisons,
+            hint: 'Stored active prisons'
+        },
+        {
+            title: 'Bad words list',
+            value: overview.badWordsCount,
+            hint: 'Terms filtered automatically'
+        }
+    ];
+
+    overviewStats.innerHTML = tiles.map((tile) => `
+        <div class="guild-card" style="gap:0.75rem;">
+            <h4 style="margin:0;">${tile.title}</h4>
+            <span style="font-size:1.75rem; font-weight:700;">${tile.value}</span>
+            <p style="color: var(--text-secondary); margin:0;">${tile.hint}</p>
+        </div>
+    `).join('');
+}
+
+function normalizePrefix(value) {
+    return (value ?? '').trim() || '-';
+}
+
+function setOriginalPrefix(value) {
+    originalPrefix = normalizePrefix(value);
+    refreshChangeBar();
+}
+
+function isPrefixDirty() {
+    if (!prefixInput) return false;
+    return normalizePrefix(prefixInput.value) !== originalPrefix;
+}
+
+function toggleChangeBar(visible) {
+    if (!changeBar) return;
+    changeBar.classList.toggle('active', visible);
+    changeBar.setAttribute('aria-hidden', String(!visible));
+}
+
+function refreshChangeBar() {
+    toggleChangeBar(
+        isPrefixDirty()
+        || isLoggingDirty()
+        || isWelcomeDirty()
+        || isNewAccountsDirty()
+        || isRoleSettingsDirty()
+        || isRoleReasonsDirty()
+        || isProtectionDirty()
+        || isOwnerAccessDirty()
+    );
+}
+
+function isLoggingDirty() {
+    return loggingDirty.size > 0;
+}
+
+function isWelcomeDirty() {
+    if (!welcomeState || !welcomeBaseline) return false;
+    return serializeWelcomeState(welcomeState) !== serializeWelcomeState(welcomeBaseline);
+}
+
+function isNewAccountsDirty() {
+    if (!newAccountsState || !newAccountsBaseline) return false;
+    return serializeNewAccountsState(newAccountsState) !== serializeNewAccountsState(newAccountsBaseline);
+}
+
+function isProtectionDirty() {
+    if (!protectionState || !protectionBaseline) return false;
+    return serializeProtectionState(protectionState) !== serializeProtectionState(protectionBaseline);
+}
+
+function escapeHtml(text = '') {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getGuildInitial(name) {
+    if (!name) return '?';
+    const trimmed = String(name).trim();
+    if (!trimmed) return '?';
+    const firstChar = trimmed.charAt(0);
+    return firstChar.toUpperCase();
+}
+
+function renderGuildSwitcher(guilds = [], activeGuildId = '') {
+    if (!guildSwitcher) return;
+
+    if (!Array.isArray(guilds) || guilds.length === 0) {
+        guildSwitcher.innerHTML = '<div class="guild-switcher-panel__empty">No servers available.</div>';
+        return;
+    }
+
+    const markup = guilds.map((guild) => {
+        const guildId = guild?.id ? String(guild.id) : '';
+        if (!guildId) return '';
+        const name = guild?.name || 'Unknown server';
+        const iconUrl = guild?.icon ? buildGuildIconUrl(guildId, guild.icon) : null;
+        const title = escapeHtml(name);
+        const initial = escapeHtml(getGuildInitial(name));
+        const href = `/guild.html?guildId=${encodeURIComponent(guildId)}`;
+    const classes = ['guild-switcher__link'];
+        if (guildId === activeGuildId) {
+            classes.push('is-active');
+        }
+
+        const ariaCurrent = guildId === activeGuildId ? ' aria-current="page"' : '';
+        const content = iconUrl
+            ? `<img src="${iconUrl}" alt="${title}">`
+            : `<span aria-hidden="true">${initial}</span>`;
+
+        return `
+            <a class="${classes.join(' ')}" href="${href}" title="${title}" aria-label="${title}" data-tooltip="${title}"${ariaCurrent}>
+                ${content}
+            </a>
+        `;
+    }).filter(Boolean).join('');
+
+    guildSwitcher.innerHTML = markup || '<div class="guild-switcher-panel__empty">No servers available.</div>';
+
+    const activeItem = guildSwitcher.querySelector('.guild-switcher__link.is-active');
+    if (activeItem?.scrollIntoView) {
+        activeItem.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+}
+
+function sanitizeNewAccountsDays(value, fallback = NEW_ACCOUNTS_DEFAULT_STATE.altDays) {
+    const numeric = Number.parseInt(String(value ?? ''), 10);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.min(NEW_ACCOUNTS_MAX_DAYS, Math.max(NEW_ACCOUNTS_MIN_DAYS, numeric));
+}
+
+function sanitizeNewAccountsAction(value) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    const option = NEW_ACCOUNTS_ACTION_OPTIONS.find((candidate) => candidate.value === normalized);
+    return option ? option.value : NEW_ACCOUNTS_DEFAULT_STATE.altAction;
+}
+
+function normalizeNewAccountsChannel(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length ? trimmed : null;
+}
+
+function parseAllowedAltsInput(value) {
+    if (!value && value !== 0) return [];
+    const pieces = String(value)
+        .split(/[\s,]+/)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length);
+
+    const seen = new Set();
+    const result = [];
+
+    for (const entry of pieces) {
+        if (seen.has(entry)) continue;
+        seen.add(entry);
+        result.push(entry);
+        if (result.length >= 100) break;
+    }
+
+    return result;
+}
+
+function formatAllowedAltsInput(value) {
+    if (Array.isArray(value)) {
+        return value
+            .map((entry) => String(entry).trim())
+            .filter((entry) => entry.length)
+            .join(', ');
+    }
+    if (!value && value !== 0) return '';
+    return String(value);
+}
+
+function cloneNewAccountsState(raw = {}) {
+    const allowedAltsList = Array.isArray(raw.allowedAlts)
+        ? raw.allowedAlts
+        : parseAllowedAltsInput(raw.allowedAltsInput || raw.allowedAlts || '');
+
+    return {
+        altToggle: Boolean(raw.altToggle),
+        altDays: sanitizeNewAccountsDays(raw.altDays),
+        altModlog: normalizeNewAccountsChannel(raw.altModlog),
+        allowedAltsInput: formatAllowedAltsInput(allowedAltsList),
+        altAction: sanitizeNewAccountsAction(raw.altAction)
+    };
+}
+
+function serializeNewAccountsState(state = {}) {
+    return JSON.stringify({
+        altToggle: Boolean(state.altToggle),
+        altDays: sanitizeNewAccountsDays(state.altDays),
+        altModlog: normalizeNewAccountsChannel(state.altModlog),
+        allowedAlts: parseAllowedAltsInput(state.allowedAltsInput),
+        altAction: sanitizeNewAccountsAction(state.altAction)
+    });
+}
+
+function normalizeOwnerAccessMode(value) {
+    if (!value) return OWNER_ACCESS_MODES[0];
+    const normalized = String(value).toLowerCase();
+    return OWNER_ACCESS_MODES.includes(normalized) ? normalized : OWNER_ACCESS_MODES[0];
+}
+
+function normalizeUserId(value) {
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? String(Math.trunc(value)) : '';
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return /^\d{5,}$/.test(trimmed) ? trimmed : '';
+    }
+    return '';
+}
+
+function sanitizeOwnerIdList(input) {
+    const values = Array.isArray(input)
+        ? input
+        : String(input ?? '')
+            .split(/[\s,]+/)
+            .filter(Boolean);
+
+    const unique = new Set();
+    values.forEach((value) => {
+        const normalized = normalizeUserId(value);
+        if (normalized) {
+            unique.add(normalized);
+        }
+    });
+    return Array.from(unique).sort();
+}
+
+function formatOwnerIdList(list = []) {
+    if (!Array.isArray(list) || !list.length) {
+        return '';
+    }
+    return list.join(', ');
+}
+
+function cloneOwnerAccessState(raw = {}) {
+    return {
+        allowedEnterWeb: normalizeOwnerAccessMode(raw.allowedEnterWeb),
+        allows: sanitizeOwnerIdList(raw.allows),
+        admisnin: sanitizeOwnerIdList(raw.admisnin),
+        ownerprot: Boolean(raw.ownerprot)
+    };
+}
+
+function serializeOwnerAccessState(state = {}) {
+    if (!state) return '';
+    return JSON.stringify({
+        allowedEnterWeb: normalizeOwnerAccessMode(state.allowedEnterWeb),
+        allows: sanitizeOwnerIdList(state.allows),
+        admisnin: sanitizeOwnerIdList(state.admisnin),
+        ownerprot: Boolean(state.ownerprot)
+    });
+}
+
+function isOwnerAccessDirty() {
+    if (!ownerAccessState || !ownerAccessBaseline) return false;
+    return serializeOwnerAccessState(ownerAccessState) !== serializeOwnerAccessState(ownerAccessBaseline);
+}
+
+function updateOwnerAccessCounts() {
+    if (ownerAllowsCount) {
+        ownerAllowsCount.textContent = ownerAccessState ? ownerAccessState.allows.length : 0;
+    }
+    if (ownerAdminsCount) {
+        ownerAdminsCount.textContent = ownerAccessState ? ownerAccessState.admisnin.length : 0;
+    }
+}
+
+function setOwnerGuardStatus() {
+    if (!ownerGuardStatus || !ownerAccessState) return;
+    const enabled = Boolean(ownerAccessState.ownerprot);
+    ownerGuardStatus.textContent = enabled ? 'Owner guard enabled' : 'Owner guard disabled';
+    ownerGuardStatus.style.background = enabled ? 'rgba(67, 209, 125, 0.15)' : 'rgba(255, 255, 255, 0.05)';
+    ownerGuardStatus.style.color = enabled ? 'var(--success)' : 'var(--text-secondary)';
+}
+
+function renderOwnerAccessPanel({ preserveTextInputs = false } = {}) {
+    if (!ownerAccessState) return;
+
+    ownerModeInputs.forEach((input) => {
+        if (!(input instanceof HTMLInputElement)) return;
+        const matches = normalizeOwnerAccessMode(input.value) === ownerAccessState.allowedEnterWeb;
+        input.checked = matches;
+    });
+
+    ownerModeOptions.forEach((option) => {
+        if (!(option instanceof HTMLElement)) return;
+        const radio = option.querySelector('input[data-owner-mode]');
+        const matches = radio instanceof HTMLInputElement
+            && normalizeOwnerAccessMode(radio.value) === ownerAccessState.allowedEnterWeb;
+        option.classList.toggle('owner-mode-option--active', matches);
+    });
+
+    if (!preserveTextInputs && ownerAllowsInput instanceof HTMLTextAreaElement) {
+        ownerAllowsInput.value = formatOwnerIdList(ownerAccessState.allows);
+    }
+
+    if (!preserveTextInputs && ownerAdminsInput instanceof HTMLTextAreaElement) {
+        ownerAdminsInput.value = formatOwnerIdList(ownerAccessState.admisnin);
+    }
+
+    if (ownerGuardToggle instanceof HTMLInputElement) {
+        ownerGuardToggle.checked = Boolean(ownerAccessState.ownerprot);
+    }
+
+    updateOwnerAccessCounts();
+    setOwnerGuardStatus();
+
+    if (ownerSaveButton instanceof HTMLButtonElement) {
+        ownerSaveButton.disabled = !isOwnerAccessDirty();
+    }
+    if (ownerResetButton instanceof HTMLButtonElement) {
+        ownerResetButton.disabled = !isOwnerAccessDirty();
+    }
+}
+
+function setOwnerAccessFeedback(message = '', tone = 'neutral') {
+    if (!ownerAccessFeedback) return;
+    ownerAccessFeedback.textContent = message;
+    ownerAccessFeedback.classList.remove('success', 'error');
+    if (!message) return;
+    if (tone === 'success') {
+        ownerAccessFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        ownerAccessFeedback.classList.add('error');
+    }
+}
+
+function handleOwnerModeChange(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.matches('[data-owner-mode]')) return;
+    if (!ownerAccessState) return;
+    ownerAccessState = {
+        ...ownerAccessState,
+        allowedEnterWeb: normalizeOwnerAccessMode(input.value)
+    };
+    setOwnerAccessFeedback('');
+    renderOwnerAccessPanel({ preserveTextInputs: true });
+    refreshChangeBar();
+}
+
+function handleOwnerAllowsInput(event) {
+    const textarea = event.target;
+    if (!(textarea instanceof HTMLTextAreaElement) || !textarea.matches('[data-owner-allows]')) return;
+    if (!ownerAccessState) return;
+    ownerAccessState = {
+        ...ownerAccessState,
+        allows: sanitizeOwnerIdList(textarea.value)
+    };
+    setOwnerAccessFeedback('');
+    renderOwnerAccessPanel({ preserveTextInputs: true });
+    refreshChangeBar();
+}
+
+function handleOwnerAdminsInput(event) {
+    const textarea = event.target;
+    if (!(textarea instanceof HTMLTextAreaElement) || !textarea.matches('[data-owner-admins]')) return;
+    if (!ownerAccessState) return;
+    ownerAccessState = {
+        ...ownerAccessState,
+        admisnin: sanitizeOwnerIdList(textarea.value)
+    };
+    setOwnerAccessFeedback('');
+    renderOwnerAccessPanel({ preserveTextInputs: true });
+    refreshChangeBar();
+}
+
+function handleOwnerGuardChange(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.matches('[data-owner-guard]')) return;
+    if (!ownerAccessState) return;
+    ownerAccessState = {
+        ...ownerAccessState,
+        ownerprot: Boolean(input.checked)
+    };
+    setOwnerAccessFeedback('');
+    renderOwnerAccessPanel({ preserveTextInputs: true });
+    refreshChangeBar();
+}
+
+async function saveOwnerAccessChanges() {
+    if (!isOwnerAccessDirty()) return;
+    if (!ownerAccessState) return;
+
+    const payload = {
+        allowedEnterWeb: ownerAccessState.allowedEnterWeb,
+        allows: sanitizeOwnerIdList(ownerAccessState.allows),
+        admisnin: sanitizeOwnerIdList(ownerAccessState.admisnin),
+        ownerprot: Boolean(ownerAccessState.ownerprot)
+    };
+
+    try {
+        setOwnerAccessFeedback('');
+        const response = await fetchJSON(`/api/guild/${guildId}/protections`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Saving owner controls...'
+        });
+        const updated = cloneOwnerAccessState(response?.protections || payload);
+        ownerAccessState = cloneOwnerAccessState(updated);
+        ownerAccessBaseline = cloneOwnerAccessState(updated);
+        renderOwnerAccessPanel();
+        setOwnerAccessFeedback('Owner controls updated successfully.', 'success');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to update owner controls:', error?.message);
+        setOwnerAccessFeedback(error?.message || 'Failed to update owner controls.', 'error');
+        throw error;
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+function resetOwnerAccessChanges() {
+    if (!ownerAccessBaseline) return;
+    const wasDirty = isOwnerAccessDirty();
+    ownerAccessState = cloneOwnerAccessState(ownerAccessBaseline);
+    renderOwnerAccessPanel();
+    if (wasDirty) {
+        setOwnerAccessFeedback('Owner controls reset to last saved values.', 'neutral');
+    } else {
+        setOwnerAccessFeedback('');
+    }
+    refreshChangeBar();
+}
+
+async function handleOwnerAccessSave(event) {
+    event.preventDefault();
+    try {
+        await saveOwnerAccessChanges();
+    } catch (error) {
+        // feedback already handled in saveOwnerAccessChanges
+    }
+}
+
+function handleOwnerAccessReset(event) {
+    event.preventDefault();
+    resetOwnerAccessChanges();
+}
+
+function setProtectionFeedback(message = '', tone = 'neutral') {
+    if (!protectionFeedback) return;
+    protectionFeedback.textContent = message;
+    protectionFeedback.classList.remove('success', 'error');
+    if (!message) return;
+    if (tone === 'success') {
+        protectionFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        protectionFeedback.classList.add('error');
+    }
+}
+
+function setNewAccountsFeedback(message = '', tone = 'neutral') {
+    if (!newAccountsFeedback) return;
+    newAccountsFeedback.textContent = message;
+    newAccountsFeedback.classList.remove('success', 'error');
+    if (!message) return;
+    if (tone === 'success') {
+        newAccountsFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        newAccountsFeedback.classList.add('error');
+    }
+}
+
+function renderNewAccountsCard() {
+    if (!newAccountsCard) return;
+    if (!newAccountsState) {
+        newAccountsCard.innerHTML = '<div class="empty-state">New account settings will appear here once loaded.</div>';
+        return;
+    }
+
+    const toggleClasses = ['new-accounts-toggle'];
+    if (newAccountsState.altToggle) {
+        toggleClasses.push('is-active');
+    }
+
+    const toggleStateLabel = newAccountsState.altToggle ? 'Guard enabled' : 'Guard disabled';
+    const isDisabled = !newAccountsState.altToggle;
+    const actionOptions = NEW_ACCOUNTS_ACTION_OPTIONS.map((option) => `
+        <option value="${escapeHtml(option.value)}" ${newAccountsState.altAction === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>
+    `).join('');
+
+    const actionDefinition = NEW_ACCOUNTS_ACTION_OPTIONS.find((option) => option.value === newAccountsState.altAction);
+    const actionHint = `<p class="command-hint" data-new-accounts-action-hint>${actionDefinition?.description ? escapeHtml(actionDefinition.description) : ''}</p>`;
+
+    const actionBadge = newAccountsState.altAction === 'prison'
+        ? '<span class="new-accounts-badge" data-new-accounts-prison-badge>@new</span>'
+        : '';
+
+    const sanitizedDays = sanitizeNewAccountsDays(newAccountsState.altDays ?? NEW_ACCOUNTS_DEFAULT_STATE.altDays);
+    const allowedInput = escapeHtml(newAccountsState.allowedAltsInput || '');
+    const selectedChannel = newAccountsState.altModlog || '';
+    const minReached = sanitizedDays <= NEW_ACCOUNTS_MIN_DAYS;
+    const maxReached = sanitizedDays >= NEW_ACCOUNTS_MAX_DAYS;
+
+    newAccountsCard.innerHTML = `
+        <div class="new-accounts-card__header">
+            <div>
+                <h3>New account guard</h3>
+                <p>Keep freshly-created accounts on a short leash before they raid your community.</p>
+            </div>
+            <button type="button" class="${toggleClasses.join(' ')}" data-new-accounts-toggle>
+                <span class="new-accounts-toggle__indicator" aria-hidden="true"></span>
+                <span class="new-accounts-toggle__label">${escapeHtml(toggleStateLabel)}</span>
+            </button>
+        </div>
+        <div class="new-accounts-card__body">
+            <div class="new-accounts-field new-accounts-field--counter">
+                <label for="newAccountsDays">Account age threshold</label>
+                <div class="counter-control" data-new-accounts-counter>
+                    <button type="button" class="counter-button" data-new-accounts-days-step="-1" aria-label="Decrease account age threshold" ${minReached || isDisabled ? 'disabled' : ''}>&minus;</button>
+                    <span class="counter-value" data-new-accounts-days-value>${sanitizedDays}</span>
+                    <button type="button" class="counter-button" data-new-accounts-days-step="1" aria-label="Increase account age threshold" ${maxReached || isDisabled ? 'disabled' : ''}>+</button>
+                </div>
+                <p class="command-hint">Accounts created within this many days will be flagged for review.</p>
+            </div>
+            <div class="new-accounts-field">
+                <label for="newAccountsModlog">Alt modlog channel</label>
+                <div class="new-accounts-select">
+                    <select id="newAccountsModlog" data-new-accounts-modlog ${isDisabled ? 'disabled' : ''}>
+                        ${renderLogChannelOptions(selectedChannel)}
+                    </select>
+                    <span class="new-accounts-select__chevron" aria-hidden="true"></span>
+                </div>
+                <p class="command-hint">Choose a single text channel for alerts. Leave blank to disable logs.</p>
+            </div>
+            <div class="new-accounts-field new-accounts-field--textarea">
+                <label for="newAccountsAllowed">Allowed member IDs</label>
+                <textarea id="newAccountsAllowed" rows="3" spellcheck="false" data-new-accounts-allowed ${isDisabled ? 'disabled' : ''} placeholder="123456789012345678, 987654321098765432">${allowedInput}</textarea>
+                <p class="command-hint">Separate each ID with a comma. We’ll ignore duplicates automatically.</p>
+            </div>
+            <div class="new-accounts-field new-accounts-field--action">
+                <label for="newAccountsAction">Automatic action</label>
+                <div class="new-accounts-select">
+                    <select id="newAccountsAction" data-new-accounts-action ${isDisabled ? 'disabled' : ''}>
+                        ${actionOptions}
+                    </select>
+                    <span class="new-accounts-select__chevron" aria-hidden="true"></span>
+                </div>
+                <div class="new-accounts-action-meta">
+                    ${actionBadge}
+                    ${actionHint}
+                </div>
+            </div>
+        </div>
+    `;
+
+    const toggleButton = newAccountsCard.querySelector('[data-new-accounts-toggle]');
+    const modlogSelect = newAccountsCard.querySelector('[data-new-accounts-modlog]');
+    const allowedTextarea = newAccountsCard.querySelector('[data-new-accounts-allowed]');
+    const actionSelect = newAccountsCard.querySelector('[data-new-accounts-action]');
+    const counterButtons = newAccountsCard.querySelectorAll('[data-new-accounts-days-step]');
+
+    toggleButton?.addEventListener('click', handleNewAccountsToggle);
+    modlogSelect?.addEventListener('change', handleNewAccountsModlogChange);
+    allowedTextarea?.addEventListener('input', handleNewAccountsAllowedInput);
+    allowedTextarea?.addEventListener('blur', handleNewAccountsAllowedBlur);
+    actionSelect?.addEventListener('change', handleNewAccountsActionChange);
+    counterButtons.forEach((button) => {
+        button.addEventListener('click', handleNewAccountsDaysStep);
+    });
+
+    newAccountsCard.classList.toggle('is-disabled', isDisabled);
+    updateNewAccountsDaysUI();
+}
+
+function updateNewAccountsDaysUI() {
+    if (!newAccountsCard || !newAccountsState) return;
+    const valueElement = newAccountsCard.querySelector('[data-new-accounts-days-value]');
+    const sanitized = sanitizeNewAccountsDays(newAccountsState.altDays);
+    if (valueElement) {
+        valueElement.textContent = sanitized;
+    }
+
+    const buttons = newAccountsCard.querySelectorAll('[data-new-accounts-days-step]');
+    const disabled = !newAccountsState.altToggle;
+    buttons.forEach((button) => {
+        const step = Number.parseInt(button.dataset.newAccountsDaysStep || '0', 10);
+        if (!Number.isFinite(step) || step === 0) {
+            return;
+        }
+        const shouldDisable = disabled
+            || (step < 0 && sanitized <= NEW_ACCOUNTS_MIN_DAYS)
+            || (step > 0 && sanitized >= NEW_ACCOUNTS_MAX_DAYS);
+        if (shouldDisable) {
+            button.setAttribute('disabled', '');
+        } else {
+            button.removeAttribute('disabled');
+        }
+    });
+}
+
+function handleNewAccountsDaysStep(event) {
+    if (!newAccountsState) return;
+    const target = event.currentTarget;
+    if (!target?.dataset) return;
+    const step = Number.parseInt(target.dataset.newAccountsDaysStep || '0', 10);
+    if (!Number.isFinite(step) || step === 0) return;
+
+    const current = sanitizeNewAccountsDays(newAccountsState.altDays);
+    const next = sanitizeNewAccountsDays(current + step);
+    if (next === current) {
+        updateNewAccountsDaysUI();
+        return;
+    }
+
+    newAccountsState.altDays = next;
+    updateNewAccountsDaysUI();
+    markNewAccountsDirty();
+}
+
+function markNewAccountsDirty() {
+    const currentlyDirty = isNewAccountsDirty();
+    if (currentlyDirty !== newAccountsDirty) {
+        newAccountsDirty = currentlyDirty;
+        if (newAccountsDirty) {
+            setNewAccountsFeedback('Pending changes. Don’t forget to save.', 'neutral');
+        } else {
+            setNewAccountsFeedback('');
+        }
+    } else if (newAccountsDirty) {
+        setNewAccountsFeedback('Pending changes. Don’t forget to save.', 'neutral');
+    }
+    refreshChangeBar();
+}
+
+function resetNewAccountsChanges() {
+    if (!newAccountsBaseline) return;
+    newAccountsState = cloneNewAccountsState(newAccountsBaseline);
+    newAccountsDirty = false;
+    renderNewAccountsCard();
+    setNewAccountsFeedback('New account guard reset to last saved values.', 'neutral');
+    refreshChangeBar();
+}
+
+function buildNewAccountsPayload() {
+    if (!newAccountsState) return {};
+    return {
+        altToggle: Boolean(newAccountsState.altToggle),
+        altDays: sanitizeNewAccountsDays(newAccountsState.altDays),
+        altModlog: normalizeNewAccountsChannel(newAccountsState.altModlog),
+        allowedAlts: parseAllowedAltsInput(newAccountsState.allowedAltsInput),
+        altAction: sanitizeNewAccountsAction(newAccountsState.altAction)
+    };
+}
+
+async function saveNewAccountsChanges() {
+    if (!isNewAccountsDirty()) return;
+
+    try {
+        const payload = buildNewAccountsPayload();
+        const response = await fetchJSON(`/api/guild/${guildId}/new-accounts`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Saving new account guard...'
+        });
+        const updated = response?.newAccounts ? cloneNewAccountsState(response.newAccounts) : cloneNewAccountsState(payload);
+        newAccountsState = cloneNewAccountsState(updated);
+        newAccountsBaseline = cloneNewAccountsState(updated);
+        newAccountsDirty = false;
+        renderNewAccountsCard();
+        setNewAccountsFeedback('New account guard saved successfully.', 'success');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to save new account guard:', error.message);
+        setNewAccountsFeedback(error.message || 'Failed to save new account guard.', 'error');
+        throw error;
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+function handleNewAccountsToggle() {
+    if (!newAccountsState) return;
+    newAccountsState.altToggle = !newAccountsState.altToggle;
+    renderNewAccountsCard();
+    markNewAccountsDirty();
+}
+
+function handleNewAccountsModlogChange(event) {
+    if (!newAccountsState) return;
+    const value = event.target.value;
+    newAccountsState.altModlog = value ? value : null;
+    markNewAccountsDirty();
+}
+
+function handleNewAccountsAllowedInput(event) {
+    if (!newAccountsState) return;
+    const value = event.target.value;
+    newAccountsState.allowedAltsInput = value.length > 5000 ? value.slice(0, 5000) : value;
+    if (value.length > 5000) {
+        // eslint-disable-next-line no-param-reassign
+        event.target.value = newAccountsState.allowedAltsInput;
+    }
+    markNewAccountsDirty();
+}
+
+function handleNewAccountsAllowedBlur(event) {
+    if (!newAccountsState) return;
+    const normalized = formatAllowedAltsInput(parseAllowedAltsInput(event.target.value));
+    newAccountsState.allowedAltsInput = normalized;
+    event.target.value = normalized;
+    markNewAccountsDirty();
+}
+
+function handleNewAccountsActionChange(event) {
+    if (!newAccountsState) return;
+    newAccountsState.altAction = sanitizeNewAccountsAction(event.target.value);
+    renderNewAccountsCard();
+    markNewAccountsDirty();
+}
+
+function renderProtectionToggle(definition, options = {}) {
+    if (!definition || !protectionState) return '';
+    const { showHint = true, variant = 'tile' } = options;
+    const active = Boolean(protectionState[definition.key]);
+    const classes = ['protection-toggle', `protection-toggle--${variant}`];
+    if (definition.primary) classes.push('protection-toggle--primary');
+    if (active) classes.push('is-active');
+    const stateLabel = active ? 'Enabled' : 'Disabled';
+
+    return `
+        <button type="button" class="${classes.join(' ')}" data-protection-toggle="${definition.key}">
+            <span class="protection-toggle__indicator" aria-hidden="true"></span>
+            <span class="protection-toggle__info">
+                <span class="protection-toggle__label">${escapeHtml(definition.label)}</span>
+                ${showHint && definition.hint ? `<span class="protection-toggle__hint">${escapeHtml(definition.hint)}</span>` : ''}
+            </span>
+            <span class="protection-toggle__state">${escapeHtml(stateLabel)}</span>
+        </button>
+    `;
+}
+
+function renderProtectionLimit(definition) {
+    if (!definition || !protectionState) return '';
+    const value = sanitizeProtectionLimitValue(protectionState[definition.key], PROTECTION_DEFAULT_STATE[definition.key]);
+    const minReached = value <= PROTECTION_LIMIT_MIN;
+    const maxReached = value >= PROTECTION_LIMIT_MAX;
+    return `
+        <div class="protection-limit" data-protection-limit="${definition.key}">
+            <div class="protection-limit__info">
+                <div class="protection-limit__text">
+                    <h4 class="protection-limit__title">${escapeHtml(definition.label)}</h4>
+                    <p class="protection-limit__hint">${escapeHtml(definition.hint)}</p>
+                </div>
+                <div class="counter-control">
+                    <button type="button" class="counter-button" data-limit-action="-1" data-limit-key="${definition.key}" ${minReached ? 'disabled' : ''} aria-label="Decrease ${escapeHtml(definition.label)}">
+                        &minus;
+                    </button>
+                    <span class="counter-value" data-counter-value>${value}</span>
+                    <button type="button" class="counter-button" data-limit-action="1" data-limit-key="${definition.key}" ${maxReached ? 'disabled' : ''} aria-label="Increase ${escapeHtml(definition.label)}">
+                        +
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderProtectionSettings() {
+    if (!protectionGrid) return;
+    if (!protectionState) {
+        protectionGrid.innerHTML = '<div class="empty-state">Protection settings will appear here once loaded.</div>';
+        return;
+    }
+
+    const actionOptionsMarkup = PROTECTION_ACTION_OPTIONS.map((option) => `
+        <option value="${option.value}" ${protectionState.action === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>
+    `).join('');
+
+    const activeAction = PROTECTION_ACTION_OPTIONS.find((option) => option.value === protectionState.action);
+    const actionDescription = activeAction?.description || '';
+    const actionLabel = activeAction?.label || 'No automatic action';
+
+    const [primaryToggle, ...secondaryToggles] = PROTECTION_BOOLEAN_FIELDS;
+
+    const secondaryEnabled = secondaryToggles.filter((definition) => Boolean(protectionState[definition.key])).length;
+    const limitValues = PROTECTION_LIMIT_FIELDS.map((definition) => sanitizeProtectionLimitValue(protectionState[definition.key], PROTECTION_DEFAULT_STATE[definition.key]));
+    const averageLimit = Math.round(limitValues.reduce((sum, value) => sum + value, 0) / Math.max(1, limitValues.length));
+    const strictness = describeLimitStrictness(averageLimit);
+
+    protectionGrid.innerHTML = `
+        <section class="protection-hero ${protectionState.toggle ? 'is-active' : 'is-paused'}">
+            <div class="protection-hero__glow" aria-hidden="true"></div>
+            <div class="protection-hero__content">
+                <span class="protection-hero__badge">Protection suite</span>
+                <h2 class="protection-hero__title">${escapeHtml(protectionState.toggle ? 'Live shields are active' : 'Protections are currently paused')}</h2>
+                <p class="protection-hero__description">${escapeHtml(protectionState.toggle ? 'Your automated guardrails are monitoring key moderation events in real time.' : 'Switch protections back on to resume automated guardrails across moderation events.')}</p>
+                <div class="protection-hero__metrics">
+                    <div class="protection-metric">
+                        <span class="protection-metric__value">${secondaryEnabled}/${secondaryToggles.length}</span>
+                        <span class="protection-metric__label">Shields enabled</span>
+                    </div>
+                    <div class="protection-metric">
+                        <span class="protection-metric__value">${escapeHtml(actionLabel)}</span>
+                        <span class="protection-metric__label">Automatic action</span>
+                    </div>
+                    <div class="protection-metric">
+                        <span class="protection-metric__value">${averageLimit}</span>
+                        <span class="protection-metric__label">${escapeHtml(strictness)} limit profile</span>
+                    </div>
+                </div>
+            </div>
+            <div class="protection-hero__actions">
+                <div class="protection-hero__toggle">
+                    ${renderProtectionToggle(primaryToggle, { variant: 'hero', showHint: false })}
+                    ${primaryToggle?.hint ? `<span class="protection-hero__hint">${escapeHtml(primaryToggle.hint)}</span>` : ''}
+                </div>
+                <label class="protection-hero__select">
+                    <span class="protection-select__label">When a limit is reached</span>
+                    <div class="protection-select protection-select--hero">
+                        <select data-protection-action>
+                            ${actionOptionsMarkup}
+                        </select>
+                    </div>
+                    <span class="protection-select__hint">${escapeHtml(actionDescription)}</span>
+                </label>
+            </div>
+        </section>
+        <div class="protection-panels">
+            <article class="protection-panel">
+                <header class="protection-panel__header">
+                    <span class="protection-panel__icon" aria-hidden="true">🛡️</span>
+                    <div>
+                        <h3 class="protection-panel__title">Additional shields</h3>
+                        <p class="protection-panel__subtitle">Toggle specific guards to block suspicious behaviour before it spreads.</p>
+                    </div>
+                </header>
+                <div class="protection-toggle-list">
+                    ${secondaryToggles.map((definition) => renderProtectionToggle(definition, { variant: 'tile', showHint: true })).join('')}
+                </div>
+            </article>
+            <article class="protection-panel">
+                <header class="protection-panel__header">
+                    <span class="protection-panel__icon" aria-hidden="true">📊</span>
+                    <div>
+                        <h3 class="protection-panel__title">Threshold limits</h3>
+                        <p class="protection-panel__subtitle">Set how many actions are allowed before the automatic response fires.</p>
+                    </div>
+                </header>
+                <div class="protection-limit-list">
+                    ${PROTECTION_LIMIT_FIELDS.map((definition) => renderProtectionLimit(definition)).join('')}
+                </div>
+            </article>
+        </div>
+    `;
+}
+
+function handleProtectionClick(event) {
+    if (!protectionState || !protectionGrid) return;
+
+    const toggleButton = event.target.closest('[data-protection-toggle]');
+    if (toggleButton && protectionGrid.contains(toggleButton)) {
+        const { protectionToggle } = toggleButton.dataset;
+        if (protectionToggle) {
+            protectionState = {
+                ...protectionState,
+                [protectionToggle]: !Boolean(protectionState[protectionToggle])
+            };
+            setProtectionFeedback('', 'neutral');
+            renderProtectionSettings();
+            refreshChangeBar();
+        }
+        return;
+    }
+
+    const limitButton = event.target.closest('[data-limit-action]');
+    if (limitButton && protectionGrid.contains(limitButton)) {
+        const { limitKey } = limitButton.dataset;
+        const delta = Number(limitButton.dataset.limitAction);
+        if (!limitKey || Number.isNaN(delta)) return;
+
+        const current = sanitizeProtectionLimitValue(protectionState[limitKey], PROTECTION_DEFAULT_STATE[limitKey]);
+        const next = Math.min(PROTECTION_LIMIT_MAX, Math.max(PROTECTION_LIMIT_MIN, current + delta));
+        if (next !== current) {
+            protectionState = {
+                ...protectionState,
+                [limitKey]: next
+            };
+            setProtectionFeedback('', 'neutral');
+            renderProtectionSettings();
+            refreshChangeBar();
+        }
+    }
+}
+
+function handleProtectionChange(event) {
+    if (!protectionState) return;
+    const target = event.target;
+    if (target && target.matches('[data-protection-action]')) {
+        const selected = String(target.value || '').toLowerCase();
+        const isValid = PROTECTION_ACTION_OPTIONS.some((option) => option.value === selected);
+        const next = isValid ? selected : PROTECTION_DEFAULT_STATE.action;
+        if (next !== protectionState.action) {
+            protectionState = {
+                ...protectionState,
+                action: next
+            };
+            setProtectionFeedback('', 'neutral');
+            renderProtectionSettings();
+            refreshChangeBar();
+        }
+    }
+}
+
+function joinList(values = []) {
+    return values.join('\n');
+}
+
+function joinReasons(values = []) {
+    return values.map((entry) => {
+        if (!entry) return '';
+        const reason = entry.reason || '';
+        const time = entry.time ? ` | ${entry.time}` : '';
+        return `${reason}${time}`.trim();
+    }).filter(Boolean).join('\n');
+}
+
+function parseList(rawValue = '') {
+    if (!rawValue) return [];
+    return rawValue
+        .split(/\r?\n|,/)
+        .map((value) => value.trim())
+        .filter(Boolean);
+}
+
+function parseReasons(rawValue = '') {
+    if (!rawValue) return [];
+    return rawValue
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+            const [reason, time] = line.split('|').map((part) => part.trim()).filter(Boolean);
+            return {
+                reason: reason || '',
+                time: time || ''
+            };
+        })
+        .filter((entry) => entry.reason || entry.time);
+}
+
+function renderTextareaField(command, field, label, hint, placeholder = '') {
+    const textareaId = `command-${command.name}-${field}`;
+    let value = '';
+
+    if (field === 'reasons') {
+        value = joinReasons(command.reasons);
+    } else if (Array.isArray(command[field])) {
+        value = joinList(command[field]);
+    }
+
+    return `
+        <div class="command-field" data-field-wrapper="${field}">
+            <label for="${textareaId}">${label}</label>
+            <textarea id="${textareaId}" class="command-textarea" data-field="${field}" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value)}</textarea>
+            ${hint ? `<span class="command-hint">${escapeHtml(hint)}</span>` : ''}
+        </div>
+    `;
+}
+
+function renderChannelSelector(command) {
+    const selected = new Set(command.channels || []);
+    const categories = guildResources.categories || [];
+    const channels = guildResources.channels || [];
+
+    const grouped = new Map();
+    grouped.set('uncategorized', []);
+
+    channels.forEach((channel) => {
+        const key = channel.parentId || 'uncategorized';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(channel);
+    });
+
+    const categoryMarkup = categories.map((category) => {
+        const children = grouped.get(category.id) || [];
+        if (!children.length) return '';
+        const allSelected = children.every((child) => selected.has(child.id));
+        const anySelected = children.some((child) => selected.has(child.id));
+
+        const optionMarkup = children.map((child) => `
+            <label class="multi-selector__option" data-option data-name="${escapeHtml(child.name)}" data-search="${escapeHtml(child.name.toLowerCase())}" data-parent="${category.id}">
+                <input type="checkbox" data-channel-id="${child.id}" data-parent-id="${category.id}" ${selected.has(child.id) ? 'checked' : ''}>
+                <span>#${escapeHtml(child.name)}</span>
+            </label>
+        `).join('');
+
+        return `
+            <div class="multi-selector__group" data-category="${category.id}" data-category-name="${escapeHtml(category.name.toLowerCase())}">
+                <div class="multi-selector__group-header">
+                    <label class="multi-selector__option" style="padding:0;">
+                        <input type="checkbox" data-category-checkbox data-category-id="${category.id}" ${allSelected ? 'checked' : ''} ${!allSelected && anySelected ? 'data-indeterminate="true"' : ''}>
+                        <span>${escapeHtml(category.name)}</span>
+                    </label>
+                    <span class="command-hint">${children.length} channel${children.length === 1 ? '' : 's'}</span>
+                </div>
+                <div class="multi-selector__options">
+                    ${optionMarkup}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const uncategorized = grouped.get('uncategorized') || [];
+    const uncategorizedMarkup = uncategorized.length ? `
+    <div class="multi-selector__group" data-category="uncategorized" data-category-name="uncategorized">
+            <div class="multi-selector__group-header">
+                <h4 class="multi-selector__group-title">No category</h4>
+                <span class="command-hint">${uncategorized.length} channel${uncategorized.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="multi-selector__options">
+                ${uncategorized.map((channel) => `
+                    <label class="multi-selector__option" data-option data-name="${escapeHtml(channel.name)}" data-search="${escapeHtml(channel.name.toLowerCase())}" data-parent="uncategorized">
+                        <input type="checkbox" data-channel-id="${channel.id}" data-parent-id="uncategorized" ${selected.has(channel.id) ? 'checked' : ''}>
+                        <span>#${escapeHtml(channel.name)}</span>
+                    </label>
+                `).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    const groupsCombined = [categoryMarkup, uncategorizedMarkup].filter(Boolean).join('');
+
+    const emptyHint = !groupsCombined
+        ? '<div class="command-hint">No channels were fetched for this guild. Ensure the bot is online and has permissions.</div>'
+        : groupsCombined;
+
+    return `
+        <div class="command-field" data-field-wrapper="channels">
+            <label>Allowed channels</label>
+            <div class="multi-selector" data-selector="channels" data-command="${command.name}">
+                <div class="multi-selector__header">
+                    <input type="text" class="multi-selector__search" data-selector-search placeholder="Search channels">
+                    <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
+                </div>
+                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    ${emptyHint}
+                </div>
+            </div>
+            <span class="command-hint">Choose categories or channels. Categories apply all nested channels; only channel IDs are saved.</span>
+        </div>
+    `;
+}
+
+function renderRoleSelector(command) {
+    const selected = new Set(command.roles || []);
+    const roles = guildResources.roles || [];
+
+    const options = roles.map((role) => {
+        const color = role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99a1ba';
+        return `
+            <label class="multi-selector__option" data-option data-name="${escapeHtml(role.name)}" data-search="${escapeHtml(role.name.toLowerCase())}">
+                <input type="checkbox" data-role-id="${role.id}" ${selected.has(role.id) ? 'checked' : ''}>
+                <span class="role-swatch" style="color:${color}">${escapeHtml(role.name)}</span>
+            </label>
+        `;
+    }).join('');
+
+    const listMarkup = roles.length
+        ? `<div class="multi-selector__options" data-selector-options>${options}</div>`
+        : '<div class="command-hint">No roles found or the bot lacks permission to view roles.</div>';
+
+    return `
+        <div class="command-field" data-field-wrapper="roles">
+            <label>Allowed roles</label>
+            <div class="multi-selector" data-selector="roles" data-command="${command.name}">
+                <div class="multi-selector__header">
+                    <input type="text" class="multi-selector__search" data-selector-search placeholder="Search roles">
+                    <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
+                </div>
+                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    ${listMarkup}
+                </div>
+            </div>
+            <span class="command-hint">Roles inherit their Discord colour for quick identification.</span>
+        </div>
+    `;
+}
+
+function renderAliasManager(command) {
+    const aliases = Array.isArray(command.aliases) ? command.aliases : [];
+    const chips = aliases.map((alias) => `
+        <span class="alias-chip" data-alias-chip data-value="${escapeHtml(alias)}">
+            ${escapeHtml(alias)}
+            <button type="button" data-action="remove-alias" aria-label="Remove ${escapeHtml(alias)}">×</button>
+        </span>
+    `).join('');
+
+    return `
+        <div class="command-field" data-field-wrapper="aliases">
+            <label>Aliases</label>
+            <div class="alias-manager" data-alias-container data-command="${command.name}">
+                <div class="alias-chips" data-alias-list>${chips}</div>
+                <input type="text" class="alias-input" data-alias-input placeholder="Type alias and press space or enter">
+                <div class="alias-feedback" data-alias-feedback>Max ${ALIAS_LIMIT} aliases. Each must be ${ALIAS_MIN_LENGTH}-${ALIAS_MAX_LENGTH} characters.</div>
+            </div>
+            <span class="command-hint">Aliases let members trigger the command with alternative keywords.</span>
+        </div>
+    `;
+}
+
+function renderCommandCard(command) {
+    const supports = command.supports || {};
+    const fields = [];
+
+    if (supports.channels) {
+        fields.push(renderChannelSelector(command));
+    }
+
+    if (supports.roles) {
+        fields.push(renderRoleSelector(command));
+    }
+
+    if (supports.users) {
+        fields.push(renderTextareaField(
+            command,
+            'users',
+            'Allowed members',
+            'User IDs with explicit permission. Leave empty to use role/channel checks only.',
+            '135790246813579024'
+        ));
+    }
+
+    if (supports.aliases) {
+        fields.push(renderAliasManager(command));
+    }
+
+    if (supports.reasons) {
+        fields.push(renderTextareaField(
+            command,
+            'reasons',
+            'Preset reasons',
+            'One per line, format: Reason | Duration (duration optional).',
+            'Spam | 10m'
+        ));
+    }
+
+    const fieldMarkup = fields.length
+        ? `<div class="command-grid ${fields.length > 1 ? 'two-columns' : ''}">${fields.join('')}</div>`
+        : '<div class="command-hint">This command has no editable restrictions.</div>';
+
+    return `
+    <article class="command-card" data-command="${command.name}" data-category="${escapeHtml(command.category || 'utility')}" data-enabled="${command.toggle}">
+            <div class="command-card__header">
+                <div class="command-card__title">
+                    <h3>${escapeHtml(command.label)}</h3>
+                    <span class="command-status">${command.toggle ? 'Enabled' : 'Disabled'}</span>
+                </div>
+                <div class="command-card__actions">
+                    <button type="button" class="command-button" data-action="toggle">${command.toggle ? 'Disable' : 'Enable'}</button>
+                    <button type="button" class="command-button primary" data-action="edit">Edit</button>
+                </div>
+            </div>
+            <div class="command-collapse" data-collapse>
+                ${fieldMarkup}
+                <div class="command-footer">
+                    <span class="command-feedback" data-feedback></span>
+                    <div class="actions">
+                        <button type="button" class="command-button" data-action="cancel">Cancel</button>
+                        <button type="button" class="command-button primary" data-action="save">Save changes</button>
+                    </div>
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function setCommandCard(command) {
+    const container = getCommandContainer(command?.category);
+    if (!container) return;
+
+    removeCardFromOtherContainers(command.name, container);
+
+    commandState.set(command.name, command);
+
+    const emptyState = container.querySelector('.empty-state');
+    if (emptyState) {
+        emptyState.remove();
+    }
+
+    const existing = container.querySelector(`.command-card[data-command="${command.name}"]`);
+    const markup = renderCommandCard(command);
+    if (existing) {
+        existing.outerHTML = markup;
+    } else {
+        container.insertAdjacentHTML('beforeend', markup);
+    }
+    postRenderCommandCard(command.name, container);
+}
+
+function renderUtilityCommands(commands = []) {
+    const containers = getAllCommandContainers();
+    if (!containers.length) return;
+
+    commandState.clear();
+    containers.forEach((container) => {
+        container.innerHTML = '';
+    });
+
+    if (!commands.length) {
+        containers.forEach((container) => {
+            const category = container.dataset.commandCategory || 'utility';
+            const message = EMPTY_STATE_MESSAGES[category] || 'No commands found in this category.';
+            container.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        });
+        return;
+    }
+
+    commands.forEach((command) => {
+        commandState.set(command.name, command);
+        setCommandCard(command);
+    });
+
+    containers.forEach((container) => {
+        if (!container.querySelector('.command-card')) {
+            const category = container.dataset.commandCategory || 'utility';
+            const message = EMPTY_STATE_MESSAGES[category] || 'No commands found in this category.';
+            container.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        }
+    });
+}
+
+function postRenderCommandCard(commandName, container) {
+    const scope = container || document;
+    const card = scope.querySelector(`.command-card[data-command="${commandName}"]`);
+    if (!card) return;
+
+    card.querySelectorAll('[data-category-checkbox]').forEach((checkbox) => {
+        if (checkbox.hasAttribute('data-indeterminate')) {
+            checkbox.indeterminate = true;
+            checkbox.removeAttribute('data-indeterminate');
+        } else {
+            checkbox.indeterminate = false;
+        }
+    });
+
+    const selector = card.querySelector('[data-selector="channels"]');
+    if (selector) {
+        updateCategoryCheckboxes(selector);
+    }
+}
+
+function cleanHexColorInput(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const prefixed = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+    if (/^#[0-9a-fA-F]{6}$/.test(prefixed)) {
+        return prefixed.toUpperCase();
+    }
+    return null;
+}
+
+function clampNumber(value, min, max, fallback) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    const clamped = Math.min(Math.max(num, min), max);
+    return Number.isFinite(clamped) ? clamped : fallback;
+}
+
+function normalizeHexColor(value, fallback = LOGGING_COLOR_FALLBACK) {
+    const cleaned = cleanHexColorInput(typeof value === 'string' ? value : String(value ?? ''));
+    if (cleaned) return cleaned;
+    const cleanedFallback = cleanHexColorInput(fallback);
+    return cleanedFallback || LOGGING_COLOR_FALLBACK;
+}
+
+function renderLogChannelOptions(selectedId = '') {
+    const channels = Array.isArray(guildResources.channels) ? guildResources.channels : [];
+    const selected = selectedId || '';
+    const options = [];
+
+    options.push(`<option value="" ${selected ? '' : 'selected'}>No channel selected</option>`);
+
+    const sortedChannels = [...channels].sort((a, b) => a.name.localeCompare(b.name));
+    sortedChannels.forEach((channel) => {
+        options.push(`
+            <option value="${escapeHtml(channel.id)}" ${channel.id === selected ? 'selected' : ''}>#${escapeHtml(channel.name)}</option>
+        `);
+    });
+
+    if (selected && !sortedChannels.some((channel) => channel.id === selected)) {
+        options.push(`<option value="${escapeHtml(selected)}" selected>Unknown channel (${escapeHtml(selected)})</option>`);
+    }
+
+    return options.join('');
+}
+
+function hydrateWelcomeState(raw = {}) {
+    const base = JSON.parse(JSON.stringify(WELCOME_DEFAULT_STATE));
+
+    base.toggle = Boolean(raw.toggle);
+    if (typeof raw.channel === 'string' && raw.channel.trim().length) {
+        base.channel = raw.channel.trim();
+    } else {
+        base.channel = null;
+    }
+
+    const message = raw.msg ?? raw.message ?? '';
+    base.msg = typeof message === 'string' ? message : '';
+
+    base.text = {
+        text: typeof raw.text?.text === 'string' && raw.text.text.trim().length
+            ? raw.text.text.trim().slice(0, 256)
+            : base.text.text,
+        x: clampNumber(raw.text?.x, 0, WELCOME_CANVAS_MAX_WIDTH, base.text.x),
+        y: clampNumber(raw.text?.y, 0, WELCOME_CANVAS_MAX_HEIGHT, base.text.y),
+        s: clampNumber(raw.text?.s, WELCOME_FONT_MIN, WELCOME_FONT_MAX, base.text.s),
+        c: normalizeHexColor(raw.text?.c, base.text.c)
+    };
+
+    base.user = {
+        x: clampNumber(raw.user?.x, 0, WELCOME_CANVAS_MAX_WIDTH, base.user.x),
+        y: clampNumber(raw.user?.y, 0, WELCOME_CANVAS_MAX_HEIGHT, base.user.y),
+        s: clampNumber(raw.user?.s, WELCOME_FONT_MIN, WELCOME_FONT_MAX, base.user.s),
+        c: normalizeHexColor(raw.user?.c, base.user.c)
+    };
+
+    base.avatar = {
+        x: clampNumber(raw.avatar?.x, 0, WELCOME_CANVAS_MAX_WIDTH, base.avatar.x),
+        y: clampNumber(raw.avatar?.y, 0, WELCOME_CANVAS_MAX_HEIGHT, base.avatar.y),
+        sx: clampNumber(raw.avatar?.sx, WELCOME_AVATAR_MIN_SIZE, WELCOME_AVATAR_MAX_SIZE, base.avatar.sx),
+        sy: clampNumber(raw.avatar?.sy, WELCOME_AVATAR_MIN_SIZE, WELCOME_AVATAR_MAX_SIZE, base.avatar.sy)
+    };
+
+    const backgroundSource = raw.back || raw.background || {};
+    const backgroundUrl = typeof backgroundSource.url === 'string' && backgroundSource.url.trim().length
+        ? backgroundSource.url.trim()
+        : null;
+
+    base.back = {
+        url: backgroundUrl,
+        w: clampNumber(backgroundSource.w, 1, WELCOME_CANVAS_MAX_WIDTH, base.back.w),
+        h: clampNumber(backgroundSource.h, 1, WELCOME_CANVAS_MAX_HEIGHT, base.back.h)
+    };
+
+    return base;
+}
+
+function cloneWelcomeState(raw = {}) {
+    return hydrateWelcomeState(raw);
+}
+
+function serializeWelcomeState(state) {
+    return JSON.stringify(hydrateWelcomeState(state));
+}
+
+function renderLogCard(module) {
+    const color = normalizeHexColor(module.color, LOGGING_COLOR_FALLBACK);
+    const description = module.description ? `<p class="log-card__hint">${escapeHtml(module.description)}</p>` : '';
+
+    return `
+        <article class="log-card" data-log="${escapeHtml(module.name)}" data-enabled="${module.toggle}" style="--log-color:${escapeHtml(color)};">
+            <div class="log-card__header">
+                <div class="log-card__intro">
+                    <h3>${escapeHtml(module.label)}</h3>
+                    ${description}
+                </div>
+                <div class="log-card__controls">
+                    <span class="log-status">${module.toggle ? 'Enabled' : 'Disabled'}</span>
+                    <button type="button" class="command-button ${module.toggle ? '' : 'primary'}" data-log-action="toggle">${module.toggle ? 'Disable' : 'Enable'}</button>
+                </div>
+            </div>
+            <div class="log-card__body">
+                <div class="log-field">
+                    <label>Logging channel</label>
+                    <div class="log-select">
+                        <select data-log-channel>
+                            ${renderLogChannelOptions(module.channel)}
+                        </select>
+                    </div>
+                    <span class="command-hint">Choose where events will be delivered.</span>
+                </div>
+                <div class="log-field">
+                    <label>Accent colour</label>
+                    <div class="log-color-picker">
+                        <input type="color" value="${escapeHtml(color)}" data-color-input aria-label="Pick colour for ${escapeHtml(module.label)} logging">
+                        <input type="text" value="${escapeHtml(color)}" data-color-value aria-label="Hex colour value for ${escapeHtml(module.label)}">
+                    </div>
+                    <span class="command-hint">Used for embeds and the coloured indicator.</span>
+                </div>
+            </div>
+            <div class="log-card__footer">
+                <span class="log-feedback" data-feedback></span>
+            </div>
+        </article>
+    `;
+}
+
+function cloneLogModule(module = {}) {
+    return {
+        name: module.name,
+        label: module.label,
+        toggle: Boolean(module.toggle),
+        channel: module.channel ?? null,
+        color: normalizeHexColor(module.color, LOGGING_COLOR_FALLBACK),
+        description: module.description || '',
+        category: module.category || 'logging'
+    };
+}
+
+function renderLoggingState() {
+    if (!logSettingsContainer) return;
+    if (!loggingState.size) {
+        logSettingsContainer.innerHTML = '<div class="empty-state">No logging modules available for this guild.</div>';
+        return;
+    }
+
+    const markup = loggingOrder
+        .filter((name) => loggingState.has(name))
+        .map((name) => renderLogCard(loggingState.get(name)))
+        .join('');
+
+    logSettingsContainer.innerHTML = markup;
+    loggingOrder.forEach((name) => postRenderLogCard(name));
+}
+
+function renderLoggingModules(modules = []) {
+    if (!logSettingsContainer) return;
+
+    loggingState.clear();
+    loggingBaseline.clear();
+    loggingDirty.clear();
+    loggingOrder.length = 0;
+
+    modules.forEach((module) => {
+        const clone = cloneLogModule(module);
+        loggingState.set(clone.name, clone);
+        loggingBaseline.set(clone.name, cloneLogModule(clone));
+        loggingOrder.push(clone.name);
+    });
+
+    renderLoggingState();
+    refreshChangeBar();
+}
+
+function updateLogCard(moduleName) {
+    if (!logSettingsContainer) return;
+    const module = loggingState.get(moduleName);
+    if (!module) return;
+
+    const markup = renderLogCard(module);
+    const existing = logSettingsContainer.querySelector(`.log-card[data-log="${moduleName}"]`);
+
+    if (existing) {
+        existing.outerHTML = markup;
+    } else {
+        const index = loggingOrder.indexOf(moduleName);
+        const cards = logSettingsContainer.querySelectorAll('.log-card');
+        if (index >= 0 && index < cards.length) {
+            cards[index].insertAdjacentHTML('beforebegin', markup);
+        } else {
+            logSettingsContainer.insertAdjacentHTML('beforeend', markup);
+        }
+    }
+
+    postRenderLogCard(moduleName);
+}
+
+function updateLogCardColor(card, color) {
+    if (!card) return;
+    const normalized = normalizeHexColor(color, LOGGING_COLOR_FALLBACK);
+    card.style.setProperty('--log-color', normalized);
+    const colorInput = card.querySelector('[data-color-input]');
+    if (colorInput && colorInput.value.toUpperCase() !== normalized) {
+        colorInput.value = normalized;
+    }
+    const colorValue = card.querySelector('[data-color-value]');
+    if (colorValue && colorValue.value.toUpperCase() !== normalized) {
+        colorValue.value = normalized;
+    }
+}
+
+function postRenderLogCard(moduleName) {
+    if (!logSettingsContainer) return;
+    const card = logSettingsContainer.querySelector(`.log-card[data-log="${moduleName}"]`);
+    if (!card) return;
+    const module = loggingState.get(moduleName);
+    const color = module ? module.color : LOGGING_COLOR_FALLBACK;
+    updateLogCardColor(card, color);
+}
+
+function setLogFeedback(card, message, tone = 'neutral') {
+    const feedback = card?.querySelector('[data-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    if (tone === 'error') {
+        feedback.style.color = '#ff6384';
+    } else if (tone === 'success') {
+        feedback.style.color = 'var(--success)';
+    } else {
+        feedback.style.color = 'var(--text-secondary)';
+    }
+}
+
+function markLoggingDirty(moduleName) {
+    const current = loggingState.get(moduleName);
+    const baseline = loggingBaseline.get(moduleName);
+    if (!current) return;
+
+    const currentColor = normalizeHexColor(current.color, LOGGING_COLOR_FALLBACK);
+    const baselineColor = baseline ? normalizeHexColor(baseline.color, LOGGING_COLOR_FALLBACK) : LOGGING_COLOR_FALLBACK;
+
+    const dirty = !baseline
+        || current.toggle !== baseline.toggle
+        || (current.channel || '') !== (baseline?.channel || '')
+        || currentColor !== baselineColor;
+
+    if (dirty) {
+        loggingDirty.add(moduleName);
+    } else {
+        loggingDirty.delete(moduleName);
+    }
+
+    const card = logSettingsContainer?.querySelector(`.log-card[data-log="${moduleName}"]`);
+    if (card) {
+        if (dirty) {
+            setLogFeedback(card, 'Pending changes. Save when ready.', 'neutral');
+        } else {
+            setLogFeedback(card, '');
+        }
+    }
+
+    refreshChangeBar();
+}
+
+function handleLoggingClick(event) {
+    if (!logSettingsContainer) return;
+    const button = event.target.closest('[data-log-action]');
+    if (!button || !logSettingsContainer.contains(button)) return;
+
+    const card = button.closest('.log-card');
+    if (!card) return;
+    const moduleName = card.dataset.log;
+
+    if (button.dataset.logAction === 'toggle') {
+        handleLogToggle(moduleName);
+    }
+}
+
+function handleLogToggle(moduleName) {
+    const module = loggingState.get(moduleName);
+    if (!module) return;
+    module.toggle = !module.toggle;
+    updateLogCard(moduleName);
+    markLoggingDirty(moduleName);
+}
+
+function handleLogChange(event) {
+    if (!logSettingsContainer) return;
+    const target = event.target;
+    if (!logSettingsContainer.contains(target)) return;
+
+    if (target.matches('[data-color-input]')) {
+        const card = target.closest('.log-card');
+        if (!card) return;
+        const moduleName = card.dataset.log;
+        const cleaned = cleanHexColorInput(target.value);
+        if (cleaned) {
+            updateLogCardColor(card, cleaned);
+            const module = loggingState.get(moduleName);
+            if (module) {
+                module.color = cleaned;
+                markLoggingDirty(moduleName);
+            }
+        }
+        setLogFeedback(card, '');
+    }
+
+    if (target.matches('[data-log-channel]')) {
+        const card = target.closest('.log-card');
+        if (!card) return;
+        const moduleName = card.dataset.log;
+        const module = loggingState.get(moduleName);
+        if (module) {
+            module.channel = target.value || null;
+            markLoggingDirty(moduleName);
+        }
+        setLogFeedback(card, '');
+    }
+}
+
+function handleLogInput(event) {
+    if (!logSettingsContainer) return;
+    const input = event.target;
+    if (!logSettingsContainer.contains(input)) return;
+
+    if (input.matches('[data-color-value]')) {
+        let sanitized = input.value.replace(/[^0-9a-fA-F#]/g, '').toUpperCase();
+        if (sanitized.includes('#')) {
+            sanitized = `#${sanitized.replace(/#/g, '').slice(0, 6)}`;
+        } else if (sanitized.length) {
+            sanitized = `#${sanitized.slice(0, 6)}`;
+        }
+        if (sanitized !== input.value) {
+            input.value = sanitized;
+        }
+        const card = input.closest('.log-card');
+        if (!card) return;
+        const moduleName = card.dataset.log;
+        const cleaned = cleanHexColorInput(input.value);
+        if (cleaned) {
+            updateLogCardColor(card, cleaned);
+            const module = loggingState.get(moduleName);
+            if (module) {
+                module.color = cleaned;
+                markLoggingDirty(moduleName);
+            }
+        }
+    }
+}
+
+function handleLogBlur(event) {
+    if (!logSettingsContainer) return;
+    const target = event.target;
+    if (!logSettingsContainer.contains(target)) return;
+
+    if (target.matches('[data-color-value]')) {
+        const card = target.closest('.log-card');
+        if (!card) return;
+        const moduleName = card.dataset.log;
+        const module = loggingState.get(moduleName);
+        const cleaned = cleanHexColorInput(target.value);
+        if (cleaned) {
+            updateLogCardColor(card, cleaned);
+            if (module) {
+                module.color = cleaned;
+                markLoggingDirty(moduleName);
+            }
+            setLogFeedback(card, '');
+        } else {
+            const fallback = module ? module.color : LOGGING_COLOR_FALLBACK;
+            updateLogCardColor(card, fallback);
+            setLogFeedback(card, 'Reverted to the last saved colour.', 'neutral');
+            if (module) {
+                markLoggingDirty(moduleName);
+            }
+        }
+    }
+}
+
+function resetLoggingChanges() {
+    if (!loggingBaseline.size) return;
+    loggingState.clear();
+    loggingBaseline.forEach((module, name) => {
+        loggingState.set(name, cloneLogModule(module));
+    });
+    loggingDirty.clear();
+    renderLoggingState();
+    refreshChangeBar();
+}
+
+async function saveLoggingChanges() {
+    if (!isLoggingDirty()) return;
+    const modulesToUpdate = Array.from(loggingDirty);
+
+    for (const moduleName of modulesToUpdate) {
+        const module = loggingState.get(moduleName);
+        if (!module) continue;
+
+        try {
+            const response = await fetchJSON(`/api/guild/${guildId}/logging/${moduleName}`, {
+                method: 'PUT',
+                body: JSON.stringify({
+                    toggle: module.toggle,
+                    channel: module.channel ?? null,
+                    color: module.color
+                }),
+                loaderMessage: `Saving ${module.label} logging...`
+            });
+
+            if (response?.module) {
+                const normalized = cloneLogModule(response.module);
+                loggingState.set(moduleName, normalized);
+                loggingBaseline.set(moduleName, cloneLogModule(normalized));
+                loggingDirty.delete(moduleName);
+                updateLogCard(moduleName);
+                const card = logSettingsContainer?.querySelector(`.log-card[data-log="${moduleName}"]`);
+                if (card) {
+                    setLogFeedback(card, 'Logging preferences saved.', 'success');
+                }
+            }
+        } catch (error) {
+            console.error(error);
+            const card = logSettingsContainer?.querySelector(`.log-card[data-log="${moduleName}"]`);
+            if (card) {
+                setLogFeedback(card, error.message || 'Failed to save logging preferences.', 'error');
+            }
+        }
+    }
+
+    refreshChangeBar();
+}
+
+function setWelcomeFeedback(message = '', tone = 'neutral') {
+    if (!welcomeFeedback) return;
+    welcomeFeedback.textContent = message || '';
+    welcomeFeedback.classList.remove('success', 'error');
+    if (tone === 'success') {
+        welcomeFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        welcomeFeedback.classList.add('error');
+    }
+}
+
+function updateWelcomeToggleUI() {
+    if (!welcomeState) return;
+    if (welcomeStatusLabel) {
+        welcomeStatusLabel.textContent = welcomeState.toggle ? 'Welcome enabled' : 'Welcome disabled';
+        welcomeStatusLabel.style.background = welcomeState.toggle
+            ? 'rgba(67, 209, 125, 0.15)'
+            : 'rgba(255, 255, 255, 0.08)';
+        welcomeStatusLabel.style.color = welcomeState.toggle
+            ? 'var(--success)'
+            : 'var(--text-secondary)';
+    }
+    if (welcomeToggleButton) {
+        welcomeToggleButton.textContent = welcomeState.toggle ? 'Disable' : 'Enable';
+        welcomeToggleButton.classList.toggle('primary', !welcomeState.toggle);
+    }
+}
+
+function updateWelcomeUploadName() {
+    if (!welcomeUploadName) return;
+    if (welcomeState?.back?.url) {
+        try {
+            const parsed = new URL(welcomeState.back.url);
+            welcomeUploadName.textContent = parsed.hostname || parsed.href;
+        } catch (error) {
+            welcomeUploadName.textContent = welcomeState.back.url;
+        }
+    } else {
+        welcomeUploadName.textContent = 'No image selected';
+    }
+}
+
+function renderWelcomeFormFields() {
+    if (!welcomeState) return;
+    updateWelcomeToggleUI();
+    if (welcomeChannelSelect) {
+        welcomeChannelSelect.innerHTML = renderLogChannelOptions(welcomeState.channel || '');
+    }
+    if (welcomeTitleInput) {
+        welcomeTitleInput.value = welcomeState.text?.text ?? '';
+    }
+    if (welcomeTitleColorInput) {
+        welcomeTitleColorInput.value = normalizeHexColor(welcomeState.text?.c, WELCOME_DEFAULT_STATE.text.c);
+    }
+    if (welcomeUsernameColorInput) {
+        welcomeUsernameColorInput.value = normalizeHexColor(welcomeState.user?.c, WELCOME_DEFAULT_STATE.user.c);
+    }
+    if (welcomeMessageInput) {
+        welcomeMessageInput.value = welcomeState.msg ?? '';
+    }
+    updateWelcomeUploadName();
+}
+
+function fitWelcomeDimensions(
+    width = WELCOME_DEFAULT_STATE.back.w,
+    height = WELCOME_DEFAULT_STATE.back.h,
+    options = {}
+) {
+    const { enforceBounds = true } = options;
+    const safeWidth = Math.max(Math.round(Number(width) || WELCOME_DEFAULT_STATE.back.w), 1);
+    const safeHeight = Math.max(Math.round(Number(height) || WELCOME_DEFAULT_STATE.back.h), 1);
+
+    if (!enforceBounds) {
+        return {
+            width: safeWidth,
+            height: safeHeight
+        };
+    }
+
+    const defaultAspect = WELCOME_DEFAULT_STATE.back.w / WELCOME_DEFAULT_STATE.back.h;
+    const aspect = safeWidth > 0 && safeHeight > 0 ? safeWidth / safeHeight : defaultAspect;
+
+    let newWidth = clampNumber(safeWidth, WELCOME_CANVAS_MIN_WIDTH, WELCOME_CANVAS_MAX_WIDTH, WELCOME_DEFAULT_STATE.back.w);
+    let newHeight = Math.round(newWidth / aspect);
+
+    if (newHeight > WELCOME_CANVAS_MAX_HEIGHT) {
+        newHeight = WELCOME_CANVAS_MAX_HEIGHT;
+        newWidth = Math.round(newHeight * aspect);
+    }
+
+    if (newHeight < WELCOME_CANVAS_MIN_HEIGHT) {
+        newHeight = WELCOME_CANVAS_MIN_HEIGHT;
+        newWidth = Math.round(newHeight * aspect);
+    }
+
+    if (newWidth < WELCOME_CANVAS_MIN_WIDTH) {
+        newWidth = WELCOME_CANVAS_MIN_WIDTH;
+        newHeight = Math.round(newWidth / aspect);
+    }
+
+    const finalWidth = clampNumber(Math.round(newWidth), WELCOME_CANVAS_MIN_WIDTH, WELCOME_CANVAS_MAX_WIDTH, WELCOME_DEFAULT_STATE.back.w);
+    const finalHeight = clampNumber(Math.round(newHeight), WELCOME_CANVAS_MIN_HEIGHT, WELCOME_CANVAS_MAX_HEIGHT, WELCOME_DEFAULT_STATE.back.h);
+
+    return { width: finalWidth, height: finalHeight };
+}
+
+function initializeWelcomeCanvas() {
+    if (!welcomeCanvasElement || !window.fabric) return;
+    if (welcomeCanvas) {
+        welcomeCanvas.dispose();
+    }
+    welcomeCanvas = new fabric.Canvas(welcomeCanvasElement, {
+        selection: true,
+        preserveObjectStacking: true
+    });
+    fabric.Object.prototype.transparentCorners = false;
+    fabric.Object.prototype.cornerColor = '#4C8BFD';
+    fabric.Object.prototype.cornerStyle = 'circle';
+    fabric.Object.prototype.cornerSize = 10;
+
+    welcomeCanvas.on('object:moving', handleWelcomeObjectMoving);
+    welcomeCanvas.on('object:modified', handleWelcomeObjectModified);
+    welcomeCanvas.on('object:scaling', handleWelcomeObjectScaling);
+}
+
+function setWelcomeCanvasDimensions(width, height, options = {}) {
+    if (!welcomeCanvas || !welcomeCanvasElement) return;
+    const { enforceBounds = true } = options;
+    const { width: targetWidth, height: targetHeight } = fitWelcomeDimensions(width, height, { enforceBounds });
+    welcomeCanvas.setWidth(targetWidth);
+    welcomeCanvas.setHeight(targetHeight);
+    welcomeCanvasElement.width = targetWidth;
+    welcomeCanvasElement.height = targetHeight;
+    welcomeCanvasElement.style.width = `${targetWidth}px`;
+    welcomeCanvasElement.style.height = `${targetHeight}px`;
+}
+
+function renderWelcomeCanvas() {
+    if (!welcomeCanvasElement) return;
+    if (!window.fabric) {
+        setWelcomeFeedback('Canvas preview unavailable (missing Fabric.js).', 'error');
+        return;
+    }
+    if (!welcomeState) {
+        welcomeState = cloneWelcomeState(WELCOME_DEFAULT_STATE);
+    }
+    if (!welcomeCanvas) {
+        initializeWelcomeCanvas();
+    }
+    if (!welcomeCanvas) return;
+
+    welcomeCanvas.off('object:moving', handleWelcomeObjectMoving);
+    welcomeCanvas.off('object:modified', handleWelcomeObjectModified);
+    welcomeCanvas.off('object:scaling', handleWelcomeObjectScaling);
+    welcomeCanvas.clear();
+
+    const hasCustomBackground = Boolean(welcomeState.back?.url);
+    setWelcomeCanvasDimensions(welcomeState.back?.w, welcomeState.back?.h, { enforceBounds: !hasCustomBackground });
+
+    welcomeCanvas.setBackgroundColor('#0b111c', welcomeCanvas.renderAll.bind(welcomeCanvas));
+    welcomeCanvas.setBackgroundImage(null);
+
+    if (welcomeState.back?.url) {
+        fabric.Image.fromURL(welcomeState.back.url, (img) => {
+            const scaleX = welcomeCanvas.getWidth() / img.width;
+            const scaleY = welcomeCanvas.getHeight() / img.height;
+            img.set({ selectable: false, evented: false });
+            welcomeCanvas.setBackgroundImage(img, welcomeCanvas.renderAll.bind(welcomeCanvas), {
+                scaleX,
+                scaleY
+            });
+        }, { crossOrigin: 'anonymous' });
+    }
+
+    const avatarWidth = welcomeState.avatar?.sx ?? WELCOME_DEFAULT_STATE.avatar.sx;
+    const avatarHeight = welcomeState.avatar?.sy ?? WELCOME_DEFAULT_STATE.avatar.sy;
+    const avatarRadius = Math.max(avatarWidth, avatarHeight) / 2;
+
+    const avatar = new fabric.Circle({
+        radius: avatarRadius,
+        left: welcomeState.avatar?.x ?? WELCOME_DEFAULT_STATE.avatar.x,
+        top: welcomeState.avatar?.y ?? WELCOME_DEFAULT_STATE.avatar.y,
+        fill: 'rgba(76, 139, 253, 0.35)',
+        stroke: '#4C8BFD',
+        strokeWidth: 4,
+        originX: 'left',
+        originY: 'top',
+        data: { key: 'avatar' }
+    });
+
+    avatar.lockRotation = true;
+    avatar.lockScalingFlip = true;
+    avatar.lockUniScaling = true;
+    avatar.hasRotatingPoint = false;
+
+    const username = new fabric.Textbox('@username', {
+        left: welcomeState.user?.x ?? WELCOME_DEFAULT_STATE.user.x,
+        top: welcomeState.user?.y ?? WELCOME_DEFAULT_STATE.user.y,
+        fill: welcomeState.user?.c ?? WELCOME_DEFAULT_STATE.user.c,
+        fontSize: welcomeState.user?.s ?? WELCOME_DEFAULT_STATE.user.s,
+        fontFamily: 'Inter, sans-serif',
+        fontWeight: 600,
+        editable: false,
+        data: { key: 'user' }
+    });
+    username.originX = 'left';
+    username.originY = 'top';
+    username.lockScalingFlip = true;
+    username.lockScalingX = username.lockScalingY = false;
+    username.lockUniScaling = true;
+
+    const heading = new fabric.Textbox(welcomeState.text?.text ?? WELCOME_DEFAULT_STATE.text.text, {
+        left: welcomeState.text?.x ?? WELCOME_DEFAULT_STATE.text.x,
+        top: welcomeState.text?.y ?? WELCOME_DEFAULT_STATE.text.y,
+        fill: welcomeState.text?.c ?? WELCOME_DEFAULT_STATE.text.c,
+        fontSize: welcomeState.text?.s ?? WELCOME_DEFAULT_STATE.text.s,
+        fontFamily: 'Inter, sans-serif',
+        fontWeight: 700,
+        editable: false,
+        width: Math.max(welcomeCanvas.getWidth() - 40, 200),
+        data: { key: 'text' }
+    });
+    heading.originX = 'left';
+    heading.originY = 'top';
+    heading.lockScalingFlip = true;
+    heading.lockScalingX = heading.lockScalingY = false;
+    heading.lockUniScaling = true;
+
+    [avatar, username, heading].forEach((obj) => {
+        obj.set({ borderColor: '#4C8BFD', cornerColor: '#4C8BFD', cornerStyle: 'circle', cornerSize: 10 });
+        obj.setControlsVisibility({ mtr: false });
+        obj.hasRotatingPoint = false;
+    });
+
+    welcomeCanvas.add(avatar, username, heading);
+    welcomeObjects.avatar = avatar;
+    welcomeObjects.username = username;
+    welcomeObjects.heading = heading;
+
+    welcomeCanvas.on('object:moving', handleWelcomeObjectMoving);
+    welcomeCanvas.on('object:modified', handleWelcomeObjectModified);
+    welcomeCanvas.on('object:scaling', handleWelcomeObjectScaling);
+
+    welcomeCanvas.renderAll();
+}
+
+function handleWelcomeObjectMoving(event) {
+    if (!welcomeCanvas) return;
+    const obj = event.target;
+    if (!obj) return;
+
+    const canvasWidth = welcomeCanvas.getWidth();
+    const canvasHeight = welcomeCanvas.getHeight();
+    const bounds = obj.getBoundingRect(true);
+
+    if (bounds.left < 0) {
+        obj.left -= bounds.left;
+    } else if (bounds.left + bounds.width > canvasWidth) {
+        obj.left -= (bounds.left + bounds.width - canvasWidth);
+    }
+
+    if (bounds.top < 0) {
+        obj.top -= bounds.top;
+    } else if (bounds.top + bounds.height > canvasHeight) {
+        obj.top -= (bounds.top + bounds.height - canvasHeight);
+    }
+}
+
+function handleWelcomeObjectScaling(event) {
+    const obj = event.target;
+    if (!obj?.data?.key) return;
+
+    switch (obj.data.key) {
+        case 'avatar': {
+            const baseDiameter = obj.radius * 2;
+            const scaledDiameter = baseDiameter * obj.scaleX;
+            const clampedDiameter = clampNumber(
+                scaledDiameter,
+                WELCOME_AVATAR_MIN_SIZE,
+                Math.min(WELCOME_AVATAR_MAX_SIZE, welcomeCanvas?.getWidth() ?? WELCOME_AVATAR_MAX_SIZE),
+                scaledDiameter
+            );
+            const ratio = clampedDiameter / baseDiameter;
+            obj.scaleX = ratio;
+            obj.scaleY = ratio;
+            break;
+        }
+        case 'user':
+        case 'text': {
+            const baseFont = obj.fontSize || (obj.data.key === 'user' ? WELCOME_DEFAULT_STATE.user.s : WELCOME_DEFAULT_STATE.text.s);
+            const scaledFont = baseFont * obj.scaleY;
+            const clampedFont = clampNumber(scaledFont, WELCOME_FONT_MIN, WELCOME_FONT_MAX, scaledFont);
+            const ratio = clampedFont / baseFont;
+            obj.scaleX = ratio;
+            obj.scaleY = ratio;
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+function handleWelcomeObjectModified(event) {
+    const obj = event.target;
+    if (!obj?.data?.key || !welcomeState) return;
+
+    const left = Math.round(obj.left ?? 0);
+    const top = Math.round(obj.top ?? 0);
+
+    switch (obj.data.key) {
+        case 'avatar': {
+            welcomeState.avatar.x = left;
+            welcomeState.avatar.y = top;
+            const scaledWidth = Math.round(obj.getScaledWidth());
+            const clampedSize = clampNumber(
+                scaledWidth,
+                WELCOME_AVATAR_MIN_SIZE,
+                Math.min(WELCOME_AVATAR_MAX_SIZE, welcomeCanvas?.getWidth() ?? WELCOME_AVATAR_MAX_SIZE),
+                welcomeState.avatar.sx
+            );
+            welcomeState.avatar.sx = clampedSize;
+            welcomeState.avatar.sy = clampedSize;
+            obj.set({
+                radius: clampedSize / 2,
+                scaleX: 1,
+                scaleY: 1
+            });
+            obj.setCoords();
+            break;
+        }
+        case 'user': {
+            welcomeState.user.x = left;
+            welcomeState.user.y = top;
+            const baseFont = obj.fontSize || welcomeState.user.s || WELCOME_DEFAULT_STATE.user.s;
+            const scaledFont = clampNumber(Math.round(baseFont * obj.scaleY), WELCOME_FONT_MIN, WELCOME_FONT_MAX, baseFont);
+            welcomeState.user.s = scaledFont;
+            obj.set({
+                fontSize: scaledFont,
+                scaleX: 1,
+                scaleY: 1
+            });
+            obj.setCoords();
+            break;
+        }
+        case 'text': {
+            welcomeState.text.x = left;
+            welcomeState.text.y = top;
+            const baseFont = obj.fontSize || welcomeState.text.s || WELCOME_DEFAULT_STATE.text.s;
+            const scaledFont = clampNumber(Math.round(baseFont * obj.scaleY), WELCOME_FONT_MIN, WELCOME_FONT_MAX, baseFont);
+            welcomeState.text.s = scaledFont;
+            obj.set({
+                fontSize: scaledFont,
+                scaleX: 1,
+                scaleY: 1,
+                width: Math.max(welcomeCanvas?.getWidth() - 40 || 200, 200)
+            });
+            obj.setCoords();
+            break;
+        }
+        default:
+            break;
+    }
+
+    welcomeCanvas?.renderAll();
+    markWelcomeDirty();
+}
+
+function markWelcomeDirty() {
+    const previousDirty = welcomeDirty;
+    welcomeDirty = isWelcomeDirty();
+    if (welcomeDirty && !previousDirty) {
+        setWelcomeFeedback('Pending changes. Don’t forget to save.', 'neutral');
+    }
+    if (!welcomeDirty && previousDirty) {
+        setWelcomeFeedback('');
+    }
+    refreshChangeBar();
+}
+
+function resetWelcomeChanges() {
+    if (!welcomeBaseline) return;
+    welcomeState = cloneWelcomeState(welcomeBaseline);
+    welcomeDirty = false;
+    renderWelcomeFormFields();
+    renderWelcomeCanvas();
+    setWelcomeFeedback('');
+    refreshChangeBar();
+}
+
+function buildWelcomePayload() {
+    const state = hydrateWelcomeState(welcomeState);
+    return {
+        toggle: state.toggle,
+        channel: state.channel,
+        msg: state.msg,
+        text: state.text,
+        user: state.user,
+        avatar: state.avatar,
+        back: state.back
+    };
+}
+
+async function saveWelcomeChanges() {
+    if (!isWelcomeDirty()) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/welcome`, {
+            method: 'PUT',
+            body: JSON.stringify(buildWelcomePayload()),
+            loaderMessage: 'Saving welcome settings...'
+        });
+        if (response?.welcome) {
+            welcomeState = cloneWelcomeState(response.welcome);
+            welcomeBaseline = cloneWelcomeState(response.welcome);
+            welcomeDirty = false;
+            renderWelcomeFormFields();
+            renderWelcomeCanvas();
+            setWelcomeFeedback('Welcome settings saved.', 'success');
+        }
+    } catch (error) {
+        console.error(error);
+        setWelcomeFeedback(error.message || 'Failed to save welcome settings.', 'error');
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+function handleWelcomeToggle() {
+    if (!welcomeState) return;
+    welcomeState.toggle = !welcomeState.toggle;
+    updateWelcomeToggleUI();
+    markWelcomeDirty();
+}
+
+function handleWelcomeChannelChange(event) {
+    if (!welcomeState) return;
+    const value = event.target.value;
+    welcomeState.channel = value || null;
+    markWelcomeDirty();
+}
+
+function handleWelcomeTitleInput(event) {
+    if (!welcomeState) return;
+    const value = event.target.value.slice(0, 256);
+    welcomeState.text.text = value;
+    if (welcomeObjects.heading) {
+        welcomeObjects.heading.text = value || '';
+        welcomeCanvas?.renderAll();
+    }
+    markWelcomeDirty();
+}
+
+function handleWelcomeTitleColorChange(event) {
+    if (!welcomeState) return;
+    const color = normalizeHexColor(event.target.value, welcomeState.text.c);
+    welcomeState.text.c = color;
+    if (welcomeObjects.heading) {
+        welcomeObjects.heading.set('fill', color);
+        welcomeCanvas?.renderAll();
+    }
+    markWelcomeDirty();
+}
+
+function handleWelcomeUsernameColorChange(event) {
+    if (!welcomeState) return;
+    const color = normalizeHexColor(event.target.value, welcomeState.user.c);
+    welcomeState.user.c = color;
+    if (welcomeObjects.username) {
+        welcomeObjects.username.set('fill', color);
+        welcomeCanvas?.renderAll();
+    }
+    markWelcomeDirty();
+}
+
+function handleWelcomeMessageInput(event) {
+    if (!welcomeState) return;
+    welcomeState.msg = event.target.value;
+    markWelcomeDirty();
+}
+
+function handleWelcomeUpload(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > WELCOME_UPLOAD_MAX_SIZE) {
+        setWelcomeFeedback('Image is too large. Please choose a file under 8 MB.', 'error');
+        event.target.value = '';
+        return;
+    }
+
+    setWelcomeFeedback('');
+    if (welcomeUploadName) {
+        welcomeUploadName.textContent = file.name;
+    }
+    if (welcomeProgressWrapper) {
+        welcomeProgressWrapper.hidden = false;
+    }
+    if (welcomeProgressBar) {
+        welcomeProgressBar.style.width = '0%';
+    }
+    if (welcomeProgressText) {
+        welcomeProgressText.textContent = '0%';
+    }
+
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', WELCOME_UPLOAD_ENDPOINT);
+
+    xhr.upload.addEventListener('progress', (uploadEvent) => {
+        if (!uploadEvent.lengthComputable) return;
+        const percent = Math.min(99, Math.floor((uploadEvent.loaded / uploadEvent.total) * 100));
+        if (welcomeProgressBar) {
+            welcomeProgressBar.style.width = `${percent}%`;
+        }
+        if (welcomeProgressText) {
+            welcomeProgressText.textContent = `${percent}%`;
+        }
+    });
+
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState !== XMLHttpRequest.DONE) return;
+
+        try {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                if (welcomeProgressBar) {
+                    welcomeProgressBar.style.width = '100%';
+                }
+                if (welcomeProgressText) {
+                    welcomeProgressText.textContent = '100%';
+                }
+
+                const payload = JSON.parse(xhr.responseText);
+                const url = payload?.data?.url;
+                if (!url) {
+                    throw new Error('Upload response missing URL.');
+                }
+
+                const previewImage = new Image();
+                previewImage.crossOrigin = 'anonymous';
+                previewImage.onload = () => {
+                    const width = clampNumber(Math.round(previewImage.width), 1, WELCOME_CANVAS_MAX_WIDTH, WELCOME_DEFAULT_STATE.back.w);
+                    const height = clampNumber(Math.round(previewImage.height), 1, WELCOME_CANVAS_MAX_HEIGHT, WELCOME_DEFAULT_STATE.back.h);
+                    welcomeState.back = {
+                        url,
+                        w: width,
+                        h: height
+                    };
+                    renderWelcomeCanvas();
+                    markWelcomeDirty();
+                    updateWelcomeUploadName();
+                    if (welcomeProgressWrapper) {
+                        welcomeProgressWrapper.hidden = true;
+                    }
+                    setWelcomeFeedback('Background updated. Preview refreshed.', 'success');
+                };
+                previewImage.onerror = () => {
+                    welcomeState.back = {
+                        url,
+                        w: WELCOME_DEFAULT_STATE.back.w,
+                        h: WELCOME_DEFAULT_STATE.back.h
+                    };
+                    renderWelcomeCanvas();
+                    markWelcomeDirty();
+                    updateWelcomeUploadName();
+                    if (welcomeProgressWrapper) {
+                        welcomeProgressWrapper.hidden = true;
+                    }
+                    setWelcomeFeedback('Background updated.', 'success');
+                };
+                previewImage.src = url;
+            } else {
+                throw new Error('Upload failed.');
+            }
+        } catch (error) {
+            console.error(error);
+            if (welcomeProgressWrapper) {
+                welcomeProgressWrapper.hidden = true;
+            }
+            setWelcomeFeedback('Upload failed. Please try again.', 'error');
+        } finally {
+            event.target.value = '';
+        }
+    };
+
+    xhr.onerror = () => {
+        if (welcomeProgressWrapper) {
+            welcomeProgressWrapper.hidden = true;
+        }
+        setWelcomeFeedback('Upload failed. Please check your connection.', 'error');
+        event.target.value = '';
+    };
+
+    xhr.send(formData);
+}
+
+function handleWelcomeResetLayout() {
+    resetWelcomeChanges();
+}
+
+function handleWelcomeUploadTrigger(event) {
+    event.preventDefault();
+    welcomeUploadInput?.click();
+}
+
+function updateCategoryCheckboxes(selector) {
+    selector.querySelectorAll('[data-category-checkbox]').forEach((checkbox) => {
+        const categoryId = checkbox.dataset.categoryId;
+        const children = selector.querySelectorAll(`input[data-channel-id][data-parent-id="${categoryId}"]`);
+        if (!children.length) {
+            checkbox.checked = false;
+            checkbox.indeterminate = false;
+            checkbox.disabled = true;
+            return;
+        }
+        const checkedCount = Array.from(children).filter((input) => input.checked).length;
+        checkbox.checked = checkedCount === children.length;
+        checkbox.indeterminate = checkedCount > 0 && checkedCount < children.length;
+        checkbox.disabled = false;
+    });
+}
+
+function applyChannelSelection(selector, selectedIds = []) {
+    const selected = new Set(selectedIds);
+    selector.querySelectorAll('input[data-channel-id]').forEach((input) => {
+        input.checked = selected.has(input.dataset.channelId);
+    });
+    selector.querySelectorAll('.multi-selector__group').forEach((group) => group.classList.remove('hidden'));
+    selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+    selector.querySelectorAll('[data-selector-search]').forEach((search) => {
+        // eslint-disable-next-line no-param-reassign
+        search.value = '';
+    });
+    updateCategoryCheckboxes(selector);
+}
+
+function applyRoleSelection(selector, selectedIds = []) {
+    const selected = new Set(selectedIds);
+    selector.querySelectorAll('input[data-role-id]').forEach((input) => {
+        input.checked = selected.has(input.dataset.roleId);
+    });
+    selector.querySelectorAll('[data-selector-search]').forEach((search) => {
+        // eslint-disable-next-line no-param-reassign
+        search.value = '';
+    });
+    selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+}
+
+function collectSelectedChannels(card) {
+    const selector = card.querySelector('[data-selector="channels"]');
+    if (!selector) return [];
+    const selected = Array.from(selector.querySelectorAll('input[data-channel-id]:checked'))
+        .map((input) => input.dataset.channelId)
+        .filter(Boolean);
+    return Array.from(new Set(selected));
+}
+
+function collectSelectedRoles(card) {
+    const selector = card.querySelector('[data-selector="roles"]');
+    if (!selector) return [];
+    const selected = Array.from(selector.querySelectorAll('input[data-role-id]:checked'))
+        .map((input) => input.dataset.roleId)
+        .filter(Boolean);
+    return Array.from(new Set(selected));
+}
+
+function collectAliases(card) {
+    const container = card.querySelector('[data-alias-container]');
+    if (!container) return [];
+    return Array.from(container.querySelectorAll('[data-alias-chip]'))
+        .map((chip) => chip.dataset.value)
+        .filter(Boolean);
+}
+
+function renderAliasChips(container, aliases = []) {
+    const list = container.querySelector('[data-alias-list]');
+    if (!list) return;
+    list.innerHTML = aliases.map((alias) => `
+        <span class="alias-chip" data-alias-chip data-value="${escapeHtml(alias)}">
+            ${escapeHtml(alias)}
+            <button type="button" data-action="remove-alias" aria-label="Remove ${escapeHtml(alias)}">×</button>
+        </span>
+    `).join('');
+}
+
+function setAliasFeedback(container, message, tone = 'neutral') {
+    const feedback = container.querySelector('[data-alias-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    if (tone === 'error') {
+        feedback.style.color = '#ff6384';
+    } else if (tone === 'success') {
+        feedback.style.color = 'var(--success)';
+    } else {
+        feedback.style.color = 'var(--text-secondary)';
+    }
+}
+
+function aliasExists(container, value) {
+    const existing = collectAliases(container.closest('.command-card') || container.parentElement);
+    return existing.some((alias) => alias.toLowerCase() === value.toLowerCase());
+}
+
+function addAlias(container, rawValue) {
+    const value = (rawValue || '').trim();
+    if (!value) {
+        setAliasFeedback(container, 'Alias cannot be empty.', 'error');
+        return false;
+    }
+
+    if (value.includes(' ')) {
+        setAliasFeedback(container, 'Aliases cannot contain spaces.', 'error');
+        return false;
+    }
+
+    if (value.length < ALIAS_MIN_LENGTH || value.length > ALIAS_MAX_LENGTH) {
+        setAliasFeedback(container, `Aliases must be between ${ALIAS_MIN_LENGTH} and ${ALIAS_MAX_LENGTH} characters.`, 'error');
+        return false;
+    }
+
+    const list = container.querySelector('[data-alias-list]');
+    if (!list) return false;
+
+    const current = Array.from(list.querySelectorAll('[data-alias-chip]')).map((chip) => chip.dataset.value).filter(Boolean);
+    if (current.length >= ALIAS_LIMIT) {
+        setAliasFeedback(container, `Maximum of ${ALIAS_LIMIT} aliases reached.`, 'error');
+        return false;
+    }
+
+    if (current.some((alias) => alias.toLowerCase() === value.toLowerCase())) {
+        setAliasFeedback(container, 'Alias already added.', 'error');
+        return false;
+    }
+
+    const chip = document.createElement('span');
+    chip.className = 'alias-chip';
+    chip.dataset.aliasChip = '';
+    chip.dataset.value = value;
+    chip.innerHTML = `${escapeHtml(value)} <button type="button" data-action="remove-alias" aria-label="Remove ${escapeHtml(value)}">×</button>`;
+    list.appendChild(chip);
+    setAliasFeedback(container, 'Alias added.', 'success');
+    return true;
+}
+
+function removeAlias(button) {
+    const chip = button.closest('[data-alias-chip]');
+    const container = button.closest('[data-alias-container]');
+    if (!chip || !container) return;
+    chip.remove();
+    setAliasFeedback(container, 'Alias removed.', 'neutral');
+}
+
+function handleSelectorChange(event) {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+
+    if (target.matches('[data-category-checkbox]')) {
+        const selector = target.closest('[data-selector="channels"]');
+        if (!selector) return;
+        const categoryId = target.dataset.categoryId;
+        const children = selector.querySelectorAll(`input[data-channel-id][data-parent-id="${categoryId}"]`);
+        children.forEach((input) => {
+            // eslint-disable-next-line no-param-reassign
+            input.checked = target.checked;
+        });
+        target.indeterminate = false;
+        updateCategoryCheckboxes(selector);
+    } else if (target.matches('input[data-channel-id]')) {
+        const selector = target.closest('[data-selector="channels"]');
+        if (!selector) return;
+        updateCategoryCheckboxes(selector);
+    }
+}
+
+function handleSelectorSearch(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (!input.matches('[data-selector-search]')) return;
+
+    const selector = input.closest('[data-selector]');
+    if (!selector) return;
+
+    const term = input.value.trim().toLowerCase();
+    const options = selector.querySelectorAll('[data-option]');
+    options.forEach((option) => {
+        const haystack = option.dataset.search || '';
+        const visible = !term || haystack.includes(term);
+        option.classList.toggle('hidden', !visible);
+    });
+
+    selector.querySelectorAll('.multi-selector__group').forEach((group) => {
+        const groupName = group.dataset.categoryName || '';
+        const matchesGroup = term && groupName.includes(term);
+        if (matchesGroup) {
+            group.classList.remove('hidden');
+            group.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+            return;
+        }
+        const hasVisible = group.querySelectorAll('[data-option]:not(.hidden)').length > 0;
+        group.classList.toggle('hidden', !hasVisible);
+    });
+}
+
+function handleSelectorClearClick(button) {
+    const selector = button.closest('[data-selector]');
+    if (!selector) return;
+    selector.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+        // eslint-disable-next-line no-param-reassign
+        input.checked = false;
+        if (input.matches('[data-category-checkbox]')) {
+            input.indeterminate = false;
+        }
+    });
+    selector.querySelectorAll('[data-selector-search]').forEach((search) => {
+        // eslint-disable-next-line no-param-reassign
+        search.value = '';
+    });
+    selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+    selector.querySelectorAll('.multi-selector__group').forEach((group) => group.classList.remove('hidden'));
+    if (selector.dataset.selector === 'channels') {
+        updateCategoryCheckboxes(selector);
+    }
+}
+
+function handleSelectorFocusIn(event) {
+    const selector = event.target.closest('[data-selector]');
+    if (!selector || !isElementInSelectorContainers(selector)) return;
+    openSelectorDropdown(selector);
+}
+
+function handleSelectorFocusOut(event) {
+    const selector = event.target.closest('[data-selector]');
+    if (!selector || !isElementInSelectorContainers(selector)) return;
+    const next = event.relatedTarget;
+    if (!next || !selector.contains(next)) {
+        closeSelectorDropdown(selector);
+    }
+}
+
+function handleSelectorKeydown(event) {
+    if (event.key !== 'Escape') return;
+    const selector = event.target.closest('[data-selector]');
+    if (!selector || !isElementInSelectorContainers(selector)) return;
+    closeSelectorDropdown(selector);
+    const activeElement = document.activeElement;
+    if (activeElement && selector.contains(activeElement) && typeof activeElement.blur === 'function') {
+        activeElement.blur();
+    }
+}
+
+function handleDocumentPointerDown(event) {
+    let selector = event.target.closest('[data-selector]');
+    let triggeredViaRoleTrigger = false;
+
+    if (!selector && roleSettingsContainer) {
+        const trigger = event.target.closest('[data-role-trigger]');
+        if (trigger) {
+            const roleKey = trigger.dataset.roleTrigger;
+            if (roleKey) {
+                selector = roleSettingsContainer.querySelector(`.role-dropdown[data-role-selector="${roleKey}"]`);
+                if (selector) {
+                    triggeredViaRoleTrigger = true;
+                }
+            }
+        }
+    }
+
+    if (!selector || !isElementInSelectorContainers(selector)) {
+        closeAllSelectors();
+        return;
+    }
+
+    const wasOpen = selector.classList.contains('multi-selector--open') || selector.classList.contains('role-dropdown--open');
+    closeAllSelectors(selector);
+
+    if (triggeredViaRoleTrigger && wasOpen) {
+        closeSelectorDropdown(selector);
+        return;
+    }
+
+    openSelectorDropdown(selector);
+}
+
+function commitAliasInput(input) {
+    const container = input.closest('[data-alias-container]');
+    if (!container) return;
+    const added = addAlias(container, input.value);
+    if (added) {
+        // eslint-disable-next-line no-param-reassign
+        input.value = '';
+    }
+}
+
+function handleAliasKeydown(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (!input.matches('[data-alias-input]')) return;
+
+    if (event.key === ' ' || event.key === 'Enter' || event.key === ',') {
+        event.preventDefault();
+        commitAliasInput(input);
+    }
+}
+
+function handleAliasBlur(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (!input.matches('[data-alias-input]')) return;
+
+    if (input.value.trim()) {
+        commitAliasInput(input);
+    } else {
+        const container = input.closest('[data-alias-container]');
+        if (container) {
+            setAliasFeedback(container, `Max ${ALIAS_LIMIT} aliases. Each must be ${ALIAS_MIN_LENGTH}-${ALIAS_MAX_LENGTH} characters.`, 'neutral');
+        }
+    }
+}
+
+function setRoleAssignment(roleKey, roleId, { focusTrigger = false } = {}) {
+    if (!roleSettingsState) return;
+    if (!ROLE_SETTINGS_FIELDS.some((field) => field.key === roleKey)) return;
+
+    const normalized = typeof roleId === 'string' ? roleId.trim() : roleId;
+    const nextValue = normalized ? normalized : null;
+    const previousValue = roleSettingsState[roleKey] || null;
+
+    setRoleSettingsFeedback('');
+
+    if (previousValue === nextValue) {
+        if (focusTrigger && roleSettingsContainer) {
+            const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+            trigger?.focus();
+        }
+        return;
+    }
+
+    roleSettingsState = {
+        ...roleSettingsState,
+        [roleKey]: nextValue
+    };
+
+    renderRoleSettings();
+
+    if (focusTrigger && roleSettingsContainer) {
+        const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+        trigger?.focus();
+    }
+    refreshChangeBar();
+}
+
+function handleRoleOptionChange(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (!input.matches('[data-role-option-input]')) return;
+
+    const selector = input.closest('.role-dropdown');
+    if (!selector) return;
+    const roleKey = selector.dataset.roleSelector;
+    if (!roleKey) return;
+
+    closeSelectorDropdown(selector);
+
+    const option = input.closest('[data-role-option]');
+    const roleId = option?.dataset.roleId || '';
+    setRoleAssignment(roleKey, roleId, { focusTrigger: true });
+}
+
+function handleRoleSettingsClick(event) {
+    const trigger = event.target.closest('[data-role-trigger]');
+    if (!trigger || !roleSettingsContainer) return;
+
+    // Ignore pointer-initiated clicks; pointerdown handler manages them.
+    if (event.detail !== 0) {
+        return;
+    }
+
+    event.preventDefault();
+
+    const roleKey = trigger.dataset.roleTrigger;
+    if (!roleKey) return;
+
+    const selector = roleSettingsContainer.querySelector(`.role-dropdown[data-role-selector="${roleKey}"]`);
+    if (!selector) return;
+
+    const isOpen = selector.classList.contains('role-dropdown--open');
+    if (isOpen) {
+        closeSelectorDropdown(selector);
+    } else {
+        closeAllSelectors(selector);
+        openSelectorDropdown(selector);
+    }
+}
+
+async function loadProtectionSettings() {
+    if (!protectionGrid) return;
+
+    protectionGrid.innerHTML = '<div class="empty-state">Loading protection settings...</div>';
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/protections`, {
+            loaderMessage: 'Loading protection settings...'
+        });
+        protectionState = cloneProtectionState(response?.protections || {});
+        protectionBaseline = cloneProtectionState(protectionState);
+        setProtectionFeedback('');
+        const ownerSnapshot = cloneOwnerAccessState(response?.protections || {});
+        ownerAccessState = cloneOwnerAccessState(ownerSnapshot);
+        ownerAccessBaseline = cloneOwnerAccessState(ownerSnapshot);
+        renderOwnerAccessPanel();
+        setOwnerAccessFeedback('');
+        renderProtectionSettings();
+    } catch (error) {
+        console.warn('[guild-dashboard] Failed to load protections:', error.message);
+        const message = error.message || 'Unable to load protection settings.';
+        protectionGrid.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        setProtectionFeedback(message, 'error');
+        protectionState = null;
+        protectionBaseline = null;
+    }
+
+    refreshChangeBar();
+}
+
+async function loadNewAccountsSettings() {
+    if (!newAccountsCard) return;
+
+    newAccountsCard.innerHTML = '<div class="empty-state">Loading new account settings...</div>';
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/new-accounts`, {
+            loaderMessage: 'Loading new account guard...'
+        });
+        const fetched = response?.newAccounts ?? NEW_ACCOUNTS_DEFAULT_STATE;
+        newAccountsState = cloneNewAccountsState(fetched);
+        newAccountsBaseline = cloneNewAccountsState(fetched);
+        newAccountsDirty = false;
+        renderNewAccountsCard();
+        setNewAccountsFeedback('');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to load new account guard:', error.message);
+        const message = error.message || 'Unable to load new account settings.';
+        newAccountsCard.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        newAccountsState = null;
+        newAccountsBaseline = null;
+        newAccountsDirty = false;
+        setNewAccountsFeedback(message, 'error');
+    }
+
+    refreshChangeBar();
+}
+
+async function loadRoleSettings() {
+    if (!roleSettingsContainer) return;
+
+    roleSettingsContainer.innerHTML = '<div class="empty-state">Loading role assignments...</div>';
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/roles`, {
+            loaderMessage: 'Loading role assignments...'
+        });
+        roleSettingsState = cloneRoleSettingsState(response?.roles || {});
+        roleSettingsBaseline = cloneRoleSettingsState(response?.roles || {});
+        roleReasonsState = cloneRoleReasonsState(response?.reasons || {});
+        roleReasonsBaseline = cloneRoleReasonsState(response?.reasons || {});
+        resetRoleReasonsDrafts({ useExistingState: true });
+        renderRoleSettings();
+        renderRoleReasons();
+        setRoleSettingsFeedback('');
+        setRoleReasonsFeedback('');
+    } catch (error) {
+        console.error(error);
+        const message = error.message || 'Unable to load role assignments.';
+        roleSettingsContainer.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        roleSettingsState = null;
+        roleSettingsBaseline = null;
+        setRoleSettingsFeedback(message, 'error');
+        if (roleReasonsContainer) {
+            roleReasonsContainer.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        }
+        roleReasonsState = null;
+        roleReasonsBaseline = null;
+        resetRoleReasonsDrafts();
+        setRoleReasonsFeedback(message, 'error');
+    }
+
+    refreshChangeBar();
+}
+
+async function saveProtectionChanges() {
+    if (!isProtectionDirty()) return;
+
+    const payload = { action: protectionState.action };
+
+    PROTECTION_BOOLEAN_FIELDS.forEach(({ key }) => {
+        payload[key] = Boolean(protectionState[key]);
+    });
+
+    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+        payload[key] = sanitizeProtectionLimitValue(protectionState[key], PROTECTION_DEFAULT_STATE[key]);
+    });
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/protections`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Saving protection settings...'
+        });
+        const updated = cloneProtectionState(response?.protections || {});
+        protectionState = cloneProtectionState(updated);
+        protectionBaseline = cloneProtectionState(updated);
+        setProtectionFeedback('Protection settings updated successfully.', 'success');
+        renderProtectionSettings();
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to update protections:', error.message);
+        setProtectionFeedback(error.message || 'Failed to update protection settings.', 'error');
+        throw error;
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+async function saveRoleSettingsChanges() {
+    const rolesDirty = isRoleSettingsDirty();
+    const reasonsDirty = isRoleReasonsDirty();
+
+    if (!rolesDirty && !reasonsDirty) return;
+
+    const payload = {};
+    if (rolesDirty) {
+        payload.roles = roleSettingsState;
+    }
+    if (reasonsDirty) {
+        payload.reasons = roleReasonsState;
+    }
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/roles`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Saving role settings...'
+        });
+        roleSettingsState = cloneRoleSettingsState(response?.roles || {});
+        roleSettingsBaseline = cloneRoleSettingsState(response?.roles || {});
+        roleReasonsState = cloneRoleReasonsState(response?.reasons || {});
+        roleReasonsBaseline = cloneRoleReasonsState(response?.reasons || {});
+        resetRoleReasonsDrafts({ useExistingState: true });
+        renderRoleSettings();
+        renderRoleReasons();
+        if (rolesDirty) {
+            setRoleSettingsFeedback('Role assignments updated successfully.', 'success');
+        } else {
+            setRoleSettingsFeedback('');
+        }
+        if (reasonsDirty) {
+            setRoleReasonsFeedback('Reason presets saved.', 'success');
+        } else {
+            setRoleReasonsFeedback('');
+        }
+    } catch (error) {
+        console.error(error);
+        if (rolesDirty) {
+            setRoleSettingsFeedback(error.message || 'Failed to update role assignments.', 'error');
+        }
+        if (reasonsDirty) {
+            setRoleReasonsFeedback(error.message || 'Failed to update reason presets.', 'error');
+        }
+        throw error;
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+function resetProtectionChanges() {
+    if (!protectionGrid) return;
+    protectionState = cloneProtectionState(protectionBaseline || {});
+    setProtectionFeedback('Protection settings reset to last saved values.', 'neutral');
+    renderProtectionSettings();
+    refreshChangeBar();
+}
+
+function resetRoleSettingsChanges() {
+    if (!roleSettingsBaseline) return;
+    roleSettingsState = cloneRoleSettingsState(roleSettingsBaseline);
+    renderRoleSettings();
+    setRoleSettingsFeedback('Role assignments reset to last saved values.', 'neutral');
+    if (roleReasonsBaseline) {
+        roleReasonsState = cloneRoleReasonsState(roleReasonsBaseline);
+        resetRoleReasonsDrafts({ useExistingState: true });
+        renderRoleReasons();
+        setRoleReasonsFeedback('Reason presets reset to last saved values.', 'neutral');
+    } else {
+        setRoleReasonsFeedback('');
+    }
+    refreshChangeBar();
+}
+
+function adjustReasonAmount(commandKey, delta, card) {
+    const draft = roleReasonsDrafts[commandKey];
+    if (!draft || !card) return;
+    const amountInput = card.querySelector('[data-reason-input="amount"]');
+    if (!amountInput) return;
+    const current = clampReasonAmount(Number.parseInt(amountInput.value, 10) || draft.amount || REASON_AMOUNT_MIN);
+    const next = clampReasonAmount(current + delta);
+    amountInput.value = next;
+    draft.amount = next;
+    draft.feedback = '';
+    draft.feedbackTone = 'neutral';
+    applyReasonCardFeedbackDom(commandKey);
+}
+
+function submitReasonDraft(commandKey, formElement) {
+    if (!roleReasonsState) {
+        roleReasonsState = cloneRoleReasonsState({});
+    }
+    const draft = roleReasonsDrafts[commandKey] || createDefaultReasonDraft();
+    const form = formElement instanceof HTMLElement ? formElement : null;
+    if (!form) return;
+
+    const reasonInput = form.querySelector('[data-reason-input="text"]');
+    const amountInput = form.querySelector('[data-reason-input="amount"]');
+    const unitSelect = form.querySelector('[data-reason-input="unit"]');
+
+    if (!reasonInput || !amountInput || !unitSelect) {
+        return;
+    }
+
+    const reason = reasonInput.value.trim();
+    let amount = Number.parseInt(amountInput.value, 10);
+    amount = clampReasonAmount(Number.isFinite(amount) ? amount : REASON_AMOUNT_MIN);
+    const unitRaw = unitSelect ? String(unitSelect.value || '').toLowerCase() : 'm';
+    const unit = REASON_UNIT_OPTIONS.some((option) => option.value === unitRaw) ? unitRaw : 'm';
+
+    draft.reason = reason;
+    draft.amount = amount;
+    draft.unit = unit;
+
+    if (!reason) {
+        draft.feedback = `Reason text is required (max ${REASON_TEXT_MAX_LENGTH} characters).`;
+        draft.feedbackTone = 'error';
+        renderRoleReasons();
+        return;
+    }
+
+    if (reason.length > REASON_TEXT_MAX_LENGTH) {
+        draft.feedback = `Reason text must be ${REASON_TEXT_MAX_LENGTH} characters or fewer.`;
+        draft.feedbackTone = 'error';
+        renderRoleReasons();
+        return;
+    }
+
+    const time = `${amount}${unit}`;
+    const items = Array.isArray(roleReasonsState[commandKey]) ? [...roleReasonsState[commandKey]] : [];
+
+    let message = 'Reason added.';
+    if (draft.editIndex !== null && draft.editIndex >= 0 && draft.editIndex < items.length) {
+        items[draft.editIndex] = { reason, time };
+        message = 'Reason updated.';
+    } else {
+        items.push({ reason, time });
+    }
+
+    roleReasonsState = {
+        ...roleReasonsState,
+        [commandKey]: items
+    };
+
+    roleReasonsDrafts[commandKey] = createDefaultReasonDraft({
+        amount,
+        unit,
+        feedback: message,
+        feedbackTone: 'success'
+    });
+
+    renderRoleReasons();
+    setRoleReasonsFeedback('');
+    refreshChangeBar();
+}
+
+function deleteReason(commandKey, index) {
+    if (!roleReasonsState) return;
+    const items = Array.isArray(roleReasonsState[commandKey]) ? [...roleReasonsState[commandKey]] : [];
+    if (!items.length || index < 0 || index >= items.length) return;
+
+    items.splice(index, 1);
+
+    roleReasonsState = {
+        ...roleReasonsState,
+        [commandKey]: items
+    };
+
+    const fallbackEntry = items.length ? items[Math.min(index, items.length - 1)] : null;
+    const parsed = fallbackEntry ? parseDurationValue(fallbackEntry.time) : { amount: REASON_AMOUNT_MIN, unit: 'm' };
+    roleReasonsDrafts[commandKey] = createDefaultReasonDraft({
+        amount: parsed.amount,
+        unit: parsed.unit,
+        feedback: 'Reason removed.',
+        feedbackTone: 'success'
+    });
+
+    renderRoleReasons();
+    refreshChangeBar();
+}
+
+function startReasonEdit(commandKey, index) {
+    if (!roleReasonsState) return;
+    const items = Array.isArray(roleReasonsState[commandKey]) ? roleReasonsState[commandKey] : [];
+    const entry = items[index];
+    if (!entry) return;
+
+    const parsed = parseDurationValue(entry.time);
+    roleReasonsDrafts[commandKey] = createDefaultReasonDraft({
+        reason: entry.reason,
+        amount: parsed.amount,
+        unit: parsed.unit,
+        editIndex: index
+    });
+
+    renderRoleReasons();
+}
+
+function cancelReasonEdit(commandKey) {
+    const draft = roleReasonsDrafts[commandKey];
+    const amount = draft ? draft.amount : REASON_AMOUNT_MIN;
+    const unit = draft ? draft.unit : 'm';
+    roleReasonsDrafts[commandKey] = createDefaultReasonDraft({ amount, unit });
+}
+
+function handleRoleReasonsInput(event) {
+    if (!roleReasonsState) return;
+    const target = event.target;
+    if (!target || !(target instanceof HTMLElement)) return;
+    const card = target.closest('[data-reason-card]');
+    if (!card) return;
+    const commandKey = card.dataset.reasonCard;
+    if (!commandKey || !roleReasonsDrafts[commandKey]) return;
+
+    const inputType = target.dataset.reasonInput;
+    if (inputType === 'text') {
+        roleReasonsDrafts[commandKey].reason = target.value;
+        roleReasonsDrafts[commandKey].feedback = '';
+        roleReasonsDrafts[commandKey].feedbackTone = 'neutral';
+        applyReasonCardFeedbackDom(commandKey);
+    } else if (inputType === 'amount') {
+        const numeric = clampReasonAmount(Number.parseInt(target.value, 10) || REASON_AMOUNT_MIN);
+        if (Number(target.value) !== numeric) {
+            target.value = numeric;
+        }
+        roleReasonsDrafts[commandKey].amount = numeric;
+        roleReasonsDrafts[commandKey].feedback = '';
+        roleReasonsDrafts[commandKey].feedbackTone = 'neutral';
+        applyReasonCardFeedbackDom(commandKey);
+    }
+}
+
+function handleRoleReasonsChange(event) {
+    if (!roleReasonsState) return;
+    const target = event.target;
+    if (!target || !(target instanceof HTMLElement)) return;
+    const card = target.closest('[data-reason-card]');
+    if (!card) return;
+    const commandKey = card.dataset.reasonCard;
+    if (!commandKey || !roleReasonsDrafts[commandKey]) return;
+
+    const inputType = target.dataset.reasonInput;
+    if (inputType === 'unit') {
+        const value = String(target.value || '').toLowerCase();
+        roleReasonsDrafts[commandKey].unit = REASON_UNIT_OPTIONS.some((option) => option.value === value) ? value : 'm';
+        roleReasonsDrafts[commandKey].feedback = '';
+        roleReasonsDrafts[commandKey].feedbackTone = 'neutral';
+        applyReasonCardFeedbackDom(commandKey);
+    }
+}
+
+function handleRoleReasonsClick(event) {
+    if (!roleReasonsState) return;
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const card = button.closest('[data-reason-card]');
+    if (!card) return;
+    const commandKey = card.dataset.reasonCard;
+    if (!commandKey || !roleReasonsDrafts[commandKey]) return;
+
+    switch (button.dataset.action) {
+        case 'increment':
+            adjustReasonAmount(commandKey, 1, card);
+            break;
+        case 'decrement':
+            adjustReasonAmount(commandKey, -1, card);
+            break;
+        case 'submit':
+            submitReasonDraft(commandKey, card.querySelector('[data-reason-form]'));
+            break;
+        case 'cancel-edit':
+            cancelReasonEdit(commandKey);
+            renderRoleReasons();
+            break;
+        case 'edit': {
+            const row = button.closest('tr[data-reason-index]');
+            if (!row) break;
+            const index = Number.parseInt(row.dataset.reasonIndex, 10);
+            startReasonEdit(commandKey, Number.isFinite(index) ? index : 0);
+            break;
+        }
+        case 'delete': {
+            const row = button.closest('tr[data-reason-index]');
+            if (!row) break;
+            const index = Number.parseInt(row.dataset.reasonIndex, 10);
+            deleteReason(commandKey, Number.isFinite(index) ? index : -1);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+function toggleCommandCollapse(card, command) {
+    const collapse = card.querySelector('[data-collapse]');
+    if (!collapse) return;
+
+    const isActive = collapse.classList.toggle('active');
+    const editButton = card.querySelector('button[data-action="edit"]');
+    if (editButton) {
+        editButton.textContent = isActive ? 'Close' : 'Edit';
+    }
+
+    if (isActive && command) {
+        resetCommandForm(card, command);
+    }
+}
+
+function resetCommandForm(card, command) {
+    if (!card || !command) return;
+    const collapse = card.querySelector('[data-collapse]');
+    if (!collapse) return;
+
+    const channelSelector = collapse.querySelector('[data-selector="channels"]');
+    if (channelSelector) {
+        applyChannelSelection(channelSelector, command.channels || []);
+    }
+
+    const roleSelector = collapse.querySelector('[data-selector="roles"]');
+    if (roleSelector) {
+        applyRoleSelection(roleSelector, command.roles || []);
+    }
+
+    const aliasContainer = collapse.querySelector('[data-alias-container]');
+    if (aliasContainer) {
+        renderAliasChips(aliasContainer, command.aliases || []);
+        setAliasFeedback(aliasContainer, `Max ${ALIAS_LIMIT} aliases. Each must be ${ALIAS_MIN_LENGTH}-${ALIAS_MAX_LENGTH} characters.`, 'neutral');
+        const aliasInput = aliasContainer.querySelector('[data-alias-input]');
+        if (aliasInput) {
+            // eslint-disable-next-line no-param-reassign
+            aliasInput.value = '';
+        }
+    }
+
+    const usersTextarea = collapse.querySelector('textarea[data-field="users"]');
+    if (usersTextarea) {
+        usersTextarea.value = joinList(command.users || []);
+    }
+
+    const reasonsTextarea = collapse.querySelector('textarea[data-field="reasons"]');
+    if (reasonsTextarea) {
+        reasonsTextarea.value = joinReasons(command.reasons);
+    }
+
+    const feedback = collapse.querySelector('[data-feedback]');
+    if (feedback) {
+        feedback.textContent = '';
+        feedback.style.color = 'var(--text-secondary)';
+    }
+}
+
+async function handleCommandToggle(commandName) {
+    const command = commandState.get(commandName);
+    if (!command) return;
+
+    const nextState = !command.toggle;
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/commands/${commandName}`, {
+            method: 'PUT',
+            body: JSON.stringify({ toggle: nextState }),
+            loaderMessage: `${nextState ? 'Enabling' : 'Disabling'} ${command.label}...`
+        });
+
+        if (response?.command) {
+            commandState.set(commandName, response.command);
+            setCommandCard(response.command);
+        }
+    } catch (error) {
+        console.error(error);
+        const card = findCommandCard(commandName);
+        const feedback = card?.querySelector('[data-feedback]');
+        if (feedback) {
+            feedback.textContent = error.message || 'Failed to update command.';
+            feedback.style.color = '#ff6384';
+        }
+    }
+}
+
+async function handleCommandSave(commandName, card) {
+    const command = commandState.get(commandName);
+    if (!command || !card) return;
+
+    const collapse = card.querySelector('[data-collapse]');
+    if (!collapse) return;
+
+    const payload = {};
+    const supports = command.supports || {};
+
+    if (supports.channels) {
+        payload.channels = collectSelectedChannels(card);
+    }
+
+    if (supports.roles) {
+        payload.roles = collectSelectedRoles(card);
+    }
+
+    if (supports.users) {
+        const usersTextarea = collapse.querySelector('textarea[data-field="users"]');
+        payload.users = usersTextarea ? parseList(usersTextarea.value) : [];
+    }
+
+    if (supports.aliases) {
+        payload.aliases = collectAliases(card);
+    }
+
+    if (supports.reasons) {
+        const reasonsTextarea = collapse.querySelector('textarea[data-field="reasons"]');
+        payload.reasons = reasonsTextarea ? parseReasons(reasonsTextarea.value) : [];
+    }
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/commands/${commandName}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: `Saving ${command.label}...`
+        });
+
+        if (response?.command) {
+            commandState.set(commandName, response.command);
+            setCommandCard(response.command);
+
+            const updatedCard = findCommandCard(commandName);
+            const feedback = updatedCard?.querySelector('[data-feedback]');
+            if (feedback) {
+                feedback.textContent = 'Changes saved.';
+                feedback.style.color = 'var(--success)';
+            }
+            const updatedCollapse = updatedCard?.querySelector('[data-collapse]');
+            if (updatedCollapse) {
+                updatedCollapse.classList.add('active');
+                const editButton = updatedCard.querySelector('button[data-action="edit"]');
+                if (editButton) {
+                    editButton.textContent = 'Close';
+                }
+            }
+        }
+    } catch (error) {
+        console.error(error);
+        const feedback = collapse.querySelector('[data-feedback]');
+        if (feedback) {
+            feedback.textContent = error.message || 'Failed to save changes.';
+            feedback.style.color = '#ff6384';
+        }
+    }
+}
+
+function handleUtilityCommandsClick(event) {
+    const clearButton = event.target.closest('[data-selector-clear]');
+    if (clearButton) {
+        event.preventDefault();
+        handleSelectorClearClick(clearButton);
+        return;
+    }
+
+    const removeAliasButton = event.target.closest('button[data-action="remove-alias"]');
+    if (removeAliasButton) {
+        event.preventDefault();
+        removeAlias(removeAliasButton);
+        return;
+    }
+
+    const target = event.target.closest('button[data-action]');
+    if (!target) return;
+
+    const card = target.closest('.command-card');
+    if (!card) return;
+
+    const commandName = card.dataset.command;
+    const action = target.dataset.action;
+
+    switch (action) {
+        case 'toggle':
+            handleCommandToggle(commandName);
+            break;
+        case 'edit':
+            toggleCommandCollapse(card, commandState.get(commandName));
+            break;
+        case 'cancel': {
+            const command = commandState.get(commandName);
+            resetCommandForm(card, command);
+            break;
+        }
+        case 'save':
+            handleCommandSave(commandName, card);
+            break;
+        default:
+            break;
+    }
+}
+
+async function loadUtilityCommands() {
+    const containers = getAllCommandContainers();
+    if (!containers.length) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/commands`, {
+            loaderMessage: 'Loading command controls...'
+        });
+        renderUtilityCommands(response?.commands || []);
+    } catch (error) {
+        console.error(error);
+        const message = escapeHtml(error.message || 'Unable to load command data.');
+        containers.forEach((container) => {
+            container.innerHTML = `<div class="empty-state">${message}</div>`;
+        });
+    }
+}
+
+async function loadLoggingSettings() {
+    if (!logSettingsContainer) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/logging`, {
+            loaderMessage: 'Loading logging settings...'
+        });
+        renderLoggingModules(response?.logging || []);
+    } catch (error) {
+        console.error(error);
+        const message = escapeHtml(error.message || 'Unable to load logging settings.');
+        logSettingsContainer.innerHTML = `<div class="empty-state">${message}</div>`;
+    }
+}
+
+async function loadWelcomeSettings() {
+    if (!welcomeCanvasElement) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/welcome`, {
+            loaderMessage: 'Loading welcome settings...'
+        });
+        welcomeState = cloneWelcomeState(response?.welcome || WELCOME_DEFAULT_STATE);
+        welcomeBaseline = cloneWelcomeState(response?.welcome || WELCOME_DEFAULT_STATE);
+        welcomeDirty = false;
+        setWelcomeFeedback('');
+    } catch (error) {
+        console.error(error);
+        welcomeState = cloneWelcomeState(WELCOME_DEFAULT_STATE);
+        welcomeBaseline = cloneWelcomeState(WELCOME_DEFAULT_STATE);
+        setWelcomeFeedback(error.message || 'Unable to load welcome settings.', 'error');
+    }
+
+    renderWelcomeFormFields();
+    renderWelcomeCanvas();
+    if (welcomeProgressWrapper) {
+        welcomeProgressWrapper.hidden = true;
+    }
+    refreshChangeBar();
+}
+
+function registerCommandContainer(container) {
+    if (!container) return;
+    container.addEventListener('click', handleUtilityCommandsClick);
+    container.addEventListener('change', handleSelectorChange);
+    container.addEventListener('input', handleSelectorSearch);
+    container.addEventListener('focusin', handleSelectorFocusIn);
+    container.addEventListener('focusout', handleSelectorFocusOut);
+    container.addEventListener('keydown', handleSelectorKeydown);
+    container.addEventListener('keydown', handleAliasKeydown);
+    container.addEventListener('blur', handleAliasBlur, true);
+}
+
+async function loadGuildResources() {
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/resources`, {
+            loaderMessage: 'Loading guild resources...'
+        });
+        if (response?.resources) {
+            guildResources.categories = Array.isArray(response.resources.categories) ? response.resources.categories : [];
+            guildResources.channels = Array.isArray(response.resources.channels) ? response.resources.channels : [];
+            guildResources.roles = Array.isArray(response.resources.roles) ? response.resources.roles : [];
+            guildResources.emojis = Array.isArray(response.resources.emojis) ? response.resources.emojis : [];
+        }
+    } catch (error) {
+        console.warn('[guild-dashboard] Failed to load guild resources:', error.message);
+        guildResources.categories = [];
+        guildResources.channels = [];
+        guildResources.roles = [];
+        guildResources.emojis = [];
+    }
+}
+
+function setActivePanel(panelId) {
+    panels.forEach((panel) => {
+        panel.style.display = panel.id === `panel-${panelId}` ? 'block' : 'none';
+    });
+
+    panelButtons.forEach((button) => {
+        button.classList.toggle('active', button.dataset.panel === panelId);
+    });
+}
+
+async function loadGuild() {
+    try {
+        overviewStats.innerHTML = '<div class="empty-state">Loading guild overview...</div>';
+
+        const { guilds } = await fetchJSON('/api/guilds', { loaderMessage: 'Verifying access...' });
+        const guildList = Array.isArray(guilds) ? guilds : [];
+        const current = guildList.find((guild) => guild.id === guildId);
+
+        if (!current) {
+            window.location.href = '/dashboard';
+            return;
+        }
+
+        renderGuildSwitcher(guildList, current.id);
+
+        guildAvatar.src = buildGuildIconUrl(current.id, current.icon);
+        guildName.textContent = current.name;
+
+        const [{ overview }, configResponse, modulesResponse] = await Promise.all([
+            fetchJSON(`/api/guild/${guildId}/overview`, { loaderMessage: 'Loading overview...' }),
+            fetchJSON(`/api/guild/${guildId}/config`, { loaderMessage: 'Loading configuration...' }),
+            fetchJSON(`/api/guild/${guildId}/modules`, { loaderMessage: 'Loading modules...' })
+        ]);
+
+        renderOverview(overview);
+
+        const config = configResponse?.config ?? {};
+    const ownerSnapshot = cloneOwnerAccessState(config.protections || {});
+    ownerAccessBaseline = cloneOwnerAccessState(ownerSnapshot);
+    ownerAccessState = cloneOwnerAccessState(ownerSnapshot);
+    renderOwnerAccessPanel();
+    setOwnerAccessFeedback('');
+
+        const prefixFromConfig = normalizePrefix(config.prefix);
+        guildPrefix.textContent = `Prefix: ${prefixFromConfig}`;
+        prefixInput.value = prefixFromConfig;
+        setOriginalPrefix(prefixFromConfig);
+        if (prefixStatus) {
+            prefixStatus.style.display = 'none';
+            prefixStatus.textContent = '';
+        }
+
+        // Modules currently display placeholders, but we could use modulesResponse for future updates
+        console.debug('[guild modules]', modulesResponse?.modules);
+    } catch (error) {
+        console.error(error);
+        overviewStats.innerHTML = `<div class="empty-state">${error.message || 'Unable to load guild data.'}</div>`;
+        renderGuildSwitcher([], '');
+    }
+}
+
+async function savePrefix() {
+    if (!prefixInput) return;
+
+    const value = prefixInput.value.trim();
+    if (!value) {
+        if (prefixStatus) {
+            prefixStatus.style.display = 'inline-flex';
+            prefixStatus.textContent = 'Prefix is required';
+            prefixStatus.style.background = 'rgba(255, 99, 132, 0.15)';
+            prefixStatus.style.color = '#ff6384';
+        }
+        return;
+    }
+
+    const candidatePrefix = normalizePrefix(value);
+    if (candidatePrefix === originalPrefix) {
+        if (prefixStatus) {
+            prefixStatus.style.display = 'none';
+            prefixStatus.textContent = '';
+        }
+        toggleChangeBar(false);
+        return;
+    }
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/settings/prefix`, {
+            method: 'PUT',
+            body: JSON.stringify({ prefix: value }),
+            loaderMessage: 'Saving prefix...'
+        });
+        const prefix = normalizePrefix(response?.prefix ?? value);
+        guildPrefix.textContent = `Prefix: ${prefix}`;
+        prefixInput.value = prefix;
+        if (prefixStatus) {
+            prefixStatus.style.display = 'inline-flex';
+            prefixStatus.textContent = 'Prefix updated successfully';
+            prefixStatus.style.background = 'rgba(67, 209, 125, 0.15)';
+            prefixStatus.style.color = 'var(--success)';
+        }
+        setOriginalPrefix(prefix);
+    } catch (error) {
+        if (prefixStatus) {
+            prefixStatus.style.display = 'inline-flex';
+            prefixStatus.textContent = error.message || 'Failed to update prefix';
+            prefixStatus.style.background = 'rgba(255, 99, 132, 0.15)';
+            prefixStatus.style.color = '#ff6384';
+        }
+    }
+}
+
+async function applyPendingChanges() {
+    const tasks = [];
+
+    if (isPrefixDirty()) {
+        tasks.push(savePrefix());
+    }
+
+    if (isLoggingDirty()) {
+        tasks.push(saveLoggingChanges());
+    }
+
+    if (isWelcomeDirty()) {
+        tasks.push(saveWelcomeChanges());
+    }
+
+    if (isNewAccountsDirty()) {
+        tasks.push(saveNewAccountsChanges());
+    }
+
+    if (isOwnerAccessDirty()) {
+        tasks.push(saveOwnerAccessChanges());
+    }
+
+    if (isProtectionDirty()) {
+        tasks.push(saveProtectionChanges());
+    }
+
+    if (isRoleSettingsDirty() || isRoleReasonsDirty()) {
+        tasks.push(saveRoleSettingsChanges());
+    }
+
+    if (!tasks.length) {
+        toggleChangeBar(false);
+        return;
+    }
+
+    await Promise.allSettled(tasks);
+    refreshChangeBar();
+}
+
+panelButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+        setActivePanel(button.dataset.panel);
+    });
+});
+
+const activeCommandContainers = getAllCommandContainers();
+activeCommandContainers.forEach(registerCommandContainer);
+
+const selectorContainers = getAllSelectorContainers();
+
+if (selectorContainers.length) {
+    document.addEventListener('pointerdown', handleDocumentPointerDown);
+}
+
+if (roleSettingsContainer) {
+    roleSettingsContainer.addEventListener('click', handleRoleSettingsClick);
+    roleSettingsContainer.addEventListener('change', handleRoleOptionChange);
+    roleSettingsContainer.addEventListener('focusin', handleSelectorFocusIn);
+    roleSettingsContainer.addEventListener('focusout', handleSelectorFocusOut);
+    roleSettingsContainer.addEventListener('keydown', handleSelectorKeydown);
+}
+
+if (roleReasonsContainer) {
+    roleReasonsContainer.addEventListener('click', handleRoleReasonsClick);
+    roleReasonsContainer.addEventListener('input', handleRoleReasonsInput);
+    roleReasonsContainer.addEventListener('change', handleRoleReasonsChange);
+}
+
+if (embedPanel) {
+    embedPanel.addEventListener('click', handleEmbedPanelClick);
+}
+
+if (embedEditorContainer) {
+    embedEditorContainer.addEventListener('input', handleEmbedPanelInput);
+    embedEditorContainer.addEventListener('change', handleEmbedPanelChange);
+}
+
+embedSendBuilderSelect?.addEventListener('change', () => setEmbedSendFeedback(''));
+embedSendChannelSelect?.addEventListener('change', () => setEmbedSendFeedback(''));
+
+if (protectionGrid) {
+    protectionGrid.addEventListener('click', handleProtectionClick);
+    protectionGrid.addEventListener('change', handleProtectionChange);
+}
+
+if (logSettingsContainer) {
+    logSettingsContainer.addEventListener('click', handleLoggingClick);
+    logSettingsContainer.addEventListener('change', handleLogChange);
+    logSettingsContainer.addEventListener('input', handleLogInput);
+    logSettingsContainer.addEventListener('blur', handleLogBlur, true);
+}
+
+welcomeToggleButton?.addEventListener('click', handleWelcomeToggle);
+welcomeChannelSelect?.addEventListener('change', handleWelcomeChannelChange);
+welcomeTitleInput?.addEventListener('input', handleWelcomeTitleInput);
+welcomeTitleColorInput?.addEventListener('input', handleWelcomeTitleColorChange);
+welcomeUsernameColorInput?.addEventListener('input', handleWelcomeUsernameColorChange);
+welcomeMessageInput?.addEventListener('input', handleWelcomeMessageInput);
+welcomeUploadTrigger?.addEventListener('click', handleWelcomeUploadTrigger);
+welcomeUploadInput?.addEventListener('change', handleWelcomeUpload);
+welcomeResetButton?.addEventListener('click', handleWelcomeResetLayout);
+
+ownerModeInputs.forEach((input) => {
+    if (input instanceof HTMLElement) {
+        input.addEventListener('change', handleOwnerModeChange);
+    }
+});
+ownerAllowsInput?.addEventListener('input', handleOwnerAllowsInput);
+ownerAdminsInput?.addEventListener('input', handleOwnerAdminsInput);
+ownerGuardToggle?.addEventListener('change', handleOwnerGuardChange);
+ownerSaveButton?.addEventListener('click', handleOwnerAccessSave);
+ownerResetButton?.addEventListener('click', handleOwnerAccessReset);
+
+prefixInput?.addEventListener('input', refreshChangeBar);
+prefixInput?.addEventListener('change', refreshChangeBar);
+
+changeCancel?.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (prefixInput) {
+        prefixInput.value = originalPrefix;
+    }
+    if (guildPrefix) {
+        guildPrefix.textContent = `Prefix: ${originalPrefix}`;
+    }
+    if (prefixStatus) {
+        prefixStatus.style.display = 'none';
+        prefixStatus.textContent = '';
+    }
+    resetLoggingChanges();
+    resetWelcomeChanges();
+    resetNewAccountsChanges();
+    resetProtectionChanges();
+    resetRoleSettingsChanges();
+    resetOwnerAccessChanges();
+    refreshChangeBar();
+});
+
+changeSave?.addEventListener('click', async (event) => {
+    event.preventDefault();
+    await applyPendingChanges();
+});
+
+prefixSave?.addEventListener('click', (event) => {
+    event.preventDefault();
+    savePrefix();
+});
+
+guildBack?.addEventListener('click', () => {
+    window.location.href = '/dashboard';
+});
+
+(async () => {
+    await bootstrapGlobal({ route: 'dashboard', requireAuth: true });
+    await loadGuild();
+    await loadGuildResources();
+    await loadEmbedBuilders();
+    await Promise.all([
+        loadUtilityCommands(),
+        loadLoggingSettings(),
+        loadWelcomeSettings(),
+        loadNewAccountsSettings(),
+        loadProtectionSettings(),
+        loadRoleSettings()
+    ]);
+})();
