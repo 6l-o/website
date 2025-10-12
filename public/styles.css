@@ -198,12 +198,12 @@ a.button-link:hover {
     height: 46px;
     border-radius: 14px;
     border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.08);
+    background: #68549bb9;
     color: var(--text-primary);
     cursor: pointer;
     transition: background 0.2s ease, border 0.2s ease, transform 0.2s ease;
 }
-
+ 
 .topbar-toggle:hover,
 .topbar-toggle:focus-visible {
     background: rgba(255, 255, 255, 0.12);
@@ -230,7 +230,7 @@ a.button-link:hover {
 .login-button {
     padding: 0.6rem 1.1rem;
     border-radius: 12px;
-    background: linear-gradient(135deg, var(--accent), #6d9bff);
+    background: linear-gradient(135deg, var(--accent), #68549b);
     color: #fff;
     border: none;
     font-weight: 600;
@@ -430,7 +430,7 @@ body.mobile-sidebar-open .topbar-toggle__bar:nth-child(3) {
 
    
 .changes-bar__button.primary {
-    background: linear-gradient(135deg, var(--accent), #6d9bff);
+    background: linear-gradient(135deg, var(--accent), #68549b);
     color: #fff;
     box-shadow: 0 12px 28px rgba(76, 139, 253, 0.35);
 }
@@ -1440,8 +1440,8 @@ body.mobile-sidebar-open .topbar-toggle__bar:nth-child(3) {
 
 .embed-builder-row:hover,
 .embed-builder-row--active {
-    border-color: rgba(76, 139, 253, 0.5);
-    background: rgba(76, 139, 253, 0.12);
+    border-color: #68549b9e;
+    background: #68549b52;
 }
 
 .embed-builder-row__meta {
@@ -1529,7 +1529,7 @@ body.mobile-sidebar-open .topbar-toggle__bar:nth-child(3) {
     scrollbar-gutter: stable both-edges;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: rgba(76, 139, 253, 0.4) transparent;
+    scrollbar-color: rgba(103, 51, 161, 0.4) transparent;
 }
 
 .embed-builder-placeholder {

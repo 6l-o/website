@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const OWNER_ACCESS_MODES = new Set(['none', 'owneradmin', 'admins']);
 
@@ -95,6 +96,10 @@ async function updateGuildPrefix(guildId, prefix) {
         { $set: { prefix: trimmed } },
         { new: true, upsert: false }
     ).lean();
+
+    if (result) {
+        broadcastGuildUpdate(guildId, 'main', { prefix: result.prefix });
+    }
 
     return result;
 }

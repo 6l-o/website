@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const DEFAULT_WELCOME = {
     toggle: false,
@@ -196,6 +197,10 @@ async function updateGuildWelcome(guildId, payload = {}) {
     if (!doc) {
         throw new Error('Guild configuration not found');
     }
+
+    broadcastGuildUpdate(guildId, 'welcome', {
+        welcome: doc.welcome || {}
+    });
 
     return sanitizeWelcomeData(doc.welcome || {});
 }

@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const LOGGING_SCHEMA = SystemModel.schema.obj?.logging || {};
 const DEFAULT_COLOR = '#4C8BFD';
@@ -211,6 +212,10 @@ async function updateGuildLogModule(guildId, moduleName, payload = {}) {
         error.statusCode = 500;
         throw error;
     }
+
+    broadcastGuildUpdate(guildId, 'logging', {
+        logging: updated.logging || {}
+    });
 
     return module;
 }

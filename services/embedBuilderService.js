@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 const {
     getGuild,
     getGuildWithToken,
@@ -24,6 +25,18 @@ const BUTTON_STYLE_TO_INT = {
     danger: 4,
     link: 5
 };
+
+async function broadcastEmbedBuildersState(guildId) {
+    if (!guildId) return;
+    try {
+        const builders = await getGuildEmbedBuilders(guildId);
+        broadcastGuildUpdate(guildId, 'embed', {
+            embedBuilders: builders
+        });
+    } catch (error) {
+        console.error('[embedBuilderService] Failed to broadcast embed builders:', error?.message || error);
+    }
+}
 
 function coerceInlineFlag(value) {
     if (typeof value === 'boolean') {
@@ -369,6 +382,7 @@ async function createGuildEmbedBuilder(guildId, payload) {
     const builder = doc.embedBuilders.create(sanitized);
     doc.embedBuilders.push(builder);
     await doc.save();
+    await broadcastEmbedBuildersState(guildId);
     return formatBuilderForClient(builder);
 }
 
@@ -392,6 +406,7 @@ async function updateGuildEmbedBuilder(guildId, builderId, payload) {
     builder.updatedAt = new Date();
 
     await doc.save();
+    await broadcastEmbedBuildersState(guildId);
     return formatBuilderForClient(builder);
 }
 
@@ -406,6 +421,7 @@ async function deleteGuildEmbedBuilder(guildId, builderId) {
     }
     builder.remove();
     await doc.save();
+    await broadcastEmbedBuildersState(guildId);
     return true;
 }
 
@@ -586,6 +602,7 @@ async function sendEmbedBuilderToChannel(guildId, builderId, channelId) {
     };
 
     await doc.save();
+    await broadcastEmbedBuildersState(guildId);
 
     return {
         webhookId,

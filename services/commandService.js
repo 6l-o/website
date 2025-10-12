@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const DEFAULT_CATEGORY = 'utility';
 
@@ -11,10 +12,10 @@ const COMMAND_DEFINITIONS = Object.freeze({
     prison: { category: 'moderation' },
     unprison: { category: 'moderation' },
     kick: { category: 'moderation' },
-    clear: { category: 'utility' },
+    clear: { category: 'moderation' },
     move: { category: 'utility' },
     moveme: { category: 'utility' },
-    role: { category: 'utility' },
+    role: { category: 'moderation' },
     here: { category: 'utility' },
     pic: { category: 'utility' },
     live: { category: 'utility' },
@@ -267,6 +268,13 @@ async function updateGuildCommand(guildId, commandName, payload = {}) {
 
     const command = hydrateCommand(commandName, updated.commands || {});
     command.category = getCommandCategory(commandName);
+
+    const storedCommand = updated.commands?.[schemaKey] || {};
+    broadcastGuildUpdate(guildId, 'commands', {
+        commandName: schemaKey,
+        updated: storedCommand
+    });
+
     return command;
 }
 

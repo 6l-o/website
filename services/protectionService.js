@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const ACTION_OPTIONS = ['none', 'ban', 'kick', 'remove_perms', 'remove_role'];
 const ACTION_SET = new Set(ACTION_OPTIONS);
@@ -232,6 +233,20 @@ async function updateGuildProtections(guildId, payload = {}) {
         const error = new Error('Guild configuration not found');
         error.statusCode = 404;
         throw error;
+    }
+
+    const ownerFields = ['ownerprot', 'allowedEnterWeb', 'allows', 'admisnin'];
+    const touchedOwnerFields = ownerFields.some((field) => Object.prototype.hasOwnProperty.call(normalized, field));
+
+    broadcastGuildUpdate(guildId, 'protection', {
+        protections: doc.protections || {},
+        newAccounts: doc.newAccounts || {}
+    });
+
+    if (touchedOwnerFields) {
+        broadcastGuildUpdate(guildId, 'owner', {
+            protections: doc.protections || {}
+        });
     }
 
     return sanitizeDocumentState(doc.protections || {});

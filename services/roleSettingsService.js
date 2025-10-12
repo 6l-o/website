@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const ROLE_FIELDS = [
     'mute_role',
@@ -226,6 +227,10 @@ async function updateGuildRoleSettings(guildId, payload = {}) {
     REASON_COMMANDS.forEach((commandKey) => {
         const docReasons = doc?.commands?.[commandKey]?.reasons;
         reasonsResult[commandKey] = buildReasonResult(docReasons, commandKey);
+    });
+
+    broadcastGuildUpdate(guildId, 'roles', {
+        roles: doc.roles || {}
     });
 
     return {

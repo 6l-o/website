@@ -1,4 +1,5 @@
 const SystemModel = require('../../models/system');
+const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const ACTION_OPTIONS = ['none', 'ban', 'kick', 'prison'];
 const ACTION_SET = new Set(ACTION_OPTIONS);
@@ -158,6 +159,11 @@ async function updateGuildNewAccounts(guildId, payload = {}) {
         error.statusCode = 404;
         throw error;
     }
+
+    broadcastGuildUpdate(guildId, 'protection', {
+        protections: doc.protections || {},
+        newAccounts: doc.newAccounts || {}
+    });
 
     return sanitizeDocumentState(doc.newAccounts || {});
 }
