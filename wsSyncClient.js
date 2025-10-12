@@ -11,7 +11,8 @@ class GuildSyncSocket extends EventEmitter {
         super();
         this.url = `ws://${WS_HOST}:${WS_PORT}`;
         this.headers = {
-            Authorization: `Bearer ${WS_SECRET}`
+            Authorization: `Bearer ${WS_SECRET}`,
+            'X-Client-Type': 'website'
         };
         this.ws = null;
         this.queue = [];
