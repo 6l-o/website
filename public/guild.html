@@ -71,10 +71,10 @@
                     <button data-panel="utility">Utility Commands</button>
                     <button data-panel="moderation">Moderation</button>
                     <button data-panel="welcome">Welcome</button>
+                    <button data-panel="protection">Protection Settings</button>
                     <button data-panel="logs">Logs</button>
                     <button data-panel="roles">Roles Settings</button>
                     <button data-panel="embed-builder">Embed Builder</button>
-                    <button data-panel="protection">Protection Settings</button>
                 </div>
                 <button id="guildBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
             </nav>
@@ -362,17 +362,21 @@
                         <p style="color: var(--text-secondary); margin:0;">Choose a saved builder, pick a channel, and dispatch it instantly via webhook. The message ID is stored so you can update it later.</p>
                     </div>
                     <div class="embed-builder-send__controls">
-                        <label>
+                        <label class="embed-builder-send__field">
                             <span>Builder</span>
-                            <select data-embed-send-builder disabled>
-                                <option value="" selected>Select builder</option>
-                            </select>
+                            <div class="embed-builder-send__select-wrapper">
+                                <select class="embed-builder-send__select" data-embed-send-builder disabled>
+                                    <option value="" selected>Select builder</option>
+                                </select>
+                            </div>
                         </label>
-                        <label>
+                        <label class="embed-builder-send__field">
                             <span>Channel</span>
-                            <select data-embed-send-channel disabled>
-                                <option value="" selected>Select channel</option>
-                            </select>
+                            <div class="embed-builder-send__select-wrapper">
+                                <select class="embed-builder-send__select" data-embed-send-channel disabled>
+                                    <option value="" selected>Select channel</option>
+                                </select>
+                            </div>
                         </label>
                         <button type="button" class="command-button primary" data-embed-action="send" disabled>Send to channel</button>
                     </div>

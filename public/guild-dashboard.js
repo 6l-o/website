@@ -1,7 +1,29 @@
 import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, setupMobileSidebar } from './global.js';
 
 const params = new URLSearchParams(window.location.search);
-const guildId = params.get('guildId');
+let guildId = params.get('guildId');
+
+if (!guildId) {
+    const pathMatch = window.location.pathname.match(/\/dashboard\/guild\/(.+)$/);
+    if (pathMatch && pathMatch[1]) {
+        guildId = decodeURIComponent(pathMatch[1]);
+    }
+}
+
+if (guildId && params.has('guildId')) {
+    const basePath = window.location.pathname.replace(/\/+$/, '');
+    let cleanPath = basePath;
+
+    if (basePath.endsWith('/guild')) {
+        cleanPath = `${basePath}/${encodeURIComponent(guildId)}`;
+    } else if (!basePath.includes('/dashboard/guild/')) {
+        cleanPath = `/dashboard/guild/${encodeURIComponent(guildId)}`;
+    }
+
+    if (cleanPath !== window.location.pathname) {
+        window.history.replaceState(null, '', cleanPath);
+    }
+}
 
 const guildAvatar = document.getElementById('guildAvatar');
 const guildName = document.getElementById('guildName');
@@ -172,6 +194,14 @@ const EMBED_BUILDER_LIMIT = 8;
 const EMBED_BUTTON_LIMIT = 5;
 const EMBED_SELECT_LIMIT = 3;
 const EMBED_SELECT_OPTIONS_LIMIT = 25;
+const MODERATION_PERMISSION_FLAGS = [
+    1n << 1n, // KICK_MEMBERS
+    1n << 2n, // BAN_MEMBERS
+    1n << 3n, // ADMINISTRATOR
+    1n << 5n, // MANAGE_GUILD
+    1n << 28n, // MANAGE_ROLES
+    1n << 40n // MODERATE_MEMBERS
+];
 const EMBED_FIELD_LIMIT = 25;
 const EMBED_COLOR_FALLBACK = '#2f3136';
 const EMBED_MEDIA_FIELDS = new Set(['embed.authorIcon', 'embed.thumbnail', 'embed.image', 'embed.footerIcon']);
@@ -285,6 +315,26 @@ const REASON_UNIT_LABELS = {
 ROLE_REASON_COMMANDS.forEach(({ key }) => {
     roleReasonsDrafts[key] = createDefaultReasonDraft();
 });
+
+function coerceInlineFlag(value) {
+    if (typeof value === 'boolean') {
+        return value;
+    }
+    if (typeof value === 'number') {
+        return value === 1;
+    }
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (!normalized) {
+            return false;
+        }
+        if (['false', '0', 'no', 'off', 'break', 'block'].includes(normalized)) {
+            return false;
+        }
+        return ['true', '1', 'yes', 'on', 'inline'].includes(normalized);
+    }
+    return false;
+}
 
 const PROTECTION_LIMIT_MIN = 1;
 const PROTECTION_LIMIT_MAX = 10;
@@ -407,7 +457,7 @@ const PROTECTION_DEFAULT_STATE = {
 };
 
 const NEW_ACCOUNTS_MIN_DAYS = 1;
-const NEW_ACCOUNTS_MAX_DAYS = 60;
+const NEW_ACCOUNTS_MAX_DAYS = 200;
 const NEW_ACCOUNTS_DEFAULT_STATE = {
     altToggle: false,
     altDays: 7,
@@ -756,7 +806,7 @@ function normalizeEmbedBuilder(builder) {
             ? embed.fields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
                 name: field?.name ? String(field.name) : '',
                 value: field?.value ? String(field.value) : '',
-                inline: Boolean(field?.inline)
+                inline: coerceInlineFlag(field?.inline)
             }))
             : []
     };
@@ -774,20 +824,28 @@ function normalizeEmbedBuilder(builder) {
     };
 
     draft.buttons = Array.isArray(builder.buttons)
-        ? builder.buttons.slice(0, EMBED_BUTTON_LIMIT).map((button) => ({
-            id: button.id || new Date().getTime().toString(16),
-            label: button.label ? String(button.label) : 'Button',
-            style: ['primary', 'success', 'danger', 'link', 'secondary'].includes(button.style)
-                ? button.style
-                : 'secondary',
-            action: ['none', 'role', 'channel', 'link'].includes(button.action)
-                ? button.action
-                : 'none',
-            targetId: button.targetId ? String(button.targetId) : null,
-            url: button.url ? String(button.url) : null,
-            replyMessage: button.replyMessage ? String(button.replyMessage) : '',
-            emoji: mapEmoji(button.emoji)
-        }))
+        ? builder.buttons.slice(0, EMBED_BUTTON_LIMIT).map((button) => {
+            const normalized = {
+                id: button.id || new Date().getTime().toString(16),
+                label: button.label ? String(button.label) : 'Button',
+                style: ['primary', 'success', 'danger', 'link', 'secondary'].includes(button.style)
+                    ? button.style
+                    : 'secondary',
+                action: ['none', 'role', 'reply', 'link'].includes(button.action)
+                    ? button.action
+                    : button.action === 'channel'
+                        ? 'reply'
+                        : 'none',
+                targetId: button.targetId ? String(button.targetId) : null,
+                url: button.url ? String(button.url) : null,
+                replyMessage: button.replyMessage ? String(button.replyMessage) : '',
+                emoji: button.style === 'link' || button.action === 'link'
+                    ? null
+                    : mapEmoji(button.emoji)
+            };
+            enforceButtonDraftIntegrity(normalized);
+            return normalized;
+        })
         : [];
 
     draft.selectMenus = Array.isArray(builder.selectMenus)
@@ -797,14 +855,18 @@ function normalizeEmbedBuilder(builder) {
             minValues: Number.isFinite(Number(menu.minValues)) ? Number(menu.minValues) : 1,
             maxValues: Number.isFinite(Number(menu.maxValues)) ? Number(menu.maxValues) : 1,
             options: Array.isArray(menu.options)
-                ? menu.options.slice(0, EMBED_SELECT_OPTIONS_LIMIT).map((option) => ({
-                    id: option.id || crypto.randomUUID?.() || Math.random().toString(16).slice(2),
-                    label: option.label ? String(option.label) : 'Option',
-                    action: option.action === 'channel' ? 'channel' : 'role',
-                    targetId: option.targetId ? String(option.targetId) : null,
-                    replyMessage: option.replyMessage ? String(option.replyMessage) : '',
-                    emoji: mapEmoji(option.emoji)
-                }))
+                ? menu.options.slice(0, EMBED_SELECT_OPTIONS_LIMIT).map((option) => {
+                    const normalized = {
+                        id: option.id || crypto.randomUUID?.() || Math.random().toString(16).slice(2),
+                        label: option.label ? String(option.label) : 'Option',
+                        action: option.action === 'reply' ? 'reply' : option.action === 'channel' ? 'reply' : 'role',
+                        targetId: option.targetId ? String(option.targetId) : null,
+                        replyMessage: option.replyMessage ? String(option.replyMessage) : '',
+                        emoji: mapEmoji(option.emoji)
+                    };
+                    enforceSelectOptionDraftIntegrity(normalized);
+                    return normalized;
+                })
                 : []
         }))
         : [];
@@ -820,6 +882,65 @@ function normalizeEmbedBuilder(builder) {
         : {};
 
     return draft;
+}
+
+function enforceButtonDraftIntegrity(button) {
+    if (!button) return;
+
+    if (!['none', 'role', 'reply', 'link'].includes(button.action)) {
+        button.action = button.action === 'channel' ? 'reply' : 'none';
+    }
+
+    if (button.style === 'link' && button.action !== 'link') {
+        button.action = 'link';
+    }
+
+    if (button.action === 'link') {
+        button.style = 'link';
+        button.targetId = null;
+        button.replyMessage = '';
+        button.url = button.url ? String(button.url) : null;
+        button.emoji = null;
+        return;
+    }
+
+    if (button.style === 'link') {
+        button.style = 'secondary';
+    }
+
+    if (button.action === 'role') {
+        button.targetId = button.targetId ? String(button.targetId) : null;
+    } else {
+        button.targetId = null;
+    }
+
+    if (button.action === 'reply') {
+        button.replyMessage = button.replyMessage ? String(button.replyMessage) : '';
+    } else {
+        button.replyMessage = '';
+    }
+
+    if (button.style === 'link') {
+        button.emoji = null;
+    }
+
+    button.url = null;
+}
+
+function enforceSelectOptionDraftIntegrity(option) {
+    if (!option) return;
+    const isReply = option.action === 'reply';
+    option.action = isReply ? 'reply' : option.action === 'channel' ? 'reply' : 'role';
+    if (option.action === 'role') {
+        option.targetId = option.targetId ? String(option.targetId) : null;
+    } else {
+        option.targetId = null;
+    }
+    if (option.action === 'reply') {
+        option.replyMessage = option.replyMessage ? String(option.replyMessage) : '';
+    } else {
+        option.replyMessage = '';
+    }
 }
 
 function sanitizeEmbedPathSegment(segment) {
@@ -913,6 +1034,52 @@ function applyEmbedDraftUpdate(path, value, type = 'text') {
     }
 
     setEmbedDraftValue(path, nextValue);
+
+    const buttonStyleMatch = path.match(/^buttons\[(\d+)\]\.style$/);
+    if (buttonStyleMatch && Array.isArray(embedBuilderDraft.buttons)) {
+        const buttonIndex = Number(buttonStyleMatch[1]);
+        const button = embedBuilderDraft.buttons[buttonIndex];
+        if (button) {
+            if (button.style !== 'link' && button.action === 'link') {
+                button.action = 'none';
+            }
+            if (button.style === 'link') {
+                button.action = 'link';
+            }
+        }
+    }
+
+    const buttonActionMatch = path.match(/^buttons\[(\d+)\]\.action$/);
+    if (buttonActionMatch && Array.isArray(embedBuilderDraft.buttons)) {
+        const buttonIndex = Number(buttonActionMatch[1]);
+        const button = embedBuilderDraft.buttons[buttonIndex];
+        if (button) {
+            if (button.action === 'link') {
+                button.style = 'link';
+            } else if (button.style === 'link') {
+                button.style = 'secondary';
+            }
+        }
+    }
+
+    const buttonFieldMatch = path.match(/^buttons\[(\d+)\]\./);
+    if (buttonFieldMatch && Array.isArray(embedBuilderDraft.buttons)) {
+        const buttonIndex = Number(buttonFieldMatch[1]);
+        if (embedBuilderDraft.buttons[buttonIndex]) {
+            enforceButtonDraftIntegrity(embedBuilderDraft.buttons[buttonIndex]);
+        }
+    }
+
+    const optionFieldMatch = path.match(/^selectMenus\[(\d+)\]\.options\[(\d+)\]\./);
+    if (optionFieldMatch && Array.isArray(embedBuilderDraft.selectMenus)) {
+        const menuIndex = Number(optionFieldMatch[1]);
+        const optionIndex = Number(optionFieldMatch[2]);
+        const menu = embedBuilderDraft.selectMenus[menuIndex];
+        if (menu && Array.isArray(menu.options) && menu.options[optionIndex]) {
+            enforceSelectOptionDraftIntegrity(menu.options[optionIndex]);
+        }
+    }
+
     renderEmbedBuilderPreview();
     if (EMBED_MEDIA_FIELDS.has(path)) {
         updateEmbedMediaCard(path, nextValue);
@@ -1074,10 +1241,30 @@ function buildChannelOptions(selectedId = '') {
     ).join('');
 }
 
+function parseRolePermissions(value) {
+    if (value === null || value === undefined) return 0n;
+    try {
+        return typeof value === 'bigint' ? value : BigInt(String(value));
+    } catch (error) {
+        return 0n;
+    }
+}
+
+function roleHasModerationPrivileges(role) {
+    if (!role) return false;
+    const permissions = parseRolePermissions(role.permissions);
+    if (permissions === 0n) return false;
+    return MODERATION_PERMISSION_FLAGS.some((flag) => (permissions & flag) === flag);
+}
+
 function buildRoleOptions(selectedId = '') {
-    if (!guildResources.roles?.length) return '<option value="">No roles</option>';
+    const eligibleRoles = (guildResources.roles || [])
+        .filter((role) => role && !role.managed)
+        .filter((role) => !roleHasModerationPrivileges(role));
+
+    if (!eligibleRoles.length) return '<option value="">No roles</option>';
     return ['<option value="">Select role</option>'].concat(
-        guildResources.roles
+        eligibleRoles
             .map((role) => `<option value="${role.id}" ${role.id === selectedId ? 'selected' : ''}>${escapeHtml(role.name)}</option>`)
     ).join('');
 }
@@ -1127,19 +1314,26 @@ function renderButtonRow(button, index) {
         link: 'Link'
     };
 
+    const actionLabels = {
+        none: 'No action',
+        role: 'Give role',
+        reply: 'Reply with message',
+        link: 'Open link'
+    };
+
+    const availableActions = button.style === 'link'
+        ? ['link']
+        : ['none', 'role', 'reply'];
+    const actionDisabled = button.style === 'link';
+
     let targetFieldMarkup = '';
     if (button.action === 'role') {
         targetFieldMarkup = `
             <label class="embed-form-control">
                 <span class="embed-form-label">Role</span>
-                <select class="embed-input" data-embed-field="buttons[${index}].targetId">${buildRoleOptions(button.targetId)}</select>
-            </label>
-        `;
-    } else if (button.action === 'channel') {
-        targetFieldMarkup = `
-            <label class="embed-form-control">
-                <span class="embed-form-label">Channel</span>
-                <select class="embed-input" data-embed-field="buttons[${index}].targetId">${buildChannelOptions(button.targetId)}</select>
+                <select class="embed-input" data-embed-field="buttons[${index}].targetId" required>
+                    ${buildRoleOptions(button.targetId)}
+                </select>
             </label>
         `;
     } else if (button.action === 'link') {
@@ -1150,6 +1344,38 @@ function renderButtonRow(button, index) {
             </label>
         `;
     }
+
+    const messageFieldMarkup = button.action === 'reply'
+        ? `
+            <label class="embed-form-control embed-form-control--stack">
+                <span class="embed-form-label">Reply message <span class="embed-form-hint">Required</span></span>
+                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="buttons[${index}].replyMessage" placeholder="Ephemeral reply shown after pressing this button" required>${escapeHtml(button.replyMessage || '')}</textarea>
+            </label>
+        `
+        : '';
+
+    const actionFields = [];
+    if (targetFieldMarkup) {
+        actionFields.push(`<div class="embed-form-grid embed-form-grid--1">${targetFieldMarkup}</div>`);
+    }
+    if (messageFieldMarkup) {
+        actionFields.push(messageFieldMarkup);
+    }
+
+    const allowEmoji = button.style !== 'link';
+    const emojiMarkup = allowEmoji
+        ? `
+                <div class="embed-form-control">
+                    <span class="embed-form-label">Emoji</span>
+                    ${renderEmojiPicker(`buttons[${index}].emoji`, button.emoji)}
+                </div>
+            `
+        : `
+                <div class="embed-form-control">
+                    <span class="embed-form-label">Emoji</span>
+                    <div class="embed-input embed-input--static">Not available for link buttons</div>
+                </div>
+            `;
 
     return `
         <article class="embed-block-card embed-block-card--button" data-embed-button-index="${index}">
@@ -1179,29 +1405,32 @@ function renderButtonRow(button, index) {
                     </label>
                     <label class="embed-form-control">
                         <span class="embed-form-label">Action</span>
-                        <select class="embed-input" data-embed-field="buttons[${index}].action">
-                            ${['none', 'role', 'channel', 'link'].map((action) => `<option value="${action}" ${button.action === action ? 'selected' : ''}>${action === 'none' ? 'No action' : action[0].toUpperCase() + action.slice(1)}</option>`).join('')}
+                        <select class="embed-input" data-embed-field="buttons[${index}].action" ${actionDisabled ? 'disabled' : ''}>
+                            ${availableActions.map((action) => `<option value="${action}" ${button.action === action ? 'selected' : ''}>${actionLabels[action]}</option>`).join('')}
                         </select>
+                        ${actionDisabled ? '<span class="embed-form-hint">Link style buttons always open a URL.</span>' : ''}
                     </label>
                 </div>
-                ${targetFieldMarkup ? `<div class="embed-form-grid embed-form-grid--1">${targetFieldMarkup}</div>` : ''}
-                <label class="embed-form-control embed-form-control--stack">
-                    <span class="embed-form-label">Reply message <span class="embed-form-hint">Optional</span></span>
-                    <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="buttons[${index}].replyMessage" placeholder="Message sent when this button is used">${escapeHtml(button.replyMessage || '')}</textarea>
-                </label>
-                <div class="embed-form-control">
-                    <span class="embed-form-label">Emoji</span>
-                    ${renderEmojiPicker(`buttons[${index}].emoji`, button.emoji)}
-                </div>
+                ${actionFields.join('')}
+                ${emojiMarkup}
             </div>
         </article>
     `;
 }
 
 function renderSelectOption(option, menuIndex, optionIndex) {
-    const targetField = option.action === 'channel'
-        ? `<label class="embed-form-control"><span class="embed-form-label">Channel</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId">${buildChannelOptions(option.targetId)}</select></label>`
-        : `<label class="embed-form-control"><span class="embed-form-label">Role</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId">${buildRoleOptions(option.targetId)}</select></label>`;
+    const targetField = option.action === 'role'
+        ? `<label class="embed-form-control"><span class="embed-form-label">Role</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId" required>${buildRoleOptions(option.targetId)}</select></label>`
+        : '';
+
+    const replyField = option.action === 'reply'
+        ? `
+            <label class="embed-form-control embed-form-control--stack">
+                <span class="embed-form-label">Reply message <span class="embed-form-hint">Required</span></span>
+                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].replyMessage" placeholder="Ephemeral reply shown after choosing this option" required>${escapeHtml(option.replyMessage || '')}</textarea>
+            </label>
+        `
+        : '';
 
     return `
         <article class="embed-option-card" data-embed-option-index="${optionIndex}">
@@ -1222,15 +1451,12 @@ function renderSelectOption(option, menuIndex, optionIndex) {
                         <span class="embed-form-label">Action</span>
                         <select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].action">
                             <option value="role" ${option.action === 'role' ? 'selected' : ''}>Give role</option>
-                            <option value="channel" ${option.action === 'channel' ? 'selected' : ''}>Send to channel</option>
+                            <option value="reply" ${option.action === 'reply' ? 'selected' : ''}>Reply with message</option>
                         </select>
                     </label>
                     ${targetField}
                 </div>
-                <label class="embed-form-control embed-form-control--stack">
-                    <span class="embed-form-label">Reply message</span>
-                    <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].replyMessage" placeholder="Message sent when this option is chosen" required>${escapeHtml(option.replyMessage || '')}</textarea>
-                </label>
+                ${replyField}
                 <div class="embed-form-control">
                     <span class="embed-form-label">Emoji</span>
                     ${renderEmojiPicker(`selectMenus[${menuIndex}].options[${optionIndex}].emoji`, option.emoji)}
@@ -1800,7 +2026,7 @@ function renderEmbedBuilderPreview() {
                     const sanitized = {
                         name: field.name ? String(field.name) : '',
                         value: field.value ? String(field.value) : '',
-                        inline: Boolean(field.inline)
+                        inline: coerceInlineFlag(field.inline)
                     };
 
                     if (!sanitized.name && !sanitized.value) {
@@ -2283,7 +2509,7 @@ function ensureEmbedDraftArrays() {
     embedBuilderDraft.embed.fields = embedBuilderDraft.embed.fields.map((field) => ({
         name: field?.name ? String(field.name) : '',
         value: field?.value ? String(field.value) : '',
-        inline: Boolean(field?.inline)
+        inline: coerceInlineFlag(field?.inline)
     }));
     embedBuilderDraft.selectMenus.forEach((menu) => {
         if (!Array.isArray(menu.options)) {
@@ -2507,7 +2733,7 @@ function buildEmbedPayloadForRequest(draft) {
                 ? draft.embed.fields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
                     name: field?.name || '',
                     value: field?.value || '',
-                    inline: Boolean(field?.inline)
+                    inline: coerceInlineFlag(field?.inline)
                 }))
                 : []
         },
@@ -2868,7 +3094,7 @@ function handleEmbedPanelInput(event) {
 
     }
 
-    if (field === 'embed.enabled' || field.endsWith('.action')) {
+    if (field === 'embed.enabled' || field.endsWith('.action') || field.endsWith('.style')) {
         renderEmbedBuilderEditor();
     }
 }
@@ -3301,7 +3527,7 @@ function renderGuildSwitcher(guilds = [], activeGuildId = '') {
         const iconUrl = guild?.icon ? buildGuildIconUrl(guildId, guild.icon) : null;
         const title = escapeHtml(name);
         const initial = escapeHtml(getGuildInitial(name));
-        const href = `/guild.html?guildId=${encodeURIComponent(guildId)}`;
+    const href = `/dashboard/guild/${encodeURIComponent(guildId)}`;
     const classes = ['guild-switcher__link'];
         if (guildId === activeGuildId) {
             classes.push('is-active');

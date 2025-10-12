@@ -1,4 +1,22 @@
-const { getGuildChannels, getGuildRoles, getGuildEmojis, hasBotToken } = require('../lib/discordApi');
+const {
+    getGuildChannels,
+    getGuildRoles,
+    getGuildEmojis,
+    getGuildChannelsWithToken,
+    getGuildRolesWithToken,
+    getGuildEmojisWithToken,
+    hasBotToken
+} = require('../lib/discordApi');
+const { getAssignmentForGuild } = require('./botTokenService');
+
+function isBotManagedRole(role) {
+    if (!role) return false;
+    if (role.managed) return true;
+    if (role.tags && (role.tags.bot_id || role.tags.integration_id || role.tags.application_id)) {
+        return true;
+    }
+    return false;
+}
 
 function mapChannel(channel) {
     if (!channel) return null;
@@ -15,12 +33,14 @@ function mapChannel(channel) {
 
 function mapRole(role) {
     if (!role) return null;
+    const permissions = role.permissions != null ? String(role.permissions) : '0';
     return {
         id: role.id,
         name: role.name,
         color: Number(role.color) || 0,
         position: Number(role.position) || 0,
-        managed: Boolean(role.managed)
+        managed: Boolean(role.managed),
+        permissions
     };
 }
 
@@ -40,7 +60,9 @@ function mapEmoji(emoji) {
 }
 
 async function getGuildResources(guildId) {
-    if (!hasBotToken) {
+    const assignment = await getAssignmentForGuild(guildId);
+
+    if (!assignment?.token && !hasBotToken) {
         return {
             channels: [],
             categories: [],
@@ -49,11 +71,21 @@ async function getGuildResources(guildId) {
         };
     }
 
-    const [channelsRaw, rolesRaw, emojisRaw] = await Promise.all([
-        getGuildChannels(guildId),
-        getGuildRoles(guildId),
-        getGuildEmojis(guildId)
-    ]);
+    const token = assignment?.token || null;
+
+    const fetchers = token
+        ? [
+            getGuildChannelsWithToken(token, guildId),
+            getGuildRolesWithToken(token, guildId),
+            getGuildEmojisWithToken(token, guildId)
+        ]
+        : [
+            getGuildChannels(guildId),
+            getGuildRoles(guildId),
+            getGuildEmojis(guildId)
+        ];
+
+    const [channelsRaw, rolesRaw, emojisRaw] = await Promise.all(fetchers);
 
     const channels = (Array.isArray(channelsRaw) ? channelsRaw : [])
         .map(mapChannel)
@@ -61,23 +93,16 @@ async function getGuildResources(guildId) {
 
     const categories = channels
         .filter((channel) => channel.type === 4)
-        .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+        .sort((a, b) => a.position - b.position);
 
     const childChannels = channels
         .filter((channel) => channel.type !== 4)
-        .sort((a, b) => {
-            if (a.parentId === b.parentId) {
-                if (a.position !== b.position) return a.position - b.position;
-                return a.name.localeCompare(b.name);
-            }
-            if (!a.parentId) return -1;
-            if (!b.parentId) return 1;
-            return a.parentId.localeCompare(b.parentId);
-        });
+        .sort((a, b) => a.position - b.position);
 
     const roles = (Array.isArray(rolesRaw) ? rolesRaw : [])
-        .map(mapRole)
         .filter((role) => role && role.name && role.name !== '@everyone')
+        .filter((role) => !isBotManagedRole(role))
+        .map(mapRole)
         .sort((a, b) => b.position - a.position || a.name.localeCompare(b.name));
 
     const emojis = (Array.isArray(emojisRaw) ? emojisRaw : [])

@@ -138,7 +138,7 @@ app.get('/dashboard', ensureAuthenticated, (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'dashboard.html'));
 });
 
-app.get('/dashboard/guild', ensureAuthenticated, (req, res) => {
+app.get(['/dashboard/guild', '/dashboard/guild/:guildId'], ensureAuthenticated, (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'guild.html'));
 });
 

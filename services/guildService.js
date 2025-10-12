@@ -1,5 +1,6 @@
 const SystemModel = require('../../models/system');
 const { getGuild, hasBotToken } = require('../lib/discordApi');
+const { getAssignmentsMap, getAssignmentForGuild } = require('./botTokenService');
 
 const ADMINISTRATOR = BigInt(0x00000008);
 const MANAGE_GUILD = BigInt(0x00000020);
@@ -111,10 +112,17 @@ async function getAccessibleGuilds(user) {
         .lean();
 
     const configMap = new Map(configs.map((config) => [config.guildId, config]));
+    const botAssignments = await getAssignmentsMap();
     const results = [];
 
     for (const userGuild of managedGuilds) {
-        const config = configMap.get(userGuild.id) || null;
+    const guildId = String(userGuild.id);
+    const config = configMap.get(guildId) || null;
+    const botAssignment = botAssignments.get(guildId) || null;
+
+        if (!botAssignment) {
+            continue;
+        }
 
         if (config) {
             const accessState = buildAccessState(user, userGuild, config);
@@ -130,9 +138,9 @@ async function getAccessibleGuilds(user) {
         }
 
         let discordGuild = null;
-        let botInGuild = false;
+        let botInGuild = Boolean(botAssignment);
 
-        if (hasBotToken) {
+        if (botInGuild && hasBotToken) {
             try {
                 discordGuild = await getGuild(userGuild.id);
                 botInGuild = Boolean(discordGuild);
@@ -140,12 +148,10 @@ async function getAccessibleGuilds(user) {
                 discordGuild = null;
                 botInGuild = false;
             }
-        } else {
-            botInGuild = configMap.has(userGuild.id);
         }
 
         results.push({
-            id: userGuild.id,
+            id: guildId,
             name: (discordGuild?.name || userGuild.name || userGuild.id || '').trim() || userGuild.id,
             icon: discordGuild?.icon || userGuild.icon || null,
             owner: Boolean(userGuild.owner),
@@ -168,6 +174,11 @@ async function assertGuildAccess(user, guildId) {
     const config = await SystemModel.findOne({ guildId }).lean();
     if (!config) return null;
 
+    const botAssignment = await getAssignmentForGuild(guildId);
+    if (!botAssignment) {
+        return null;
+    }
+
     const hasGuildRights = userHasAccessToGuild(user, guildId);
 
     if (!hasGuildRights) {
@@ -184,7 +195,8 @@ async function assertGuildAccess(user, guildId) {
 
     return {
         ...config,
-        __access: accessState
+        __access: accessState,
+        __botAssignment: botAssignment
     };
 }
 

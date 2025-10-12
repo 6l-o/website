@@ -2,10 +2,13 @@ const mongoose = require('mongoose');
 const SystemModel = require('../../models/system');
 const {
     getGuild,
+    getGuildWithToken,
     createChannelWebhook,
+    createChannelWebhookWithToken,
     executeWebhook,
     editWebhookMessage
 } = require('../lib/discordApi');
+const { getAssignmentForGuild } = require('./botTokenService');
 
 const MAX_EMBED_BUILDERS = 8;
 const MAX_BUTTONS = 5;
@@ -21,6 +24,26 @@ const BUTTON_STYLE_TO_INT = {
     danger: 4,
     link: 5
 };
+
+function coerceInlineFlag(value) {
+    if (typeof value === 'boolean') {
+        return value;
+    }
+    if (typeof value === 'number') {
+        return value === 1;
+    }
+    if (typeof value === 'string') {
+        const normalized = value.trim().toLowerCase();
+        if (!normalized) {
+            return false;
+        }
+        if (['false', '0', 'no', 'off', 'break', 'block'].includes(normalized)) {
+            return false;
+        }
+        return ['true', '1', 'yes', 'on', 'inline'].includes(normalized);
+    }
+    return false;
+}
 
 function coerceString(value, fallback = '') {
     if (value === null || value === undefined) return fallback;
@@ -63,7 +86,7 @@ function sanitizeEmbedField(field, index) {
     return {
         name: name.slice(0, 256),
         value: value.slice(0, 1024),
-        inline: Boolean(field.inline)
+        inline: coerceInlineFlag(field.inline)
     };
 }
 
@@ -107,10 +130,20 @@ function sanitizeButton(button, index) {
         throw new Error(`Button #${index + 1} label must be 80 characters or fewer.`);
     }
 
-    const style = BUTTON_STYLE_TO_INT[button.style] ? button.style : 'secondary';
-    const action = ['none', 'role', 'channel', 'link'].includes(button.action)
-        ? button.action
-        : 'none';
+    let style = BUTTON_STYLE_TO_INT[button.style] ? button.style : 'secondary';
+    let action;
+    if (['none', 'role', 'reply', 'link'].includes(button.action)) {
+        action = button.action;
+    } else if (button.action === 'channel') {
+        action = 'reply';
+    } else {
+        action = 'none';
+    }
+
+    if (action === 'link' || style === 'link') {
+        action = 'link';
+        style = 'link';
+    }
 
     const sanitized = {
         id: button.id || new mongoose.Types.ObjectId().toHexString(),
@@ -119,16 +152,18 @@ function sanitizeButton(button, index) {
         action,
         targetId: null,
         url: null,
-        replyMessage: coerceString(button.replyMessage).slice(0, 2000),
-        emoji: normalizeEmoji(button.emoji)
+        replyMessage: '',
+        emoji: null
     };
 
-    if (action === 'role' || action === 'channel') {
+    if (action === 'role') {
         const targetId = coerceString(button.targetId);
         if (!targetId) {
-            throw new Error(`Button #${index + 1} requires a target ${action === 'role' ? 'role' : 'channel'} ID.`);
+            throw new Error(`Button #${index + 1} requires a target role ID.`);
         }
         sanitized.targetId = targetId;
+    } else {
+        sanitized.targetId = null;
     }
 
     if (action === 'link') {
@@ -137,6 +172,21 @@ function sanitizeButton(button, index) {
             throw new Error(`Button #${index + 1} requires a valid URL when using the link style.`);
         }
         sanitized.url = url;
+        sanitized.targetId = null;
+        sanitized.emoji = null;
+    } else {
+        sanitized.url = null;
+        sanitized.emoji = normalizeEmoji(button.emoji);
+    }
+
+    const replyMessage = coerceString(button.replyMessage);
+    if (action === 'reply') {
+        if (!replyMessage) {
+            throw new Error(`Button #${index + 1} requires a reply message.`);
+        }
+        sanitized.replyMessage = replyMessage.slice(0, 2000);
+    } else {
+        sanitized.replyMessage = '';
     }
 
     return sanitized;
@@ -155,15 +205,34 @@ function sanitizeSelectOption(option, optionIndex) {
         throw new Error(`Select option #${optionIndex + 1} label must be 100 characters or fewer.`);
     }
 
-    const replyMessage = coerceString(option.replyMessage);
-    if (!replyMessage) {
-        throw new Error(`Select option #${optionIndex + 1} requires a reply message.`);
+    let action;
+    if (option.action === 'reply' || option.action === 'role') {
+        action = option.action;
+    } else if (option.action === 'channel') {
+        action = 'reply';
+    } else {
+        action = 'role';
     }
 
-    const action = option.action === 'channel' ? 'channel' : 'role';
+    const replyMessage = coerceString(option.replyMessage);
     const targetId = coerceString(option.targetId);
-    if (!targetId) {
-        throw new Error(`Select option #${optionIndex + 1} requires a target ${action === 'role' ? 'role' : 'channel'} ID.`);
+
+    if (action === 'role') {
+        if (!targetId) {
+            throw new Error(`Select option #${optionIndex + 1} requires a target role ID.`);
+        }
+        return {
+            id: option.id || new mongoose.Types.ObjectId().toHexString(),
+            label,
+            replyMessage: '',
+            action,
+            targetId,
+            emoji: normalizeEmoji(option.emoji)
+        };
+    }
+
+    if (!replyMessage) {
+        throw new Error(`Select option #${optionIndex + 1} requires a reply message.`);
     }
 
     return {
@@ -171,7 +240,7 @@ function sanitizeSelectOption(option, optionIndex) {
         label,
         replyMessage: replyMessage.slice(0, 2000),
         action,
-        targetId,
+        targetId: null,
         emoji: normalizeEmoji(option.emoji)
     };
 }
@@ -373,7 +442,7 @@ function buildEmbedPayload(builderEmbed) {
         embed.fields = builderEmbed.fields.slice(0, MAX_EMBED_FIELDS).map((field) => ({
             name: field.name,
             value: field.value,
-            inline: Boolean(field.inline)
+            inline: coerceInlineFlag(field.inline)
         }));
     }
     return embed;
@@ -466,7 +535,14 @@ async function sendEmbedBuilderToChannel(guildId, builderId, channelId) {
         throw new Error('This embed builder has no content to send.');
     }
 
-    const guild = await getGuild(guildId);
+    const botAssignment = await getAssignmentForGuild(guildId);
+    const botToken = botAssignment?.token;
+
+    if (!botToken) {
+        throw new Error('No bot token assigned to this guild.');
+    }
+
+    const guild = await getGuildWithToken(botToken, guildId) || await getGuild(guildId);
 
     let webhookId = builder.lastMessage?.webhookId || null;
     let webhookToken = builder.lastMessage?.webhookToken || null;
@@ -475,7 +551,7 @@ async function sendEmbedBuilderToChannel(guildId, builderId, channelId) {
 
     const needsNewWebhook = !webhookId || !webhookToken || existingChannelId !== channelId;
     if (needsNewWebhook) {
-        const webhook = await createChannelWebhook(channelId, builder.name || 'Vice Store Embed');
+        const webhook = await createChannelWebhookWithToken(botToken, channelId, builder.name || 'Vice Store Embed');
         webhookId = webhook.id;
         webhookToken = webhook.token;
         messageId = null;
