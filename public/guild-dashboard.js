@@ -76,6 +76,12 @@ const ownerAdminsCount = document.querySelector('[data-owner-admins-count]');
 const ownerAccessFeedback = document.querySelector('[data-owner-feedback]');
 const ownerSaveButton = document.querySelector('[data-owner-save]');
 const ownerResetButton = document.querySelector('[data-owner-reset]');
+const levelingStatusPill = document.querySelector('[data-leveling-status]');
+const levelingToggleButton = document.querySelector('[data-leveling-toggle]');
+const levelingTableWrapper = document.querySelector('[data-leveling-table]');
+const levelingAddButton = document.querySelector('[data-leveling-add]');
+const levelingCountLabel = document.querySelector('[data-leveling-count]');
+const levelingFeedback = document.querySelector('[data-leveling-feedback]');
 const embedPanel = document.getElementById('panel-embed-builder');
 const embedListContainer = document.querySelector('[data-embed-list]');
 const embedCountLabel = document.querySelector('[data-embed-count]');
@@ -115,7 +121,41 @@ function getAllSelectorContainers() {
     if (roleSettingsContainer) {
         containers.push(roleSettingsContainer);
     }
+    if (levelingTableWrapper) {
+        containers.push(levelingTableWrapper);
+    }
     return containers;
+}
+
+function getRoleSelectorContainers() {
+    const containers = [];
+    if (roleSettingsContainer) {
+        containers.push(roleSettingsContainer);
+    }
+    if (levelingTableWrapper) {
+        containers.push(levelingTableWrapper);
+    }
+    return containers;
+}
+
+function findRoleDropdown(roleKey) {
+    if (!roleKey) return null;
+    const safeKey = escapeCssSelector(String(roleKey));
+    for (const container of getRoleSelectorContainers()) {
+        const dropdown = container.querySelector(`.role-dropdown[data-role-selector="${safeKey}"]`);
+        if (dropdown) return dropdown;
+    }
+    return null;
+}
+
+function findRoleTrigger(roleKey) {
+    if (!roleKey) return null;
+    const safeKey = escapeCssSelector(String(roleKey));
+    for (const container of getRoleSelectorContainers()) {
+        const trigger = container.querySelector(`[data-role-trigger="${safeKey}"]`);
+        if (trigger) return trigger;
+    }
+    return null;
 }
 
 function getCommandContainer(category) {
@@ -189,6 +229,23 @@ const guildResources = {
     channels: [],
     roles: [],
     emojis: []
+};
+const LEVEL_ROLE_LIMIT = 15;
+const LEVEL_MIN = 1;
+const LEVEL_MAX = 100;
+const TEXT_LEVEL_BASE_XP = 103;
+const TEXT_LEVEL_INCREMENT = 70;
+const VOICE_LEVEL_BASE_XP = 103;
+const VOICE_LEVEL_INCREMENT = 140;
+const VOICE_SECONDS_PER_XP = 30;
+const TEXT_XP_PER_MINUTE_ESTIMATE = 6;
+let levelingRoleState = {
+    toggle: false,
+    rewards: []
+};
+let levelingRoleBaseline = {
+    toggle: false,
+    rewards: []
 };
 const EMBED_BUILDER_LIMIT = 8;
 const EMBED_BUTTON_LIMIT = 5;
@@ -3267,7 +3324,7 @@ function renderRoleCard(field, state) {
     if (selection.isNone || selection.isUnknown) {
         triggerClasses.push('role-selector__trigger--empty');
     }
-    const colorStyle = selection.color ? ` style="--role-color:${selection.color};"` : '';
+    const colorStyle = selection.color ? ` style="--role-color:${escapeHtml(selection.color)};"` : '';
 
     return `
         <div class="role-card" data-role-card="${field.key}">
@@ -3336,8 +3393,8 @@ function openSelectorDropdown(selector) {
         list.setAttribute('aria-hidden', 'false');
     }
     const roleKey = selector.dataset.roleSelector || '';
-    if (roleKey && roleSettingsContainer) {
-        const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+    if (roleKey) {
+        const trigger = findRoleTrigger(roleKey);
         if (trigger) {
             trigger.classList.add('role-selector__trigger--open');
             trigger.setAttribute('aria-expanded', 'true');
@@ -3354,8 +3411,8 @@ function closeSelectorDropdown(selector) {
         list.setAttribute('aria-hidden', 'true');
     }
     const roleKey = selector.dataset.roleSelector || '';
-    if (roleKey && roleSettingsContainer) {
-        const trigger = roleSettingsContainer.querySelector(`[data-role-trigger="${roleKey}"]`);
+    if (roleKey) {
+        const trigger = findRoleTrigger(roleKey);
         if (trigger) {
             trigger.classList.remove('role-selector__trigger--open');
             trigger.setAttribute('aria-expanded', 'false');
@@ -3471,6 +3528,7 @@ function refreshChangeBar() {
         || isNewAccountsDirty()
         || isRoleSettingsDirty()
         || isRoleReasonsDirty()
+        || isLevelingDirty()
         || isProtectionDirty()
         || isOwnerAccessDirty()
     );
@@ -3504,6 +3562,665 @@ function escapeHtml(text = '') {
         .replace(/'/g, '&#39;');
 }
 
+function cloneLevelingRoleState(source = {}) {
+    const toggle = Boolean(source?.toggle);
+    const rewards = Array.isArray(source?.rewards) ? source.rewards : [];
+    const normalized = rewards.map((entry) => ({
+        id: typeof entry?.id === 'string' && entry.id.trim().length ? entry.id.trim() : generateLocalId(),
+        roleId: typeof entry?.roleId === 'string' && entry.roleId.trim().length ? entry.roleId.trim() : null,
+        textLevel: entry?.textLevel != null ? clampLevelValue(entry.textLevel) : null,
+        voiceLevel: entry?.voiceLevel != null ? clampLevelValue(entry.voiceLevel) : null
+    }));
+
+    normalized.sort(compareLevelRewardEntries);
+
+    return {
+        toggle,
+        rewards: normalized.slice(0, LEVEL_ROLE_LIMIT)
+    };
+}
+
+function compareLevelRewardEntries(a, b) {
+    const textA = Number.isFinite(a?.textLevel) ? a.textLevel : LEVEL_MAX + 1;
+    const textB = Number.isFinite(b?.textLevel) ? b.textLevel : LEVEL_MAX + 1;
+    if (textA !== textB) return textA - textB;
+
+    const voiceA = Number.isFinite(a?.voiceLevel) ? a.voiceLevel : LEVEL_MAX + 1;
+    const voiceB = Number.isFinite(b?.voiceLevel) ? b.voiceLevel : LEVEL_MAX + 1;
+    if (voiceA !== voiceB) return voiceA - voiceB;
+
+    const idA = typeof a?.id === 'string' ? a.id : '';
+    const idB = typeof b?.id === 'string' ? b.id : '';
+    return idA.localeCompare(idB);
+}
+
+function serializeLevelingState(state = {}) {
+    const safe = cloneLevelingRoleState(state);
+    return JSON.stringify({
+        toggle: safe.toggle,
+        rewards: safe.rewards.map((entry) => ({
+            roleId: entry.roleId,
+            textLevel: entry.textLevel,
+            voiceLevel: entry.voiceLevel
+        }))
+    });
+}
+
+function clampLevelValue(value) {
+    const numeric = Number.parseInt(value, 10);
+    if (!Number.isFinite(numeric)) return LEVEL_MIN;
+    return Math.min(LEVEL_MAX, Math.max(LEVEL_MIN, numeric));
+}
+
+function generateLocalId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function formatNumber(value) {
+    try {
+        return new Intl.NumberFormat().format(value);
+    } catch (error) {
+        return String(value);
+    }
+}
+
+function formatApproxDuration(seconds) {
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+        return '≈<1m';
+    }
+    const totalMinutes = Math.round(seconds / 60);
+    const days = Math.floor(totalMinutes / 1440);
+    const hours = Math.floor((totalMinutes % 1440) / 60);
+    const minutes = totalMinutes % 60;
+    const parts = [];
+    if (days) parts.push(`${days}d`);
+    if (hours) parts.push(`${hours}h`);
+    if (minutes) parts.push(`${minutes}m`);
+    return parts.length ? `≈${parts.join(' ')}` : '≈<1m';
+}
+
+function totalXpForLevel(level, baseXp, increment) {
+    if (!Number.isFinite(level) || level <= 1) return 0;
+    let total = 0;
+    for (let current = 1; current < level; current += 1) {
+        total += baseXp + increment * (current - 1);
+    }
+    return total;
+}
+
+function estimateTextSeconds(level) {
+    const xpRequired = totalXpForLevel(level, TEXT_LEVEL_BASE_XP, TEXT_LEVEL_INCREMENT);
+    if (xpRequired <= 0 || TEXT_XP_PER_MINUTE_ESTIMATE <= 0) return 0;
+    return Math.round((xpRequired / TEXT_XP_PER_MINUTE_ESTIMATE) * 60);
+}
+
+function estimateVoiceSeconds(level) {
+    const xpRequired = totalXpForLevel(level, VOICE_LEVEL_BASE_XP, VOICE_LEVEL_INCREMENT);
+    if (xpRequired <= 0) return 0;
+    return xpRequired * VOICE_SECONDS_PER_XP;
+}
+
+function buildLevelHint(field, level) {
+    if (!Number.isFinite(level)) {
+        return field === 'text'
+            ? 'No text level selected'
+            : 'No voice level selected';
+    }
+
+    if (level <= LEVEL_MIN) {
+        return field === 'text'
+            ? 'Base text level (0 XP)'
+            : 'Base voice level (0 XP)';
+    }
+
+    if (field === 'text') {
+        const xpRequired = totalXpForLevel(level, TEXT_LEVEL_BASE_XP, TEXT_LEVEL_INCREMENT);
+        const seconds = estimateTextSeconds(level);
+        return `${formatApproxDuration(seconds)} of text activity (~${formatNumber(xpRequired)} XP @ ${TEXT_XP_PER_MINUTE_ESTIMATE} XP/min)`;
+    }
+
+    const xpRequired = totalXpForLevel(level, VOICE_LEVEL_BASE_XP, VOICE_LEVEL_INCREMENT);
+    const seconds = estimateVoiceSeconds(level);
+    return `${formatApproxDuration(seconds)} of voice activity (~${formatNumber(xpRequired)} XP)`;
+}
+
+function setLevelingFeedback(message = '', tone = 'neutral') {
+    if (!levelingFeedback) return;
+    levelingFeedback.textContent = message;
+    levelingFeedback.classList.remove('success', 'error');
+    if (tone === 'success') {
+        levelingFeedback.classList.add('success');
+    } else if (tone === 'error') {
+        levelingFeedback.classList.add('error');
+    }
+}
+
+function updateLevelingToggle() {
+    if (!levelingStatusPill || !levelingToggleButton) return;
+    const enabled = Boolean(levelingRoleState?.toggle);
+    levelingStatusPill.textContent = enabled ? 'Level roles enabled' : 'Level roles disabled';
+    levelingStatusPill.classList.toggle('is-disabled', !enabled);
+    levelingToggleButton.textContent = enabled ? 'Disable' : 'Enable';
+    levelingToggleButton.classList.toggle('primary', !enabled);
+    levelingToggleButton.classList.toggle('ghost', enabled);
+}
+
+function updateLevelingCount() {
+    if (!levelingCountLabel) return;
+    const count = Array.isArray(levelingRoleState?.rewards) ? levelingRoleState.rewards.length : 0;
+    levelingCountLabel.textContent = `${count} / ${LEVEL_ROLE_LIMIT}`;
+    if (levelingAddButton) {
+        levelingAddButton.disabled = count >= LEVEL_ROLE_LIMIT;
+    }
+}
+
+function renderLevelingRoleOptions(entryId, selectedRoleId) {
+    const entryKey = String(entryId || 'level');
+    const name = `leveling-role-${entryKey}`;
+    const options = [];
+
+    const noneSelected = !selectedRoleId;
+    options.push(`
+        <label class="role-option role-option--none" data-leveling-role-option data-role-id="" data-leveling-entry="${escapeHtml(entryKey)}">
+            <input type="radio" name="${escapeHtml(name)}" value="" ${noneSelected ? 'checked' : ''} data-leveling-role-option>
+            <span class="role-option__swatch"></span>
+            <span class="role-option__name">No role selected</span>
+        </label>
+    `);
+
+    const sortedRoles = getSortedRoles();
+    let hasSelected = false;
+
+    sortedRoles.forEach((role) => {
+        if (!role || !role.id) return;
+        const roleId = String(role.id);
+        const displayName = role.name ? String(role.name) : roleId;
+        const color = resolveRoleColorHex(role);
+        const isActive = roleId === (selectedRoleId || '');
+        if (isActive) hasSelected = true;
+        const style = color ? ` style="--role-color:${escapeHtml(color)};"` : '';
+        options.push(`
+            <label class="role-option" data-leveling-role-option data-role-id="${escapeHtml(roleId)}" data-role-name="${escapeHtml(displayName)}" data-leveling-entry="${escapeHtml(entryKey)}"${style}>
+                <input type="radio" name="${escapeHtml(name)}" value="${escapeHtml(roleId)}" ${isActive ? 'checked' : ''} data-leveling-role-option>
+                <span class="role-option__swatch"></span>
+                <span class="role-option__name">${escapeHtml(displayName)}</span>
+            </label>
+        `);
+    });
+
+    if (selectedRoleId && !hasSelected) {
+        const fallback = `Unknown role (${selectedRoleId})`;
+        options.push(`
+            <label class="role-option" data-leveling-role-option data-role-id="${escapeHtml(selectedRoleId)}" data-role-name="${escapeHtml(fallback)}" data-leveling-entry="${escapeHtml(entryKey)}">
+                <input type="radio" name="${escapeHtml(name)}" value="${escapeHtml(selectedRoleId)}" checked data-leveling-role-option>
+                <span class="role-option__swatch"></span>
+                <span class="role-option__name">${escapeHtml(fallback)}</span>
+            </label>
+        `);
+    }
+
+    return options.join('');
+}
+
+function renderLevelingRoleCell(entry) {
+    const entryId = String(entry.id);
+    const dropdownKey = `leveling-${entryId}`;
+    const selection = getRoleSelectionDisplay(entry.roleId);
+    const triggerClasses = ['role-selector__trigger', 'leveling-role-trigger'];
+    if (!selection.id) {
+        triggerClasses.push('role-selector__trigger--empty');
+    }
+    const colorStyle = selection.color ? ` style="--role-color:${selection.color};"` : '';
+
+    const selectedAttr = selection.id ? ` data-role-selected="${escapeHtml(selection.id)}"` : ' data-role-selected=""';
+    const description = buildRoleRequirementDescription(entry);
+
+    return `
+        <div class="leveling-role-selector" data-leveling-role="${escapeHtml(entryId)}">
+            <button type="button" class="${triggerClasses.join(' ')}" data-role-trigger="${escapeHtml(dropdownKey)}" data-leveling-entry="${escapeHtml(entryId)}" aria-haspopup="listbox" aria-expanded="false"${selectedAttr}${colorStyle}>
+                <span class="role-selector__swatch"></span>
+                <span class="role-selector__value">${escapeHtml(selection.label)}</span>
+                <span class="role-selector__chevron"></span>
+            </button>
+            <div class="role-dropdown leveling-role-dropdown" data-selector="role-single" data-role-selector="${escapeHtml(dropdownKey)}" data-leveling-entry="${escapeHtml(entryId)}">
+                <div class="role-dropdown__list" data-selector-list aria-hidden="true">
+                    ${renderLevelingRoleOptions(entryId, selection.id)}
+                </div>
+            </div>
+            <p class="leveling-role-hint">${escapeHtml(description)}</p>
+        </div>
+    `;
+}
+
+function renderLevelColumn(entry, field) {
+    const isText = field === 'text';
+    const level = isText ? entry.textLevel : entry.voiceLevel;
+    const label = isText ? 'Text' : 'Voice';
+    const hasLevel = Number.isFinite(level);
+    const displayValue = hasLevel ? level : '--';
+    const entryId = escapeHtml(entry.id);
+    const canIncrease = !hasLevel || level < LEVEL_MAX;
+    const canDecrease = hasLevel && level > LEVEL_MIN;
+    const hint = buildLevelHint(field, level);
+
+    return `
+        <div class="leveling-level" data-leveling-field="${field}">
+            <div class="leveling-stepper">
+                <button type="button" class="leveling-step" data-leveling-step="-1" data-leveling-entry="${entryId}" data-leveling-field="${field}" ${canDecrease ? '' : 'disabled'} aria-label="Decrease ${label.toLowerCase()} level">−</button>
+                <span class="leveling-value">${displayValue}</span>
+                <button type="button" class="leveling-step" data-leveling-step="1" data-leveling-entry="${entryId}" data-leveling-field="${field}" ${canIncrease ? '' : 'disabled'} aria-label="Increase ${label.toLowerCase()} level">+</button>
+                <button type="button" class="leveling-clear" data-leveling-clear="${entryId}" data-leveling-field="${field}" ${level === null ? 'disabled' : ''}>Clear</button>
+            </div>
+            <p class="leveling-hint">${hint}</p>
+        </div>
+    `;
+}
+
+function buildRoleRequirementDescription(entry) {
+    const hasText = Number.isFinite(entry?.textLevel);
+    const hasVoice = Number.isFinite(entry?.voiceLevel);
+
+    if (hasText && hasVoice) {
+        return `Rewards at text level ${entry.textLevel} and voice level ${entry.voiceLevel}.`;
+    }
+    if (hasText) {
+        return `Rewards at text level ${entry.textLevel}.`;
+    }
+    if (hasVoice) {
+        return `Rewards at voice level ${entry.voiceLevel}.`;
+    }
+    return 'Add a text or voice level to activate this reward.';
+}
+
+function renderLevelingTable() {
+    if (!levelingTableWrapper) return;
+
+    updateLevelingCount();
+
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? levelingRoleState.rewards : [];
+    if (!rewards.length) {
+        levelingTableWrapper.innerHTML = '<div class="empty-state">No level rewards configured yet. Add one to get started.</div>';
+        applyLevelingValidation();
+        return;
+    }
+
+    const activeElement = document.activeElement;
+    const activeRow = activeElement?.closest('[data-leveling-row]');
+    const activeRowId = activeRow?.dataset.levelingRow || null;
+    const activeRoleTrigger = activeElement?.matches('[data-role-trigger]') ? activeElement.dataset.roleTrigger : null;
+
+    const rowsMarkup = rewards.map((entry) => {
+        const rowId = escapeHtml(entry.id);
+        return `
+            <tr data-leveling-row="${rowId}">
+                <td>
+                    ${renderLevelingRoleCell(entry)}
+                </td>
+                <td>${renderLevelColumn(entry, 'text')}</td>
+                <td>${renderLevelColumn(entry, 'voice')}</td>
+                <td class="leveling-actions-cell">
+                    <button type="button" class="command-button ghost leveling-remove" data-leveling-remove="${rowId}">Remove</button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    levelingTableWrapper.innerHTML = `
+        <div class="leveling-table-scroll">
+            <table class="leveling-table">
+                <thead>
+                    <tr>
+                        <th>Role reward</th>
+                        <th>Text level</th>
+                        <th>Voice level</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsMarkup}
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    if (activeRoleTrigger) {
+        const nextTrigger = levelingTableWrapper.querySelector(`[data-role-trigger="${escapeCssSelector(activeRoleTrigger)}"]`);
+        if (nextTrigger instanceof HTMLElement) {
+            nextTrigger.focus();
+        }
+    }
+
+    applyLevelingValidation();
+}
+
+function collectLevelCounts() {
+    const counts = {
+        text: new Map(),
+        voice: new Map()
+    };
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? levelingRoleState.rewards : [];
+    rewards.forEach((entry) => {
+        if (entry?.textLevel != null) {
+            const level = clampLevelValue(entry.textLevel);
+            counts.text.set(level, (counts.text.get(level) || 0) + 1);
+        }
+        if (entry?.voiceLevel != null) {
+            const level = clampLevelValue(entry.voiceLevel);
+            counts.voice.set(level, (counts.voice.get(level) || 0) + 1);
+        }
+    });
+    return counts;
+}
+
+function applyLevelingValidation() {
+    if (!levelingTableWrapper) return;
+    const levelCounts = collectLevelCounts();
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? levelingRoleState.rewards : [];
+    const roleCounts = new Map();
+    rewards.forEach((entry) => {
+        if (entry?.roleId) {
+            roleCounts.set(entry.roleId, (roleCounts.get(entry.roleId) || 0) + 1);
+        }
+    });
+    levelingTableWrapper.querySelectorAll('[data-leveling-row]').forEach((row) => {
+        const entryId = row.dataset.levelingRow;
+        const entry = rewards.find((candidate) => candidate.id === entryId);
+        if (!entry) return;
+        const textLevel = entry.textLevel != null ? clampLevelValue(entry.textLevel) : null;
+        const voiceLevel = entry.voiceLevel != null ? clampLevelValue(entry.voiceLevel) : null;
+        const roleTrigger = row.querySelector('[data-role-trigger]');
+        const textStepper = row.querySelector('[data-leveling-field="text"] .leveling-stepper');
+        const voiceStepper = row.querySelector('[data-leveling-field="voice"] .leveling-stepper');
+
+        const duplicateText = textLevel != null && (levelCounts.text.get(textLevel) || 0) > 1;
+        const duplicateVoice = voiceLevel != null && (levelCounts.voice.get(voiceLevel) || 0) > 1;
+        const missingRole = !entry.roleId;
+        const missingLevels = textLevel == null && voiceLevel == null;
+        const duplicateRole = entry.roleId != null && (roleCounts.get(entry.roleId) || 0) > 1;
+
+        if (textStepper) {
+            textStepper.classList.toggle('has-error', Boolean(duplicateText || missingLevels));
+        }
+        if (voiceStepper) {
+            voiceStepper.classList.toggle('has-error', Boolean(duplicateVoice || missingLevels));
+        }
+        if (roleTrigger) {
+            roleTrigger.classList.toggle('has-error', Boolean(missingRole || duplicateRole));
+        }
+        row.classList.toggle('leveling-row-invalid', Boolean(missingLevels || missingRole || duplicateRole));
+    });
+}
+
+function validateLevelingState() {
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? levelingRoleState.rewards : [];
+    if (rewards.length > LEVEL_ROLE_LIMIT) {
+        return `You can only configure up to ${LEVEL_ROLE_LIMIT} level roles.`;
+    }
+
+    const seenText = new Set();
+    const seenVoice = new Set();
+    const seenRoles = new Set();
+
+    for (const entry of rewards) {
+        const hasText = entry?.textLevel != null;
+        const hasVoice = entry?.voiceLevel != null;
+
+        if (!entry?.roleId) {
+            return 'Every level reward must have a role selected.';
+        }
+
+        if (seenRoles.has(entry.roleId)) {
+            return 'Each level reward must use a unique role.';
+        }
+        seenRoles.add(entry.roleId);
+
+        if (!hasText && !hasVoice) {
+            return 'Each level reward must include a text or voice level.';
+        }
+
+        if (hasText) {
+            const level = clampLevelValue(entry.textLevel);
+            if (seenText.has(level)) {
+                return `Text level ${level} is assigned more than once.`;
+            }
+            seenText.add(level);
+        }
+
+        if (hasVoice) {
+            const level = clampLevelValue(entry.voiceLevel);
+            if (seenVoice.has(level)) {
+                return `Voice level ${level} is assigned more than once.`;
+            }
+            seenVoice.add(level);
+        }
+    }
+
+    return '';
+}
+
+function handleLevelingToggleClick() {
+    if (!levelingRoleState) {
+        levelingRoleState = cloneLevelingRoleState();
+    }
+
+    levelingRoleState = {
+        toggle: !levelingRoleState.toggle,
+        rewards: Array.isArray(levelingRoleState.rewards)
+            ? [...levelingRoleState.rewards]
+            : []
+    };
+
+    updateLevelingToggle();
+    setLevelingFeedback('');
+    refreshChangeBar();
+}
+
+function handleLevelingAddClick() {
+    if (!levelingRoleState) {
+        levelingRoleState = cloneLevelingRoleState();
+    }
+
+    const rewards = Array.isArray(levelingRoleState.rewards) ? [...levelingRoleState.rewards] : [];
+    if (rewards.length >= LEVEL_ROLE_LIMIT) {
+        setLevelingFeedback(`You can only configure up to ${LEVEL_ROLE_LIMIT} level roles.`, 'error');
+        return;
+    }
+
+    const newEntry = {
+        id: generateLocalId(),
+        roleId: null,
+        textLevel: null,
+        voiceLevel: null
+    };
+
+    rewards.push(newEntry);
+    rewards.sort(compareLevelRewardEntries);
+
+    levelingRoleState = {
+        toggle: Boolean(levelingRoleState.toggle),
+        rewards
+    };
+
+    renderLevelingTable();
+    setLevelingFeedback('New level reward added. Choose a role and set a text or voice level.', 'neutral');
+    refreshChangeBar();
+}
+
+function handleLevelingTableChange(event) {
+    const target = event.target;
+    if (!target || !target.matches('[data-leveling-role-option]')) return;
+    const selector = target.closest('.role-dropdown');
+    if (!selector) return;
+    const row = selector.closest('[data-leveling-row]');
+    const entryId = selector.dataset.levelingEntry || row?.dataset.levelingRow;
+    const roleKey = selector.dataset.roleSelector;
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? [...levelingRoleState.rewards] : [];
+    const entryIndex = rewards.findIndex((candidate) => candidate.id === entryId);
+    if (entryIndex === -1) return;
+
+    const current = { ...rewards[entryIndex] };
+    const value = typeof target.value === 'string' ? target.value.trim() : '';
+    const nextRoleId = value.length ? value : null;
+
+    if (nextRoleId) {
+        const isDuplicate = rewards.some((reward, idx) => idx !== entryIndex && reward?.roleId === nextRoleId);
+        if (isDuplicate) {
+            setLevelingFeedback('Each level reward must use a unique role.', 'error');
+            closeSelectorDropdown(selector);
+            if (roleKey) {
+                const trigger = findRoleTrigger(roleKey);
+                trigger?.focus();
+            }
+            return;
+        }
+    }
+
+    current.roleId = nextRoleId;
+
+    closeSelectorDropdown(selector);
+
+    rewards[entryIndex] = current;
+    rewards.sort(compareLevelRewardEntries);
+
+    levelingRoleState = {
+        toggle: Boolean(levelingRoleState?.toggle),
+        rewards
+    };
+
+    renderLevelingTable();
+    if (roleKey) {
+        const trigger = findRoleTrigger(roleKey);
+        trigger?.focus();
+    }
+    setLevelingFeedback('');
+    refreshChangeBar();
+}
+
+function handleLevelingTableClick(event) {
+    const trigger = event.target?.closest('[data-role-trigger]');
+    if (trigger) {
+        if (event.detail === 0) {
+            event.preventDefault();
+            const roleKey = trigger.dataset.roleTrigger;
+            if (roleKey) {
+                const selector = findRoleDropdown(roleKey);
+                if (selector) {
+                    const isOpen = selector.classList.contains('role-dropdown--open');
+                    if (isOpen) {
+                        closeSelectorDropdown(selector);
+                    } else {
+                        closeAllSelectors(selector);
+                        openSelectorDropdown(selector);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    const stepButton = event.target?.closest('[data-leveling-step]');
+    const clearButton = event.target?.closest('[data-leveling-clear]');
+    const removeButton = event.target?.closest('[data-leveling-remove]');
+
+    if (!stepButton && !clearButton && !removeButton) return;
+
+    if (removeButton) {
+        const entryId = removeButton.dataset.levelingRemove;
+        const rewards = Array.isArray(levelingRoleState?.rewards)
+            ? levelingRoleState.rewards.filter((entry) => entry.id !== entryId)
+            : [];
+        levelingRoleState = {
+            toggle: Boolean(levelingRoleState?.toggle),
+            rewards
+        };
+        renderLevelingTable();
+        setLevelingFeedback('Level reward removed.', 'neutral');
+        refreshChangeBar();
+        return;
+    }
+
+    const control = stepButton || clearButton;
+    const entryId = control?.dataset.levelingEntry || control?.dataset.levelingClear;
+    const field = control?.dataset.levelingField;
+    if (!entryId || (field !== 'text' && field !== 'voice')) return;
+
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? [...levelingRoleState.rewards] : [];
+    const entryIndex = rewards.findIndex((candidate) => candidate.id === entryId);
+    if (entryIndex === -1) return;
+
+    const current = { ...rewards[entryIndex] };
+    const key = field === 'text' ? 'textLevel' : 'voiceLevel';
+
+    if (clearButton) {
+        current[key] = null;
+    } else if (stepButton) {
+        const step = Number.parseInt(stepButton.dataset.levelingStep, 10);
+        const hasLevel = Number.isFinite(current[key]);
+        if (Number.isFinite(step)) {
+            if (step > 0) {
+                const base = hasLevel ? current[key] : LEVEL_MIN - 1;
+                current[key] = clampLevelValue(base + step);
+            } else if (hasLevel) {
+                current[key] = clampLevelValue(current[key] + step);
+            }
+        }
+    }
+
+    rewards[entryIndex] = current;
+    rewards.sort(compareLevelRewardEntries);
+
+    levelingRoleState = {
+        toggle: Boolean(levelingRoleState?.toggle),
+        rewards
+    };
+
+    renderLevelingTable();
+    setLevelingFeedback('');
+    refreshChangeBar();
+}
+
+async function saveLevelingRoleChanges() {
+    if (!isLevelingDirty()) return;
+
+    const validationMessage = validateLevelingState();
+    if (validationMessage) {
+        setLevelingFeedback(validationMessage, 'error');
+        applyLevelingValidation();
+        throw new Error(validationMessage);
+    }
+
+    const payload = cloneLevelingRoleState(levelingRoleState);
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/leveling/roles`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Saving level rewards...'
+        });
+
+        const updated = cloneLevelingRoleState(response?.roleRewards || payload);
+        levelingRoleState = updated;
+        levelingRoleBaseline = cloneLevelingRoleState(updated);
+        renderLevelingTable();
+        updateLevelingToggle();
+        setLevelingFeedback('Level rewards updated successfully.', 'success');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to update level rewards:', error.message);
+        setLevelingFeedback(error.message || 'Failed to update level rewards.', 'error');
+        throw error;
+    } finally {
+        refreshChangeBar();
+    }
+}
+
+function resetLevelingChanges() {
+    if (!levelingRoleBaseline) return;
+    levelingRoleState = cloneLevelingRoleState(levelingRoleBaseline);
+    renderLevelingTable();
+    updateLevelingToggle();
+    setLevelingFeedback('Level rewards reset to last saved values.', 'neutral');
+    refreshChangeBar();
+}
 function getGuildInitial(name) {
     if (!name) return '?';
     const trimmed = String(name).trim();
@@ -3551,6 +4268,11 @@ function renderGuildSwitcher(guilds = [], activeGuildId = '') {
     if (activeItem?.scrollIntoView) {
         activeItem.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
+}
+
+function isLevelingDirty() {
+    if (!levelingRoleState || !levelingRoleBaseline) return false;
+    return serializeLevelingState(levelingRoleState) !== serializeLevelingState(levelingRoleBaseline);
 }
 
 function sanitizeNewAccountsDays(value, fallback = NEW_ACCOUNTS_DEFAULT_STATE.altDays) {
@@ -5979,13 +6701,14 @@ function handleDocumentPointerDown(event) {
     let selector = event.target.closest('[data-selector]');
     let triggeredViaRoleTrigger = false;
 
-    if (!selector && roleSettingsContainer) {
+    if (!selector) {
         const trigger = event.target.closest('[data-role-trigger]');
         if (trigger) {
             const roleKey = trigger.dataset.roleTrigger;
             if (roleKey) {
-                selector = roleSettingsContainer.querySelector(`.role-dropdown[data-role-selector="${roleKey}"]`);
-                if (selector) {
+                const dropdown = findRoleDropdown(roleKey);
+                if (dropdown) {
+                    selector = dropdown;
                     triggeredViaRoleTrigger = true;
                 }
             }
@@ -6107,7 +6830,7 @@ function handleRoleSettingsClick(event) {
     const roleKey = trigger.dataset.roleTrigger;
     if (!roleKey) return;
 
-    const selector = roleSettingsContainer.querySelector(`.role-dropdown[data-role-selector="${roleKey}"]`);
+    const selector = findRoleDropdown(roleKey);
     if (!selector) return;
 
     const isOpen = selector.classList.contains('role-dropdown--open');
@@ -6209,6 +6932,34 @@ async function loadRoleSettings() {
         roleReasonsBaseline = null;
         resetRoleReasonsDrafts();
         setRoleReasonsFeedback(message, 'error');
+    }
+
+    refreshChangeBar();
+}
+
+async function loadLevelingRoles() {
+    if (!levelingTableWrapper) return;
+
+    levelingTableWrapper.innerHTML = '<div class="empty-state">Loading level rewards...</div>';
+
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/leveling/roles`, {
+            loaderMessage: 'Loading level rewards...'
+        });
+        const payload = response?.roleRewards || {};
+        levelingRoleState = cloneLevelingRoleState(payload);
+        levelingRoleBaseline = cloneLevelingRoleState(payload);
+        renderLevelingTable();
+        updateLevelingToggle();
+        setLevelingFeedback('');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to load leveling roles:', error.message);
+        const message = error.message || 'Unable to load level rewards.';
+        levelingTableWrapper.innerHTML = `<div class="empty-state">${escapeHtml(message)}</div>`;
+        levelingRoleState = cloneLevelingRoleState();
+        levelingRoleBaseline = cloneLevelingRoleState();
+        setLevelingFeedback(message, 'error');
+        updateLevelingToggle();
     }
 
     refreshChangeBar();
@@ -6817,6 +7568,7 @@ async function loadGuildResources() {
             guildResources.channels = Array.isArray(response.resources.channels) ? response.resources.channels : [];
             guildResources.roles = Array.isArray(response.resources.roles) ? response.resources.roles : [];
             guildResources.emojis = Array.isArray(response.resources.emojis) ? response.resources.emojis : [];
+            renderLevelingTable();
         }
     } catch (error) {
         console.warn('[guild-dashboard] Failed to load guild resources:', error.message);
@@ -6969,6 +7721,10 @@ async function applyPendingChanges() {
         tasks.push(saveRoleSettingsChanges());
     }
 
+    if (isLevelingDirty()) {
+        tasks.push(saveLevelingRoleChanges());
+    }
+
     if (!tasks.length) {
         toggleChangeBar(false);
         return;
@@ -7051,6 +7807,13 @@ ownerAdminsInput?.addEventListener('input', handleOwnerAdminsInput);
 ownerGuardToggle?.addEventListener('change', handleOwnerGuardChange);
 ownerSaveButton?.addEventListener('click', handleOwnerAccessSave);
 ownerResetButton?.addEventListener('click', handleOwnerAccessReset);
+levelingToggleButton?.addEventListener('click', handleLevelingToggleClick);
+levelingAddButton?.addEventListener('click', handleLevelingAddClick);
+levelingTableWrapper?.addEventListener('change', handleLevelingTableChange);
+levelingTableWrapper?.addEventListener('click', handleLevelingTableClick);
+levelingTableWrapper?.addEventListener('focusin', handleSelectorFocusIn);
+levelingTableWrapper?.addEventListener('focusout', handleSelectorFocusOut);
+levelingTableWrapper?.addEventListener('keydown', handleSelectorKeydown);
 
 prefixInput?.addEventListener('input', refreshChangeBar);
 prefixInput?.addEventListener('change', refreshChangeBar);
@@ -7071,6 +7834,7 @@ changeCancel?.addEventListener('click', (event) => {
     resetWelcomeChanges();
     resetNewAccountsChanges();
     resetProtectionChanges();
+    resetLevelingChanges();
     resetRoleSettingsChanges();
     resetOwnerAccessChanges();
     refreshChangeBar();
@@ -7101,6 +7865,7 @@ guildBack?.addEventListener('click', () => {
         loadWelcomeSettings(),
         loadNewAccountsSettings(),
         loadProtectionSettings(),
-        loadRoleSettings()
+        loadRoleSettings(),
+        loadLevelingRoles()
     ]);
 })();

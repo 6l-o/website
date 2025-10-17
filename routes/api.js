@@ -28,6 +28,10 @@ const {
     updateGuildRoleSettings
 } = require('../services/roleSettingsService');
 const {
+    getGuildLevelingRoles,
+    updateGuildLevelingRoles
+} = require('../services/levelingService');
+const {
     getGuildProtections,
     updateGuildProtections
 } = require('../services/protectionService');
@@ -373,6 +377,49 @@ router.get('/guild/:guildId/roles', async (req, res, next) => {
         const { roles, reasons } = await getGuildRoleSettings(guildId);
         res.json({ roles, reasons });
     } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/leveling/roles', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const config = await assertGuildAccess(req.user, guildId);
+        if (!config) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
+        const roleRewards = await getGuildLevelingRoles(guildId);
+        res.json({ roleRewards });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/leveling/roles', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        const payload = req.body;
+
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const config = await assertGuildAccess(req.user, guildId);
+        if (!config) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
+        const roleRewards = await updateGuildLevelingRoles(guildId, payload);
+        res.json({ roleRewards });
+    } catch (error) {
+        if (error.message && /level|role|configure/i.test(error.message)) {
+            return res.status(400).json({ error: error.message });
+        }
         next(error);
     }
 });

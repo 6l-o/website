@@ -75,6 +75,7 @@
                     <button data-panel="protection">Protection Settings</button>
                     <button data-panel="logs">Logs</button>
                     <button data-panel="roles">Roles Settings</button>
+                    <button data-panel="leveling">Level Roles</button>
                     <button data-panel="embed-builder">Embed Builder</button>
                 </div>
                 <button id="guildBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
@@ -302,6 +303,28 @@
                         <div class="empty-state">Reason presets will appear here once loaded.</div>
                     </div>
                 </section>
+            </div>
+            <div id="panel-leveling" class="guild-panel" style="display:none;">
+                <div class="panel-header leveling-header">
+                    <div>
+                        <h2 style="margin-bottom:0.35rem;">Level role rewards</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:720px;">
+                            Assign Discord roles when members reach specific levels. Create up to fifteen rewards, keep levels unique, and toggle the system on or off at any time.
+                        </p>
+                    </div>
+                    <div class="leveling-toggle" data-leveling-toggle-group>
+                        <span class="status-pill" data-leveling-status>Level roles disabled</span>
+                        <button type="button" class="command-button primary" data-leveling-toggle>Enable</button>
+                    </div>
+                </div>
+                <div class="leveling-feedback" data-leveling-feedback></div>
+                <div class="leveling-actions">
+                    <button type="button" class="command-button ghost" data-leveling-add>Add level reward</button>
+                    <span class="leveling-count" data-leveling-count>0 / 15</span>
+                </div>
+                <div class="leveling-table-wrapper" data-leveling-table>
+                    <div class="empty-state">Level rewards will appear here once loaded.</div>
+                </div>
             </div>
             <div id="panel-embed-builder" class="guild-panel" style="display:none;">
                 <div class="panel-header">
