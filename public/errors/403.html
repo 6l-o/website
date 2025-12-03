@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>403 • Restricted Area</title>
+    <link rel="stylesheet" href="/static/error.css">
+</head>
+<body>
+    <main class="error-shell" role="main">
+        <span class="error-label">403 · Restricted Area</span>
+        <div class="error-icon" aria-hidden="true">🔒</div>
+        <h1 class="error-title">You don’t have access</h1>
+        <p class="error-description">
+            This space is reserved for the ticket opener and authorized staff. If you believe this is a mistake,
+            contact a server manager to request the proper permissions.
+        </p>
+        <div class="error-actions">
+            <a class="primary-action" href="/dashboard">Return to dashboard</a>
+            <button class="secondary-action" type="button" onclick="window.history.back()">Go back</button>
+        </div>
+    </main>
+</body>
+</html>

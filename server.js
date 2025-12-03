@@ -11,9 +11,14 @@ const passport = require('passport');
 const DiscordStrategy = require('passport-discord').Strategy;
 const mongoose = require('mongoose');
 
+const TicketModel = require('../models/ticket');
+const TicketsDataModel = require('../models/ticketsData');
 const { ensureAuthenticated } = require('./middleware/auth');
 const { isUserAllowed } = require('./config/allowedUsers');
 const apiRouter = require('./routes/api');
+const { assertTicketGuildAccess } = require('./services/ticketSubscriptionService');
+const { getGuildMember } = require('./lib/discordApi');
+const { getLogFilePath, getLogMetadata } = require('./services/logLookupService');
 
 const configPath = path.join(__dirname, '..', 'data', 'config.json');
 const fallbackConfig = fs.existsSync(configPath) ? require(configPath) : {};
@@ -26,6 +31,10 @@ const discordCallbackUrl = process.env.DISCORD_CALLBACK_URL || fallbackConfig.di
 const botClientId = process.env.DISCORD_BOT_CLIENT_ID || process.env.DISCORD_CLIENT_ID || fallbackConfig.discord_client_id;
 const botInvitePermissions = process.env.DISCORD_BOT_PERMISSIONS || fallbackConfig.bot_permissions || '8';
 const botInviteScopes = process.env.DISCORD_BOT_SCOPES || fallbackConfig.bot_scopes || 'bot applications.commands';
+const ERROR_PAGES = {
+    403: path.join(__dirname, 'public', 'errors', '403.html'),
+    404: path.join(__dirname, 'public', 'errors', '404.html')
+};
 
 if (!mongoUri) {
     console.error('[system-website] Missing MongoDB connection string. Set MONGO_URL or provide mongo_url in data/config.json');
@@ -86,6 +95,197 @@ passport.use(new DiscordStrategy({
     }
 }));
 
+function normalizeId(value) {
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return trimmed.length ? trimmed : null;
+    }
+    if (typeof value === 'number' || typeof value === 'bigint') {
+        return value.toString();
+    }
+    if (value && typeof value === 'object' && value.id) {
+        return normalizeId(value.id);
+    }
+    return null;
+}
+
+function normalizeIdArray(values) {
+    if (!Array.isArray(values)) {
+        return [];
+    }
+    return values
+        .map((value) => normalizeId(value))
+        .filter(Boolean);
+}
+
+function mergeIdSets(...lists) {
+    const merged = new Set();
+    lists.forEach((list) => {
+        if (!list) return;
+        if (Array.isArray(list)) {
+            normalizeIdArray(list).forEach((value) => merged.add(value));
+            return;
+        }
+        if (list instanceof Set) {
+            list.forEach((value) => {
+                const normalized = normalizeId(value);
+                if (normalized) {
+                    merged.add(normalized);
+                }
+            });
+            return;
+        }
+        const normalized = normalizeId(list);
+        if (normalized) {
+            merged.add(normalized);
+        }
+    });
+    return merged;
+}
+
+function hasSetIntersection(setA, setB) {
+    if (!setA?.size || !setB?.size) {
+        return false;
+    }
+    for (const value of setA) {
+        if (setB.has(value)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function findCollectionById(collections, collectionId) {
+    const targetId = normalizeId(collectionId);
+    if (!targetId || !Array.isArray(collections)) {
+        return null;
+    }
+    return collections.find((collection) => normalizeId(collection?.id) === targetId) || null;
+}
+
+function collectCollectionRoleIds(collection, optionId) {
+    if (!collection) {
+        return [];
+    }
+    const collected = new Set(normalizeIdArray(collection?.manager_roles_id));
+    const normalizedOptionId = normalizeId(optionId);
+    if (normalizedOptionId && Array.isArray(collection?.options)) {
+        const option = collection.options.find((entry) => normalizeId(entry?.id) === normalizedOptionId);
+        if (option) {
+            normalizeIdArray(option.roles).forEach((value) => collected.add(value));
+        }
+    }
+    return Array.from(collected);
+}
+
+function deriveCollectionContext(ticketData, metadata) {
+    return {
+        menuCollectionId: normalizeId(ticketData?.menu_collection_id) || normalizeId(metadata?.menuCollection?.id),
+        menuOptionId: normalizeId(ticketData?.menu_option_id) || normalizeId(metadata?.menuOption?.id),
+        buttonCollectionId: normalizeId(ticketData?.button_collection_id) || normalizeId(metadata?.buttonCollection?.id),
+        buttonOptionId: normalizeId(ticketData?.button_option_id) || normalizeId(metadata?.buttonOption?.id)
+    };
+}
+
+function buildManagerRoleTargets(settings, collectionContext) {
+    if (!settings) {
+        return new Set();
+    }
+    const baseRoles = normalizeIdArray(settings.manager_roles_id);
+    const menuRoles = collectCollectionRoleIds(
+        findCollectionById(settings.menu_collections, collectionContext?.menuCollectionId),
+        collectionContext?.menuOptionId
+    );
+    const buttonRoles = collectCollectionRoleIds(
+        findCollectionById(settings.button_collections, collectionContext?.buttonCollectionId),
+        collectionContext?.buttonOptionId
+    );
+    return mergeIdSets(baseRoles, menuRoles, buttonRoles);
+}
+
+async function fetchMemberRoles(guildId, userId) {
+    if (!guildId || !userId) {
+        return new Set();
+    }
+    try {
+        const member = await getGuildMember(guildId, userId);
+        const roleIds = normalizeIdArray(member?.roles || []);
+        return new Set(roleIds);
+    } catch (error) {
+        return new Set();
+    }
+}
+
+function sendErrorPage(res, statusCode, fallbackMessage = 'An error occurred') {
+    const filePath = ERROR_PAGES[statusCode];
+    const message = fallbackMessage || `Error ${statusCode}`;
+    if (!filePath || !fs.existsSync(filePath)) {
+        return res.status(statusCode).send(message);
+    }
+    return res.status(statusCode).sendFile(filePath, (err) => {
+        if (err && !res.headersSent) {
+            res.status(statusCode).send(message);
+        }
+    });
+}
+
+async function canUserAccessLog(user, metadata) {
+    const userId = normalizeId(user?.id);
+    if (!userId) {
+        return false;
+    }
+
+    const ticketOwnerId = normalizeId(metadata?.ticketUserId || metadata?.userId || metadata?.user_id);
+    if (ticketOwnerId && ticketOwnerId === userId) {
+        return true;
+    }
+
+    const guildId = normalizeId(metadata?.guildId || metadata?.guild_id);
+    if (!guildId) {
+        return false;
+    }
+
+    const channelId = normalizeId(metadata?.channelId || metadata?.channel_id);
+    const ticketDataPromise = channelId
+        ? TicketsDataModel.findOne({ guild_id: guildId, channel_id: channelId }).lean()
+        : Promise.resolve(null);
+
+    const [guildAccess, settings, ticketData] = await Promise.all([
+        assertTicketGuildAccess(user, guildId),
+        TicketModel.findOne({ guild_id: guildId }).lean(),
+        ticketDataPromise
+    ]);
+
+    if (guildAccess) {
+        return true;
+    }
+
+    if (settings) {
+        const collectionContext = deriveCollectionContext(ticketData, metadata);
+        const privilegedUsers = mergeIdSets(
+            settings.manager_users_id,
+            settings.owners_id,
+            settings.auth_dash
+        );
+        if (privilegedUsers.has(userId)) {
+            return true;
+        }
+
+        const managerRoleTargets = buildManagerRoleTargets(settings, collectionContext);
+        const supportRoleTargets = mergeIdSets(settings?.support_id || []);
+        const roleTargets = mergeIdSets(managerRoleTargets, supportRoleTargets);
+
+        if (roleTargets.size) {
+            const memberRoles = await fetchMemberRoles(guildId, userId);
+            if (hasSetIntersection(memberRoles, roleTargets)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 const app = express();
 app.set('trust proxy', 1);
 
@@ -113,9 +313,7 @@ app.get('/auth/discord/callback', passport.authenticate('discord', {
     res.redirect('/dashboard');
 });
 
-app.get('/auth/unauthorized', (req, res) => {
-    res.status(403).send('Unauthorized');
-});
+app.get('/auth/unauthorized', (req, res) => sendErrorPage(res, 403, 'Unauthorized'));
 
 app.post('/logout', ensureAuthenticated, (req, res, next) => {
     req.logout((err) => {
@@ -142,7 +340,50 @@ app.get(['/dashboard/guild', '/dashboard/guild/:guildId'], ensureAuthenticated, 
     res.sendFile(path.join(__dirname, 'public', 'guild.html'));
 });
 
+app.get(['/dashboard/tickets', '/dashboard/tickets/:guildId'], ensureAuthenticated, (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'ticket.html'));
+});
+
 app.use('/api', ensureAuthenticated, apiRouter);
+
+app.get('/terms', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'terms.html'));
+});
+
+app.get('/logs/:logId', ensureAuthenticated, async (req, res, next) => {
+    const logId = req.params.logId;
+    if (!logId || typeof logId !== 'string') {
+        return res.status(400).send('Invalid log ID');
+    }
+
+    try {
+        const metadata = await getLogMetadata(logId);
+        if (!metadata) {
+            return sendErrorPage(res, 404, 'Log not found');
+        }
+
+        const isAuthorized = await canUserAccessLog(req.user, metadata);
+        if (!isAuthorized) {
+            return sendErrorPage(res, 403, 'Forbidden');
+        }
+
+        const filePath = getLogFilePath(logId);
+        if (!filePath || !fs.existsSync(filePath)) {
+            return sendErrorPage(res, 404, 'Log not found');
+        }
+
+        return res.sendFile(filePath, (err) => {
+            if (err) {
+                if (err.code === 'ENOENT') {
+                    return sendErrorPage(res, 404, 'Log not found');
+                }
+                return next(err);
+            }
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
 
 app.get('/invite/:guildId', ensureAuthenticated, (req, res) => {
     if (!botClientId) {
@@ -154,19 +395,23 @@ app.get('/invite/:guildId', ensureAuthenticated, (req, res) => {
         return res.status(400).send('Missing guildId');
     }
 
+    const redirectTarget = new URL('/dashboard', `${req.protocol}://${req.get('host')}`);
+
     const inviteUrl = new URL('https://discord.com/oauth2/authorize');
     inviteUrl.searchParams.set('client_id', botClientId);
     inviteUrl.searchParams.set('scope', botInviteScopes);
     inviteUrl.searchParams.set('permissions', botInvitePermissions);
     inviteUrl.searchParams.set('guild_id', guildId);
     inviteUrl.searchParams.set('disable_guild_select', 'true');
+    inviteUrl.searchParams.set('redirect_uri', redirectTarget.toString());
+    inviteUrl.searchParams.set('response_type', 'code');
 
     return res.redirect(inviteUrl.toString());
 });
 
 app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
-    res.status(404).sendFile(path.join(__dirname, 'public', 'index.html'));
+    return sendErrorPage(res, 404, 'Page not found');
 });
 
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>404 • Page Not Found</title>
+    <link rel="stylesheet" href="/static/error.css">
+</head>
+<body>
+    <main class="error-shell" role="main">
+        <span class="error-label">404 · Lost Signal</span>
+        <div class="error-icon" aria-hidden="true">🛰️</div>
+        <h1 class="error-title">We can’t find that page</h1>
+        <p class="error-description">
+            The link might be outdated or the page was moved. Double‑check the URL or head back to the dashboard to continue.
+        </p>
+        <div class="error-actions">
+            <a class="primary-action" href="/dashboard">Go to dashboard</a>
+            <button class="secondary-action" type="button" onclick="window.history.back()">Try previous page</button>
+        </div>
+    </main>
+</body>
+</html>

@@ -60,19 +60,34 @@
             </div>
             <nav>
                 <button id="navSystem" class="active" data-target="system">System Dashboard</button>
-                <button id="navTicket" class="disabled" disabled data-target="ticket">Ticket Dashboard (coming soon)</button>
+                 <button id="navTicket" data-target="ticket" data-action="open-ticket-dashboard">Ticket Dashboard</button>
             </nav>
         </aside>
-        <main class="main-content">
-            <div class="section-title">
-                <div>
-                    <h2>System Dashboard</h2>
-                    <p style="color: var(--text-secondary); margin-top: 0.4rem;">Guilds where you are owner or have administrator permissions.</p>
+        <main class="main-content" id="dashboardMain">
+            <section id="systemView" data-view="system">
+                <div class="section-title">
+                    <div>
+                        <h2>System Dashboard</h2>
+                        <p style="color: var(--text-secondary); margin-top: 0.4rem;">Guilds where you are owner or have administrator permissions.</p>
+                    </div>
+                    <span class="info-tag" id="guildsCount">0 guilds</span>
                 </div>
-                <span class="info-tag" id="guildsCount">0 guilds</span>
-            </div>
-            <section id="guildsContainer" class="guilds-grid">
-                <div class="empty-state">Fetching your guilds...</div>
+                <section id="guildsContainer" class="guilds-grid">
+                    <div class="empty-state">Fetching your guilds...</div>
+                </section>
+            </section>
+
+            <section id="ticketView" data-view="ticket" class="hidden" aria-live="polite">
+                <div class="section-title">
+                    <div>
+                        <h2>Ticket Dashboard</h2>
+                        <p style="color: var(--text-secondary); margin-top: 0.4rem;">Only guilds with an active ticket subscription where you have administrator permissions will appear.</p>
+                    </div>
+                    
+                </div>
+                <div id="ticketGuildLoading" class="loading-state hidden">Loading your ticket guilds...</div>
+                <div id="ticketGuildEmpty" class="empty-state hidden">No ticket-enabled guilds found for your account.</div>
+                <section id="ticketGuildsContainer" class="guilds-grid hidden" aria-label="Ticket guilds"></section>
             </section>
         </main>
     </div>

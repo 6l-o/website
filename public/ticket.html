@@ -1,0 +1,987 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vice Store – Ticket Dashboard</title>
+    <link rel="icon" type="image/png" href="/assets/vicelogo.png">
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body data-route="dashboard">
+    <div id="globalLoader" class="loading-overlay" aria-hidden="true">
+        <div class="spinner" role="status" aria-label="Loading"></div>
+        <span data-loader-message>Loading...</span>
+    </div>
+    <header class="topbar">
+        <div class="topbar-left">
+            <a href="/" class="brand-link" aria-label="Vice Store home">
+                <span class="brand-mark"></span>
+                <div class="brand-copy">
+                    <span class="brand-name">Vice Store</span>
+                </div>
+            </a>
+            <button class="topbar-toggle" type="button" data-mobile-sidebar-toggle aria-expanded="false" aria-controls="ticketSidebar" aria-label="Open sidebar">
+                <span class="topbar-toggle__bar"></span>
+                <span class="topbar-toggle__bar"></span>
+                <span class="topbar-toggle__bar"></span>
+            </button>
+        </div>
+        <div class="topbar-right">
+            <button type="button" class="login-button" data-action="login">Login with Discord</button>
+            <div class="user-menu hidden" data-user-menu>
+                <button class="user-trigger" type="button">
+                    <img data-user-avatar src="https://cdn.discordapp.com/embed/avatars/0.png" alt="User avatar" loading="lazy">
+                    <span data-user-name>Loading...</span>
+                    <span class="chevron"></span>
+                </button>
+                <div class="user-dropdown">
+                    <a class="user-dropdown__link" href=" https://discord.gg/GhaMtP9YaK" target="_blank" rel="noopener noreferrer">Support</a>
+                    <a class="user-dropdown__link" href="/" data-route-link="home">Home</a>
+                    <a class="user-dropdown__link" href="/dashboard" data-route-link="dashboard">Servers</a>
+                    <div class="user-dropdown__separator"></div>
+                    <button type="button" data-action="logout">Logout</button>
+                </div>
+            </div>
+        </div>
+    </header>
+    <div class="mobile-sidebar-overlay" data-mobile-sidebar-overlay hidden></div>
+    <div class="guild-layout">
+        <aside class="guild-sidebar" id="ticketSidebar">
+            <button class="guild-sidebar__close" type="button" data-mobile-sidebar-close>
+                <span class="visually-hidden">Close sidebar</span>
+            </button>
+            <div class="guild-header">
+                <img id="ticketGuildAvatar" src="https://cdn.discordapp.com/embed/avatars/1.png" alt="Guild icon">
+                <h2 id="ticketGuildName" style="margin: 1rem 0 0;">Loading...</h2>
+                <div class="info-tag" style="justify-content:center; margin-top:0.75rem;">Ticket Dashboard</div>
+            </div>
+            <nav>
+                <div class="category">
+                    <h4>Overview</h4>
+                    <button class="active" data-ticket-panel="analytics">Analytics</button>
+                    <button data-ticket-panel="admin-stats">Admin stats</button>
+                </div>
+                <div class="category">
+                    <h4>Configuration</h4>
+                    <button data-ticket-panel="owners">Ticket Owners</button>
+                    <button data-ticket-panel="settings">Basic Settings</button>
+                    <button data-ticket-panel="menus">Menu Collections</button>
+                    <button data-ticket-panel="buttons">Button Collections</button>
+                </div>
+                <button id="ticketBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
+            </nav>
+        </aside>
+        <main class="guild-content ticket-content">
+            <section id="ticketGuildSelectView" class="ticket-panel panel hidden" aria-live="polite">
+                <div class="panel-toolbar">
+                    <div>
+                        <h2>Select a guild</h2>
+                        <p>Only servers with an active ticket subscription and administrator access will show up here.</p>
+                        <div class="panel-hint">Having issues? Make sure your Discord account still has admin permissions in the guild.</div>
+                    </div>
+                    <div class="panel-meta">
+                        <span class="badge-surface" id="ticketGuildCount">0 guilds</span>
+                        <button type="button" class="secondary" id="ticketRefreshGuilds">Refresh</button>
+                    </div>
+                </div>
+                <div class="guild-search">
+                    <label class="search-field">
+                        <span class="visually-hidden">Search guilds</span>
+                        <span class="search-icon" aria-hidden="true">ðŸ”</span>
+                        <input type="search" id="ticketGuildSearch" placeholder="Search by name or ID">
+                    </label>
+                </div>
+                <div id="ticketGuildLoading" class="loading-state hidden">Loading your ticket guilds...</div>
+                <div id="ticketGuildEmpty" class="empty-state hidden">No ticket-enabled guilds found for your account.</div>
+                <div id="ticketGuildList" class="guild-card-grid" aria-label="Ticket guilds" role="grid"></div>
+            </section>
+
+            <div id="ticketDetailView" class="ticket-detail-view hidden">
+            <div class="ticket-panel" id="ticket-analytics" data-ticket-panel-content="analytics">
+                <div class="panel-header">
+                    <div>
+                        <h2 style="margin-bottom:0.35rem;">Analytics</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">High level summary with ticket totals, quick timeframes, and detailed breakdowns.</p>
+                    </div>
+                    <select id="ticketRangeDropdown" class="ticket-range-select" aria-label="Select analytics range">
+                        <option value="day">Last 24 hours</option>
+                        <option value="week">7 days</option>
+                        <option value="month" selected>30 days</option>
+                        <option value="quarter">90 days</option>
+                        <option value="half">6 months</option>
+                        <option value="year">1 year</option>
+                    </select>
+                </div>
+                <div class="ticket-stats-grid">
+                    <article class="stat-card">
+                        <span class="stat-label">Total tickets</span>
+                        <strong class="stat-value" data-ticket-total>0</strong>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Open</span>
+                        <strong class="stat-value" data-ticket-open>0</strong>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Closed</span>
+                        <strong class="stat-value" data-ticket-closed>0</strong>
+                    </article>
+                </div>
+                <div class="timeframe-grid">
+                    <article class="timeframe-card">
+                        <header>
+                            <h4>Last 24 hours</h4>
+                        </header>
+                        <div class="timeframe-values">
+                            <div>
+                                <span>Open</span>
+                                <strong data-timeframe-open="24h">-</strong>
+                            </div>
+                            <div>
+                                <span>Closed</span>
+                                <strong data-timeframe-closed="24h">-</strong>
+                            </div>
+                        </div>
+                    </article>
+                    <article class="timeframe-card">
+                        <header>
+                            <h4>Last 7 days</h4>
+                        </header>
+                        <div class="timeframe-values">
+                            <div>
+                                <span>Open</span>
+                                <strong data-timeframe-open="7d">-</strong>
+                            </div>
+                            <div>
+                                <span>Closed</span>
+                                <strong data-timeframe-closed="7d">-</strong>
+                            </div>
+                        </div>
+                    </article>
+                    <article class="timeframe-card">
+                        <header>
+                            <h4>Last 30 days</h4>
+                        </header>
+                        <div class="timeframe-values">
+                            <div>
+                                <span>Open</span>
+                                <strong data-timeframe-open="30d">-</strong>
+                            </div>
+                            <div>
+                                <span>Closed</span>
+                                <strong data-timeframe-closed="30d">-</strong>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+                <div class="ticket-graph-preview">
+                    <div class="ticket-graph-preview__header">
+                        <h3>Recent activity</h3>
+                        <p>Auto-updates with the selected range.</p>
+                    </div>
+                    <div id="ticketGraphPreview" class="timeline-chart timechart-host" aria-live="polite">
+                        <canvas id="ticketGraphPreviewCanvas" height="160" aria-label="Ticket activity preview"></canvas>
+                        <div class="empty-state hidden" id="ticketGraphPreviewEmpty">No activity for this range.</div>
+                    </div>
+                </div>
+                
+                <div id="ticketMenuBreakdown" class="menu-breakdown" style="margin-top:1.5rem;"></div>
+
+
+                <section class="ticket-table-card hidden" id="menuInsightsPanel" aria-labelledby="menuInsightsTitle">
+                    <div class="ticket-table-head">
+                        <div>
+                            <h3 id="menuInsightsTitle">Interaction insights</h3>
+                            <p id="menuInsightsMeta">Choose a dropdown or button panel to see how its options perform.</p>
+                        </div>
+                        <div class="menu-insights-chips">
+                            <span class="chip" id="menuInsightsOpenChip">Open: —</span>
+                            <span class="chip" id="menuInsightsAverageChip">Avg response: —</span>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="ticket-table compact" id="menuInsightsTable">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Selection</th>
+                                    <th scope="col">Open</th>
+                                    <th scope="col">24h</th>
+                                    <th scope="col">7d</th>
+                                    <th scope="col">30d</th>
+                                    <th scope="col">Avg response</th>
+                                </tr>
+                            </thead>
+                            <tbody id="menuInsightsBody">
+                                <tr>
+                                    <td colspan="6">
+                                        <div class="empty-state">Select a menu or button collection to view insights.</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="ticket-table-card" id="ticketTablePanel" aria-labelledby="ticketTableTitle">
+                    <div class="ticket-table-head">
+                        <div>
+                            <h3 id="ticketTableTitle">Tickets</h3>
+                            <p>Live feed filtered by menu or button selections plus status.</p>
+                        </div>
+                        <div class="ticket-table-actions">
+                            <label class="ticket-table-filter">
+                                <span>Status</span>
+                                <select id="ticketTableStatus">
+                                    <option value="">All statuses</option>
+                                    <option value="open">Open</option>
+                                    <option value="pending">Pending</option>
+                                    <option value="closed">Closed</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Menu type</span>
+                                <select id="ticketTableMenuCollection">
+                                    <option value="">All menu types</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Menu option</span>
+                                <select id="ticketTableMenuOption" disabled>
+                                    <option value="">All options</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Button collection</span>
+                                <select id="ticketTableButtonCollection">
+                                    <option value="">All button panels</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Button option</span>
+                                <select id="ticketTableButtonOption" disabled>
+                                    <option value="">All buttons</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter search">
+                                <span>Search</span>
+                                <input type="search" id="ticketTableSearch" placeholder="Channel, user, reason…">
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Export range</span>
+                                <select id="ticketTableRange">
+                                    <option value="day">Last 1 day</option>
+                                    <option value="week" selected>Last 7 days</option>
+                                    <option value="month">Last 30 days</option>
+                                    <option value="3month">Last 3 months</option>
+                                    <option value="6month">Last 6 months</option>
+                                    <option value="year">Last 12 months</option>
+                                </select>
+                            </label>
+                            <button type="button" class="ghost" id="ticketTableExport">Export Excel</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="ticket-table" id="ticketAnalyticsTable">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Ticket</th>
+                                    <th scope="col">Guild</th>
+                                    <th scope="col">Requester</th>
+                                    <th scope="col">Assigned</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Actions</th>
+                                    <th scope="col">Updated</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ticketTableBody">
+                                <tr>
+                                    <td colspan="7">
+                                        <div class="empty-state">Select a guild to view tickets.</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="ticket-table-footer">
+                        <div class="table-info" id="ticketTablePageInfo">Page 1 of 1</div>
+                        <div class="table-pagination">
+                            <button type="button" class="ghost" id="ticketTablePrev" disabled>Previous</button>
+                            <button type="button" class="ghost" id="ticketTableNext" disabled>Next</button>
+                        </div>
+                    </div>
+                </section>
+
+                
+            </div>
+
+            <div class="ticket-panel hidden" id="ticket-admin-stats" data-ticket-panel-content="admin-stats">
+                <div class="panel-header">
+                    <div>
+                        <h2 style="margin-bottom:0.35rem;">Admin stats</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">Support-only view to track the busiest staff and latest feedback.</p>
+                    </div>
+                </div>
+                <section class="ticket-table-card admin-stats-card" id="ticketAdminStatsPanel" aria-labelledby="ticketAdminStatsTitle">
+                    <div class="ticket-table-head">
+                        <div>
+                            <h3 id="ticketAdminStatsTitle">Support stats</h3>
+                            <p>Shows ticket counts and feedback for members holding your Support roles.</p>
+                        </div>
+                        <div class="ticket-table-actions admin-stats-actions">
+                            <span class="info-tag" id="ticketAdminStatsRange">Idle</span>
+                        </div>
+                    </div>
+                    <div class="panel-hint hidden" id="ticketAdminStatsHint"></div>
+                    <div class="admin-stats-controls">
+                        <label class="ticket-table-filter search">
+                            <span>Search staff</span>
+                            <input type="search" id="ticketAdminStatsSearch" placeholder="Name or ID…">
+                        </label>
+                        <label class="ticket-table-filter select">
+                            <span>Ticket source</span>
+                            <select id="ticketAdminStatsFilter">
+                                <option value="">All ticket sources</option>
+                            </select>
+                        </label>
+                        <div class="admin-stats-pagination">
+                            <span class="info-tag" id="ticketAdminTablePageInfo">Page 1 of 1</span>
+                            <div class="table-pagination">
+                                <button type="button" class="ghost" id="ticketAdminTablePrev" disabled>Previous</button>
+                                <button type="button" class="ghost" id="ticketAdminTableNext" disabled>Next</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-wrapper admin-stats-table-wrapper">
+                        <table class="ticket-table admin-stats-table" id="ticketAdminStatsTable">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Admin</th>
+                                    <th scope="col">Tickets</th>
+                                    <th scope="col">Avg rating</th>
+                                    <th scope="col">Avg response</th>
+                                    <th scope="col">Latest feedback</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ticketAdminStatsBody">
+                                <tr>
+                                    <td colspan="5">
+                                        <div class="empty-state" id="ticketAdminStatsEmpty">Select a guild to load support stats.</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="admin-details-card" id="ticketAdminDetailsPanel">
+                        <div class="empty-state" id="ticketAdminDetailsEmpty">Select a staff member to see their performance.</div>
+                        <div class="admin-details hidden" id="ticketAdminDetailsBody">
+                            <div class="admin-details-header">
+                                <img id="ticketAdminDetailsAvatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Selected staff avatar">
+                                <div>
+                                    <strong id="ticketAdminDetailsName">Staff member</strong>
+                                    <span id="ticketAdminDetailsMeta">—</span>
+                                </div>
+                            </div>
+                            <div class="admin-details-metrics">
+                                <div class="admin-metric">
+                                    <span class="admin-metric__label">Tickets handled</span>
+                                    <strong class="admin-metric__value" id="ticketAdminDetailsTickets">0</strong>
+                                </div>
+                                <div class="admin-metric">
+                                    <span class="admin-metric__label">Avg rating</span>
+                                    <strong class="admin-metric__value" id="ticketAdminDetailsAvgRating">–</strong>
+                                    <span class="admin-metric__hint" id="ticketAdminDetailsRatingSamples"></span>
+                                </div>
+                                <div class="admin-metric">
+                                    <span class="admin-metric__label">Avg response</span>
+                                    <strong class="admin-metric__value" id="ticketAdminDetailsAvgResponse">–</strong>
+                                    <span class="admin-metric__hint" id="ticketAdminDetailsResponseSamples"></span>
+                                </div>
+                            </div>
+                            <div class="admin-collections-card" id="ticketAdminDetailsCollections">
+                                <div class="admin-collections-header">
+                                    <h4>Top ticket collections</h4>
+                                    <p>Where this staff member spends most of their time.</p>
+                                </div>
+                                <div class="admin-collections-list" id="ticketAdminDetailsCollectionsList">
+                                    <div class="empty-state">No menu collections recorded for this staff member in this range.</div>
+                                </div>
+                            </div>
+                            <div class="admin-details-feedback" id="ticketAdminDetailsFeedbackBlock">
+                                <div class="admin-details-feedback__header">
+                                    <span>Latest feedback</span>
+                                    <span class="badge subtle" id="ticketAdminDetailsLatestRating">–</span>
+                                </div>
+                                <p id="ticketAdminDetailsFeedback">No feedback captured for this staff member.</p>
+                                <p class="admin-details-feedback__meta" id="ticketAdminDetailsFeedbackMeta"></p>
+                            </div>
+                            <div class="admin-feedback-card">
+                                <div class="admin-feedback-card__header">
+                                    <div>
+                                        <h4>Feedback history</h4>
+                                        <p>Shows the latest comments tied to this staff member.</p>
+                                    </div>
+                                    <div class="admin-feedback-pagination">
+                                        <span class="info-tag" id="ticketAdminFeedbackPageInfo">Page 1 of 1</span>
+                                        <div class="table-pagination">
+                                            <button type="button" class="ghost" id="ticketAdminFeedbackPrev" disabled>Previous</button>
+                                            <button type="button" class="ghost" id="ticketAdminFeedbackNext" disabled>Next</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="table-wrapper">
+                                    <table class="ticket-table admin-feedback-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Rating</th>
+                                                <th scope="col">Comment</th>
+                                                <th scope="col">Menu selection</th>
+                                                <th scope="col">Submitted by</th>
+                                                <th scope="col">Submitted</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="ticketAdminFeedbackBody">
+                                            <tr>
+                                                    <td colspan="5">
+                                                    <div class="empty-state" id="ticketAdminFeedbackEmpty">Select a staff member to load feedback.</div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <div class="ticket-panel hidden" id="ticket-owners" data-ticket-panel-content="owners">
+                <div class="panel-header">
+                    <div>
+                        <h2 style="margin-bottom:0.35rem;">Ticket Owners</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">Control who can access the ticket dashboard and bot actions.</p>
+                    </div>
+                </div>
+                <div class="owners-grid">
+                    <article class="owners-card owners-card--info">
+                        <div class="owners-card__header">
+                            <h3>Share gatekeeper access</h3>
+                            <p>Keep the dashboard limited to a handful of trusted staff members.</p>
+                        </div>
+                        <ul class="owners-checklist">
+                            <li>Comma or newline separate each Discord ID for clarity.</li>
+                            <li>Owners retain access even if roles change or are removed.</li>
+                            <li>Add yourself first before replacing existing owners.</li>
+                        </ul>
+                        <div class="owners-pill-group">
+                            <span class="owners-pill">
+                                <span class="pill-label">Primary</span>
+                                <span class="pill-value">123456789012345678</span>
+                            </span>
+                            <span class="owners-pill">
+                                <span class="pill-label">Backup</span>
+                                <span class="pill-value">234567890123456789</span>
+                            </span>
+                        </div>
+                        <p class="owners-note">Use these placeholders as a reminder of the exact ID format the system expects.</p>
+                    </article>
+                    <article class="owners-card owners-card--form">
+                        <div class="form-field stacked">
+                            <label for="ticketOwnerIds">Owner IDs</label>
+                            <textarea id="ticketOwnerIds" rows="4" placeholder="123456789012345678, 234567890123456789"></textarea>
+                            <span class="command-hint">Comma separated user IDs. Owners can access the ticket dashboard regardless of other limits.</span>
+                        </div>
+                        <div class="owners-actions">
+                            <div class="owners-meta">
+                                <span class="owners-meta__label">Pro tip</span>
+                                <p class="owners-meta__hint">Need wider access? Assign support or manager roles inside Basic Settings so you can keep the owner list short.</p>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+                <div class="changes-bar" data-owners-change-bar aria-hidden="true">
+                    <span class="changes-bar__text">Apply owner changes?</span>
+                    <div class="changes-bar__actions">
+                        <button type="button" class="changes-bar__button secondary" data-owners-change-cancel>Cancel</button>
+                        <button type="button" class="changes-bar__button primary" id="ticketOwnerSave">Save owners</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ticket-panel hidden" id="ticket-settings" data-ticket-panel-content="settings">
+                <div class="panel-header">
+                    <div>
+                        <h2 style="margin-bottom:0.35rem;">Basic Settings</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">Update the core ticket channels, categories, and custom copy.</p>
+                    </div>
+                    <span class="info-tag" id="ticketSettingsStatus">Idle</span>
+                </div>
+                <form id="ticketSettingsForm" class="settings-form">
+                    <section class="settings-section settings-routing">
+                        <header>
+                            <h3>Routing &amp; Channels</h3>
+                            <p>Define where tickets start, move, and finish.</p>
+                        </header>
+                        <div class="settings-card-grid settings-card-grid--routing">
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Entry point</span>
+                                    <h4>Accept channel</h4>
+                                    <p>Pick the channel where staff accept or decline new tickets.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="accept_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select an accept channel">
+                                        <input type="hidden" name="accept_channel_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select an accept channel</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Select a channel once your server data loads.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Archive</span>
+                                    <h4>Save category</h4>
+                                    <p>Closed tickets will be moved beneath this category.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="save_category_id" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Select a save category">
+                                        <input type="hidden" name="save_category_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a save category</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Server categories will appear here soon.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Creation</span>
+                                    <h4>Create category</h4>
+                                    <p>New ticket channels spawn under this category.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="create_category_id" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Select a creation category">
+                                        <input type="hidden" name="create_category_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a creation category</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Server categories will appear here soon.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Auditing</span>
+                                    <h4>Log channel</h4>
+                                    <p>Send transcripts, approvals, and alerts to this log feed.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="log_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select a log channel">
+                                        <input type="hidden" name="log_channel_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a log channel</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Select a log feed once channels load.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+                    <section class="settings-section settings-access-control">
+                        <header>
+                            <h3>Access Control</h3>
+                            <p>Define who can see, reply to, and manage tickets.</p>
+                        </header>
+                        <div class="settings-card-grid settings-card-grid--access">
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Front-line team</span>
+                                    <h4>Support roles</h4>
+                                    <p>Members with these roles can join and respond inside tickets.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="support_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Add support roles">
+                                        <input type="hidden" name="support_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Add support roles</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Select your front-line team roles.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Overrides</span>
+                                    <h4>Manager roles</h4>
+                                    <p>Managers can claim tickets, escalate approvals, and bypass limits.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="manager_roles_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Add manager roles">
+                                        <input type="hidden" name="manager_roles_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Add manager roles</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Manager roles show once resources load.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Trusted individuals</span>
+                                    <h4>Manager user IDs</h4>
+                                    <p>Give specific users elevated access even without a manager role.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <textarea name="manager_users_id" rows="3" class="surface-textarea" placeholder="123456789012345678&#10;234567890123456789"></textarea>
+                                    <p class="settings-card__hint">Separate values with commas or line breaks. IDs only.</p>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+                    <section class="settings-section settings-copy">
+                        <header>
+                            <h3>Copy &amp; Behaviour</h3>
+                            <p>Adjust the language members see and how tickets are named.</p>
+                        </header>
+                        <div class="settings-card-grid copy-card-grid">
+                            <article class="settings-card copy-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Top message</span>
+                                    <h4>Superior content</h4>
+                                    <p>Shown immediately after a member opens a ticket.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <textarea name="supperior_content" rows="3" class="surface-textarea" placeholder="Hi {user}, thanks for reaching out. Our team will reply shortly."></textarea>
+                                </div>
+                            </article>
+                            <article class="settings-card copy-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Closing note</span>
+                                    <h4>Inferior content</h4>
+                                    <p>Displayed when staff wrap up a conversation or archive it.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <textarea name="inferior_content" rows="3" class="surface-textarea" placeholder="Reason provided: {reason}. We'll follow up inside {server}."></textarea>
+                                </div>
+                            </article>
+                            <article class="settings-card copy-card copy-card--tokens">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Dynamic placeholders</span>
+                                    <h4>Available variables</h4>
+                                    <p>Use these patterns inside your custom messages to personalize content.</p>
+                                </div>
+                                <ul class="placeholder-list">
+                                    <li><span class="placeholder-token">{user}</span>Mention the member who opened the ticket.</li>
+                                    <li><span class="placeholder-token">{reason}</span>Insert the reason collected from the form or menu option.</li>
+                                    <li><span class="placeholder-token">{server}</span>Return the guild name.</li>
+                                    <li><span class="placeholder-token">{admin}</span>Ping the staff member who accepted the ticket.</li>
+                                    <li><span class="placeholder-token">{support}</span>Mention every role listed under Support roles.</li>
+                                </ul>
+                            </article>
+                        </div>
+                </form>
+                <div class="changes-bar" data-settings-change-bar aria-hidden="true">
+                    <span class="changes-bar__text">Apply settings changes?</span>
+                    <div class="changes-bar__actions">
+                        <button type="button" class="changes-bar__button secondary" data-settings-change-cancel>Cancel</button>
+                        <button type="button" class="changes-bar__button primary" data-settings-change-save>Save settings</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ticket-panel hidden" id="ticket-menus" data-ticket-panel-content="menus">
+                <section class="menu-collections-board">
+                    <div class="menu-collections-header">
+                        <div>
+                            <h2>Menu Collections</h2>
+                            <p>Build dropdowns that route tickets into specific flows.</p>
+                        </div>
+                        <button type="button" class="menu-action-button" id="ticketMenuAdd">New collection</button>
+                    </div>
+                    <div class="menu-collections-tips">
+                        <div>
+                            <strong>Fast triage</strong>
+                            <p>Group related issues (billing, appeals, partnerships) into their own collection for clean analytics.</p>
+                        </div>
+                        <div>
+                            <strong>Smart limits</strong>
+                            <p>Use clear labels so staff instantly know what the member needs.</p>
+                        </div>
+                    </div>
+                    <div id="ticketMenuList" class="menu-collection-grid">
+                        <div class="empty-state">No collections yet. Start by creating your first dropdown.</div>
+                    </div>
+                </section>
+                <div class="menu-workspace">
+                    <section class="menu-editor-card" id="ticketMenuEditor">
+                        <header class="menu-editor-card__header">
+                            <div>
+                                <h3 id="ticketMenuEditorTitle">Create menu collection</h3>
+                                <p id="ticketMenuEditorSubtitle">Define the dropdown label and routes.</p>
+                            </div>
+                            <div class="menu-editor-hint">
+                                <span>Option counts update from live ticket usage.</span>
+                            </div>
+                        </header>
+                        <form id="ticketMenuForm">
+                            <input type="hidden" name="collection_id">
+                            <input type="hidden" name="placeholder">
+                            <input type="hidden" name="min_values" value="1">
+                            <input type="hidden" name="max_values" value="1">
+                            <label class="form-field">
+                                <span>Collection name</span>
+                                <input type="text" name="name" required>
+                            </label>
+                            <label class="form-field">
+                                <span>Collection emoji</span>
+                                <div id="ticketMenuCollectionEmoji"></div>
+                            </label>
+                            <label class="form-field">
+                                <span style="margin-top: 22px;">Ticket system override</span>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="collection" data-selector-field="ticket_system" data-selector-type="ticket-system" data-selector-mode="single" data-selector-placeholder="Follow global ticket system">
+                                    <input type="hidden" name="ticket_system">
+                                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global ticket system</div>
+                                    <div class="ticket-selector__header">
+                                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search ticket systems" autocomplete="off">
+                                        <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                                    </div>
+                                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                        <div class="command-hint">Ticket systems will appear here shortly.</div>
+                                    </div>
+                                </div>
+                                <small class="field-hint">Choose how tickets behave when a member selects this collection. Leave on the default option to inherit the global behaviour.</small>
+                            </label>
+                            <label class="form-field">
+                                <span style="margin-top: 22px;">Manager roles (optional)</span>
+                                <small class="field-hint">Leave empty to inherit the global manager roles. Otherwise, only these roles can close, delete, or award points once tickets finish.</small>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="collection" data-selector-field="collection_manager_roles_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Inherit global manager roles">
+                                    <input type="hidden" name="collection_manager_roles_id">
+                                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Inherit global manager roles</div>
+                                    <div class="ticket-selector__header">
+                                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                        <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                    </div>
+                                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                        <div class="command-hint">Roles will load shortly.</div>
+                                    </div>
+                                </div>
+                            </label>
+                            <div class="menu-options-header">
+                                <h4>Options</h4>
+                                <button type="button" class="menu-action-button menu-action-button--soft" id="ticketMenuOptionAdd">Add option</button>
+                            </div>
+                            <div id="ticketMenuOptions" class="menu-options"></div>
+                            <div class="menu-form-actions">
+                                <button type="button" class="menu-action-button menu-action-button--danger" id="ticketMenuDelete">Delete collection</button>
+                            </div>
+                            <button type="submit" class="visually-hidden" tabindex="-1">Save</button>
+                        </form>
+                    </section>
+                    <section class="menu-preview-card" id="ticketMenuPreview">
+                        <header class="menu-preview-header">
+                            <img id="ticketMenuPreviewAvatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Guild avatar">
+                            <div>
+                                <strong id="ticketMenuPreviewGuildName">Your server</strong>
+                                <span class="menu-preview-meta">Vice Bot ・ just now</span>
+                            </div>
+                        </header>
+                        
+                        <p id="ticketMenuPreviewMessage">Select a menu collection to see how it will appear to members.</p>
+                        <figure class="menu-preview-image">
+                            <img id="ticketMenuPreviewImage" src="/assets/image.png" alt="Preview image">
+                        </figure>
+                        <div class="menu-preview-select-group">
+                            <label>
+                                <span>Preview collection</span>
+                                    <div class="menu-preview-discord-select" id="ticketMenuPreviewCollectionDiscordSelect"></div>
+                                    <select id="ticketMenuPreviewCollection" hidden aria-hidden="true" disabled>
+                                        <option value="">Select a collection</option>
+                                    </select>
+                            </label>
+                            
+                        </div>
+                        <div class="menu-preview-reply hidden" id="ticketMenuPreviewReply">
+                            <span class="menu-preview-reply__author">Vice Bot</span>
+                            <p id="ticketMenuPreviewReplyText">Thanks! We will reply in a new private channel.</p>
+                            <div class="menu-preview-option-select">
+                                <span id="ticketMenuPreviewOptionLabel">Preview option</span>
+                                <div class="menu-preview-discord-select" id="ticketMenuPreviewDiscordSelect" aria-labelledby="ticketMenuPreviewOptionLabel"></div>
+                                <select id="ticketMenuPreviewOption" hidden aria-hidden="true">
+                                    <option value="">Select a collection first</option>
+                                </select>
+                            </div>
+                           
+                        </div>
+                    </section>
+                </div>
+                <div class="changes-bar" data-menu-change-bar aria-hidden="true">
+                    <span class="changes-bar__text">Apply menu changes?</span>
+                    <div class="changes-bar__actions">
+                        <button type="button" class="changes-bar__button secondary" data-menu-change-cancel>Cancel</button>
+                        <button type="button" class="changes-bar__button primary" data-menu-change-save>Save changes</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ticket-panel hidden" id="ticket-buttons" data-ticket-panel-content="buttons">
+                <section class="menu-collections-board">
+                    <div class="menu-collections-header">
+                        <div>
+                            <h2>Button Collections</h2>
+                            <p>Create interactive panels that open tickets with a single click.</p>
+                        </div>
+                        <button type="button" class="menu-action-button" id="ticketButtonAdd">New collection</button>
+                    </div>
+                    <div class="menu-collections-tips">
+                        <div>
+                            <strong>Channel-specific buttons</strong>
+                            <p>Route tickets to the right categories with per-button overrides.</p>
+                        </div>
+                        <div>
+                            <strong>Clear copy</strong>
+                            <p>Use the inferior message to summarize expectations once a ticket opens.</p>
+                        </div>
+                    </div>
+                    <div id="ticketButtonList" class="menu-collection-grid">
+                        <div class="empty-state">No button collections yet. Start by creating your first panel.</div>
+                    </div>
+                </section>
+                <div class="menu-workspace">
+                    <section class="menu-editor-card" id="ticketButtonEditor">
+                        <header class="menu-editor-card__header">
+                            <div>
+                                <h3 id="ticketButtonEditorTitle">Create button collection</h3>
+                                <p id="ticketButtonEditorSubtitle">Define the buttons and their destinations.</p>
+                            </div>
+                            <div class="menu-editor-hint">
+                                <span>Button counts update from live ticket usage.</span>
+                            </div>
+                        </header>
+                        <form id="ticketButtonForm">
+                            <input type="hidden" name="collection_id">
+                            <div class="form-field form-field--inline" data-button-name-row>
+                                <label class="form-field__block button-form-name-card">
+                                    <span>Collection name</span>
+                                    <input type="text" name="name" required>
+                                </label>
+                                <label class="button-form-toggle embed-switch" data-button-form-toggle title="Require members to fill out the form before these buttons create a ticket.">
+                                    <div class="button-form-toggle__text">
+                                        <span class="button-form-toggle__title">Form system</span>
+                                        <small class="button-form-toggle__hint">Members must complete the form before these buttons open a ticket.</small>
+                                    </div>
+                                    <div class="button-form-toggle__control">
+                                        <span class="button-toggle">
+                                            <input type="checkbox" name="form_system" class="button-toggle__input" aria-label="Toggle form system for this button collection">
+                                            <span class="button-toggle__visual" aria-hidden="true">
+                                                <span class="button-toggle__thumb"></span>
+                                            </span>
+                                        </span>
+                                        <span class="embed-switch__status" data-button-form-toggle-status aria-live="polite" aria-atomic="true">Disabled</span>
+                                    </div>
+                                </label>
+                            </div>
+                            <label class="form-field">
+                                <span style="margin-top: 22px;">Ticket system override</span>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="button-collection" data-selector-field="ticket_system" data-selector-type="ticket-system" data-selector-mode="single" data-selector-placeholder="Follow global ticket system">
+                                    <input type="hidden" name="ticket_system">
+                                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global ticket system</div>
+                                    <div class="ticket-selector__header">
+                                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search ticket systems" autocomplete="off">
+                                        <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                                    </div>
+                                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                        <div class="command-hint">Ticket systems will appear here shortly.</div>
+                                    </div>
+                                </div>
+                                <small class="field-hint">Choose how tickets behave when a member presses a button. Leave on the default option to inherit the global behaviour.</small>
+                            </label>
+                            <label class="form-field">
+                                <span style="margin-top: 22px;">Manager roles (optional)</span>
+                                <small class="field-hint">Leave empty to inherit the global manager roles. Otherwise, only these roles can close, delete, or award points for tickets opened through this panel.</small>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="button-collection" data-selector-field="manager_roles_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Inherit global manager roles">
+                                    <input type="hidden" name="manager_roles_id">
+                                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Inherit global manager roles</div>
+                                    <div class="ticket-selector__header">
+                                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                        <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                    </div>
+                                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                        <div class="command-hint">Roles will load shortly.</div>
+                                    </div>
+                                </div>
+                            </label>
+                            <div class="menu-options-header">
+                                <h4>Buttons</h4>
+                                <button type="button" class="menu-action-button menu-action-button--soft" id="ticketButtonOptionAdd">Add button</button>
+                            </div>
+                            <div id="ticketButtonOptions" class="menu-options"></div>
+                            <div class="menu-form-actions">
+                                <button type="button" class="menu-action-button menu-action-button--danger" id="ticketButtonDelete">Delete collection</button>
+                            </div>
+                            <button type="submit" class="visually-hidden" tabindex="-1">Save</button>
+                        </form>
+                    </section>
+                    <section class="menu-preview-card" id="ticketButtonPreview">
+                        <header class="menu-preview-header">
+                            <img id="ticketButtonPreviewAvatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Guild avatar">
+                            <div>
+                                <strong id="ticketButtonPreviewGuildName">Your server</strong>
+                                <span class="menu-preview-meta">Vice Bot ・ just now</span>
+                            </div>
+                        </header>
+                        <p id="ticketButtonPreviewMessage">Select a button collection to see how it will appear to members.</p>
+                        <figure class="menu-preview-image">
+                            <img id="ticketButtonPreviewImage" src="/assets/image.png" alt="Preview image">
+                        </figure>
+
+                        <div class="button-preview-actions" id="ticketButtonPreviewActions"></div>
+                        <div class="menu-preview-reply hidden" id="ticketButtonPreviewReply">
+                            <span class="menu-preview-reply__author">Vice Bot</span>
+                            <div id="ticketButtonPreviewReplyText">Thanks! We will reply in a new private channel.</div>
+                            <div id="ticketButtonPreviewInferior" class="button-preview-inferior"></div>
+                        </div>
+                    </section>
+                </div>
+                <div class="changes-bar" data-button-change-bar aria-hidden="true">
+                    <span class="changes-bar__text">Apply button changes?</span>
+                    <div class="changes-bar__actions">
+                        <button type="button" class="changes-bar__button secondary" data-button-change-cancel>Cancel</button>
+                        <button type="button" class="changes-bar__button primary" data-button-change-save>Save changes</button>
+                    </div>
+                </div>
+            </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" integrity="sha384-Sse/HDqcypGpyTDpvZOJNnG0TT3feGQUkF9H+mnRvic+LjR+K1NhTt8f51KIQ3v3" crossorigin="anonymous" data-chartjs="true"></script>
+    <script type="module" src="/static/ticket-dashboard.js"></script>
+</body>
+</html>
+

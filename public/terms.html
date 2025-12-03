@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vice Store • Terms & Rules</title>
+    <link rel="icon" type="image/png" href="/assets/vicelogo.png">
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body data-route="legal">
+    <header class="topbar">
+        <div class="topbar-left">
+            <a href="/" class="brand-link" aria-label="Vice Store home">
+                <span class="brand-mark"></span>
+                <div class="brand-copy">
+                    <span class="brand-name">Vice Store</span>
+                    <span class="brand-subtitle">Policy Center</span>
+                </div>
+            </a>
+        </div>
+        <div class="topbar-right">
+            <a class="ghost-link" href="/">Back to home</a>
+
+        </div>
+    </header>
+
+    <main class="legal">
+        <section class="legal-hero">
+            <p class="eyebrow">Terms & Rules</p>
+            <h1>Stay secure, stay compliant.</h1>
+            <p>These terms outline how you can access the Vice Store dashboard, automate systems inside your guild, and interact with saved ticket data. Read them carefully—continuing to use the service means you agree to every clause.</p>
+            <div class="legal-hero__meta">
+                <span>Last updated: <strong>December 3, 2025</strong></span>
+                <span>Applies to all Vice Store bots & dashboards</span>
+            </div>
+        </section>
+
+        <section class="legal-grid">
+            <article>
+                <h2>1. Account & Access</h2>
+                <ul>
+                    <li>You must authenticate via Discord OAuth and belong to a guild that granted Vice Store access.</li>
+                    <li>Only owners or delegated managers may manage billing, subscriptions, or bot invites.</li>
+                    <li>You are responsible for safeguarding session cookies and any exported ticket data.</li>
+                </ul>
+            </article>
+            <article>
+                <h2>2. Platform Usage</h2>
+                <ul>
+                    <li>Do not attempt to decompile, scrape, or overload the dashboard or API endpoints.</li>
+                    <li>Respect rate limits when exporting tickets or requesting analytics snapshots.</li>
+                    <li>Feature toggles (log delivery, feedback prompts, etc.) must not be used to bypass Discord Terms of Service.</li>
+                </ul>
+            </article>
+            <article>
+                <h2>3. Data Handling</h2>
+                <ul>
+                    <li>Saved logs inherit the privacy of the originating guild; only share links with members who have the necessary Discord roles.</li>
+                    <li>Feedback data may contain personal information. Store exports securely and delete them when no longer required.</li>
+                    <li>Vice Store may revoke access if suspicious sharing behavior is detected.</li>
+                </ul>
+            </article>
+            <article>
+                <h2>4. Enforcement</h2>
+                <ul>
+                    <li>Breaking any rule may result in ticket suspension, dashboard lockout, or bot removal.</li>
+                    <li>Critical violations (phishing, malware, harassment) are reported directly to Discord Trust & Safety.</li>
+                    <li>Appeals can be filed through the Vice Store support server within 14 days of an action.</li>
+                </ul>
+            </article>
+        </section>
+
+        <section class="rules">
+            <div class="rules__intro">
+                <h2>Ticket room etiquette</h2>
+                <p>These practical rules keep every support conversation respectful and easy to audit.</p>
+            </div>
+            <div class="rules__grid">
+                <article class="rule-card">
+                    <h3>No spam or self-promo</h3>
+                    <p>Ticket channels exist to solve issues. Advertising outside approved macros is prohibited.</p>
+                </article>
+                <article class="rule-card">
+                    <h3>Respect escalation paths</h3>
+                    <p>Only ping the manager roles configured for that panel. Abuse of @everyone/@here leads to instant removal.</p>
+                </article>
+                <article class="rule-card">
+                    <h3>Protect private data</h3>
+                    <p>Never paste passwords, tokens, or payment details. Use redacted screenshots whenever possible.</p>
+                </article>
+                <article class="rule-card">
+                    <h3>Archive responsibly</h3>
+                    <p>Logs shared outside the guild must honor local privacy laws and server-specific NDA requirements.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="legal-cta">
+            <div>
+                <h2>Need a custom policy?</h2>
+                <p>Contact the Vice Store team to request data processing agreements (DPA), bespoke SLAs, or enterprise onboarding.</p>
+            </div>
+            <a class="button-link" href="https://discord.gg/GhaMtP9YaK" target="_blank" rel="noopener">Talk to support</a>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <p>© <span data-current-year></span> Vice Store. All rights reserved.</p>
+        <nav class="site-footer__links">
+            <a href="/terms" aria-current="page">Terms &amp; Rules</a>
+            <a href="/" >Home</a>
+        </nav>
+    </footer>
+
+    <script>
+        const yearTargets = document.querySelectorAll('[data-current-year]');
+        yearTargets.forEach((el) => {
+            el.textContent = new Date().getFullYear();
+        });
+    </script>
+</body>
+</html>

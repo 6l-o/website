@@ -11,7 +11,7 @@ const {
 } = require('../lib/discordApi');
 const { getAssignmentForGuild } = require('./botTokenService');
 
-const MAX_EMBED_BUILDERS = 8;
+const MAX_EMBED_BUILDERS = 16;
 const MAX_BUTTONS = 5;
 const MAX_SELECT_MENUS = 3;
 const MAX_SELECT_OPTIONS = 25;

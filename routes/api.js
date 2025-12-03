@@ -42,9 +42,37 @@ const {
     deleteGuildEmbedBuilder,
     sendEmbedBuilderToChannel
 } = require('../services/embedBuilderService');
+const {
+    getTicketOverview,
+    getTicketAnalytics,
+    getMenuInsights,
+    getMenuCollections,
+    createMenuCollection,
+    updateMenuCollection,
+    deleteMenuCollection,
+    getButtonCollections,
+    createButtonCollection,
+    updateButtonCollection,
+    deleteButtonCollection,
+    getTicketSettings,
+    updateTicketSettings
+} = require('../services/ticketDashboardService');
+const { getTicketGuilds, assertTicketGuildAccess } = require('../services/ticketSubscriptionService');
+const { listTickets, exportTicketsExcel } = require('../services/ticketTableService');
+const { listAdminStats, listAdminFeedback } = require('../services/adminStatsService');
 const { invalidateAllowedUsersCache } = require('../config/allowedUsers');
 
 const router = express.Router();
+
+async function ensureTicketGuildAccess(req, res, guildId) {
+    const access = await assertTicketGuildAccess(req.user, guildId);
+    if (!access) {
+        res.status(403).json({ error: 'Forbidden' });
+        return null;
+    }
+    return access;
+}
+
 
 router.get('/me', (req, res) => {
     const user = req.user;
@@ -62,6 +90,436 @@ router.get('/guilds', async (req, res, next) => {
         const guilds = await getAccessibleGuilds(req.user);
         res.json({ guilds });
     } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/tickets/guilds', async (req, res, next) => {
+    try {
+        const guilds = await getTicketGuilds(req.user);
+        res.json({ guilds });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/overview', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const overview = await getTicketOverview(guildId);
+        res.json({ overview });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/analytics', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        const { range } = req.query;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const analytics = await getTicketAnalytics(guildId, range);
+        res.json({ analytics });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/menu-insights', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        const { menuCollectionId, interactionType } = req.query;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+        if (!menuCollectionId) {
+            return res.status(400).json({ error: 'menuCollectionId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const summary = await getMenuInsights(guildId, menuCollectionId, interactionType);
+        res.json({ summary });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/admin-stats', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const settings = await getTicketSettings(guildId);
+        const supportRoles = Array.isArray(settings?.support_id) ? settings.support_id : [];
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 12, 1), 50);
+        const payload = await listAdminStats({
+            guildId,
+            range: req.query.range || null,
+            limit,
+            supportRoleIds: supportRoles,
+            interactionFilter: {
+                interactionType: req.query.interactionType || null,
+                collectionId: req.query.collectionId || null,
+                optionId: req.query.optionId || null
+            }
+        });
+
+        res.json(payload);
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/admin-stats/:adminId/feedback', async (req, res, next) => {
+    try {
+        const { guildId, adminId } = req.params;
+        if (!guildId || !adminId) {
+            return res.status(400).json({ error: 'guildId and adminId are required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 50);
+        const range = req.query.range || null;
+
+        const payload = await listAdminFeedback({
+            guildId,
+            adminId,
+            page,
+            limit,
+            range
+        });
+
+        res.json(payload);
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/list', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const data = await listTickets({
+            guildId,
+            search: req.query.search || undefined,
+            status: req.query.status || undefined,
+            menuCollectionId: req.query.menuCollectionId || undefined,
+            menuOptionId: req.query.menuOptionId || undefined,
+            buttonCollectionId: req.query.buttonCollectionId || undefined,
+            buttonOptionId: req.query.buttonOptionId || undefined,
+            page: req.query.page || 1,
+            limit: req.query.limit || 20,
+            sort: req.query.sort || 'createdAt'
+        });
+
+        res.json(data);
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/export', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const { filename, buffer } = await exportTicketsExcel({
+            guildId,
+            range: req.query.range || undefined,
+            search: req.query.search || undefined,
+            status: req.query.status || undefined,
+            menuCollectionId: req.query.menuCollectionId || undefined,
+            menuOptionId: req.query.menuOptionId || undefined,
+            buttonCollectionId: req.query.buttonCollectionId || undefined,
+            buttonOptionId: req.query.buttonOptionId || undefined
+        });
+
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        if (Buffer.isBuffer(buffer)) {
+            res.setHeader('Content-Length', buffer.length);
+        }
+
+        return res.send(buffer);
+    } catch (error) {
+        return next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/menu-collections', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await getMenuCollections(guildId);
+        res.json({ collections });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.post('/guild/:guildId/tickets/menu-collections', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await createMenuCollection(guildId, req.body || {});
+        res.status(201).json({ collections });
+    } catch (error) {
+        if (/required|invalid|name/i.test(error.message || '')) {
+            return res.status(400).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/tickets/menu-collections/:collectionId', async (req, res, next) => {
+    try {
+        const { guildId, collectionId } = req.params;
+        if (!guildId || !collectionId) {
+            return res.status(400).json({ error: 'guildId and collectionId are required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await updateMenuCollection(guildId, collectionId, req.body || {});
+        res.json({ collections });
+    } catch (error) {
+        if (/not found|required|invalid/i.test(error.message || '')) {
+            return res.status(400).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.delete('/guild/:guildId/tickets/menu-collections/:collectionId', async (req, res, next) => {
+    try {
+        const { guildId, collectionId } = req.params;
+        if (!guildId || !collectionId) {
+            return res.status(400).json({ error: 'guildId and collectionId are required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await deleteMenuCollection(guildId, collectionId);
+        res.json({ collections });
+    } catch (error) {
+        if (/not found/i.test(error.message || '')) {
+            return res.status(404).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/button-collections', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await getButtonCollections(guildId);
+        res.json({ collections });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.post('/guild/:guildId/tickets/button-collections', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await createButtonCollection(guildId, req.body || {});
+        res.status(201).json({ collections });
+    } catch (error) {
+        if (/required|invalid|name/i.test(error.message || '')) {
+            return res.status(400).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/tickets/button-collections/:collectionId', async (req, res, next) => {
+    try {
+        const { guildId, collectionId } = req.params;
+        if (!guildId || !collectionId) {
+            return res.status(400).json({ error: 'guildId and collectionId are required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await updateButtonCollection(guildId, collectionId, req.body || {});
+        res.json({ collections });
+    } catch (error) {
+        if (/not found|required|invalid/i.test(error.message || '')) {
+            return res.status(400).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.delete('/guild/:guildId/tickets/button-collections/:collectionId', async (req, res, next) => {
+    try {
+        const { guildId, collectionId } = req.params;
+        if (!guildId || !collectionId) {
+            return res.status(400).json({ error: 'guildId and collectionId are required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const collections = await deleteButtonCollection(guildId, collectionId);
+        res.json({ collections });
+    } catch (error) {
+        if (/not found/i.test(error.message || '')) {
+            return res.status(404).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/resources', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const resources = await getGuildResources(guildId);
+        res.json({ resources });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/settings', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const settings = await getTicketSettings(guildId);
+        res.json({ settings });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/tickets/settings', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const settings = await updateTicketSettings(guildId, req.body || {});
+        res.json({ success: true, settings });
+    } catch (error) {
+        if (error.statusCode === 400) {
+            return res.status(400).json({ error: error.message });
+        }
         next(error);
     }
 });
