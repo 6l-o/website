@@ -24,7 +24,7 @@ if (guildId && params.has('guildId')) {
         window.history.replaceState(null, '', cleanPath);
     }
 }
-
+ 
 const ticketSidebar = document.getElementById('ticketSidebar');
 const ticketBack = document.getElementById('ticketBack');
 const guildAvatar = document.getElementById('ticketGuildAvatar');
@@ -81,6 +81,9 @@ const ticketSettingsForm = document.getElementById('ticketSettingsForm');
 const ticketSettingsStatus = document.getElementById('ticketSettingsStatus');
 const ticketOwnersInput = document.getElementById('ticketOwnerIds');
 const ticketOwnerSave = document.getElementById('ticketOwnerSave');
+const ticketOwnerGuardToggle = document.getElementById('ticketOwnerGuardToggle');
+const ticketOwnerGuardStatus = document.getElementById('ticketOwnerGuardStatus');
+const ticketOwnerGuardWarning = document.querySelector('[data-owner-guard-warning]');
 const menuList = document.getElementById('ticketMenuList');
 const menuForm = document.getElementById('ticketMenuForm');
 const menuOptionAdd = document.getElementById('ticketMenuOptionAdd');
@@ -248,6 +251,11 @@ const state = {
     owners: [],
     ticketGuilds: [],
     view: guildId ? 'detail' : 'select',
+    ownerGuardEnabled: false,
+    canEditTickets: true,
+    canToggleOwnerGuard: false,
+    canViewOwnerPanel: false,
+    canManageOwnerPanel: false,
     analyticsView: 'activity',
     adminFilters: {
         page: 1,
@@ -283,6 +291,8 @@ const state = {
         range: ticketTableElements.range?.value || 'week'
     }
 };
+
+syncOwnerGuardUI();
 
 if (menuCollectionEmojiHost) {
     menuCollectionEmojiHost.innerHTML = buildMenuEmojiPickerMarkup('', { name: 'emoji', dataset: 'collection' });
@@ -347,6 +357,7 @@ function resetToGuildSelector(message) {
     state.guild = null;
     state.adminStats = null;
     state.selectedAdminId = null;
+    updateOwnerGuardStateFromOverview(null);
     setDashboardMode('select');
     updateGuildHeader(null);
     if (ticketGuildEmpty && message) {
@@ -382,12 +393,21 @@ function escapeHtml(value = '') {
         .replace(/'/g, '&#39;');
 }
 
+function escapeCssSelector(value) {
+    if (typeof value !== 'string') return '';
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+        return CSS.escape(value);
+    }
+    return value.replace(/([\s!"#$%&'()*+,./:;<=>?@[\]^`{|}~])/g, '\\$1');
+}
+
 function parseIdList(value = '') {
     return value
         .split(/[\s,]+/)
         .map((entry) => entry.trim())
         .filter(Boolean);
 }
+
 
 function generateRandomNumericId(length = 16) {
     const digits = [];
@@ -414,8 +434,123 @@ function joinIdList(list = []) {
     return list.join(', ');
 }
 
+function isOwnerGuardEnabled() {
+    return Boolean(state.ownerGuardEnabled);
+}
+
+function isOwnerGuardLocked() {
+    return !state.canManageOwnerPanel;
+}
+
+function clearOwnerGuardWarning() {
+    if (!ticketOwnerGuardWarning) return;
+    ticketOwnerGuardWarning.textContent = '';
+    ticketOwnerGuardWarning.classList.add('hidden');
+}
+
+function showOwnerGuardWarning(message = 'Owner guard is enabled. Only the server owner or subscription owner can make changes.') {
+    const warningText = message || 'Owner guard is enabled. Only the server owner or subscription owner can make changes.';
+    if (!ticketOwnerGuardWarning || !state.canViewOwnerPanel) {
+        window.alert(warningText);
+        return;
+    }
+    ticketOwnerGuardWarning.textContent = warningText;
+    ticketOwnerGuardWarning.classList.remove('hidden');
+}
+
+function showOwnerPanelRestrictedMessage(message = '403 · Only the server owner or subscription owner can access the Ticket Owners panel.') {
+    showOwnerGuardWarning(message);
+}
+
+function syncOwnerGuardUI() {
+    const guardEnabled = isOwnerGuardEnabled();
+    const canViewOwners = Boolean(state.canViewOwnerPanel);
+    const canManageOwners = Boolean(state.canManageOwnerPanel);
+    const locked = !canManageOwners;
+    const ownerPanel = document.getElementById('ticket-owners');
+    const ownerTab = document.querySelector('[data-ticket-panel="owners"]');
+    if (!canViewOwners) {
+        ownerPanel?.classList.add('hidden');
+        ownerTab?.setAttribute('hidden', 'hidden');
+    } else {
+        ownerPanel?.classList.remove('hidden');
+        ownerTab?.removeAttribute('hidden');
+    }
+    if (ticketOwnerGuardToggle) {
+        ticketOwnerGuardToggle.checked = guardEnabled;
+        ticketOwnerGuardToggle.disabled = !state.canToggleOwnerGuard;
+    }
+    if (ticketOwnerGuardStatus) {
+        ticketOwnerGuardStatus.textContent = guardEnabled ? 'Owner guard enabled' : 'Owner guard disabled';
+        ticketOwnerGuardStatus.classList.toggle('is-enabled', guardEnabled);
+    }
+    if (locked && canViewOwners) {
+        if (ticketOwnerGuardWarning && !ticketOwnerGuardWarning.textContent) {
+            showOwnerGuardWarning();
+        }
+    } else {
+        clearOwnerGuardWarning();
+    }
+    if (ticketOwnersInput) {
+        const readOnly = locked;
+        ticketOwnersInput.readOnly = readOnly;
+        ticketOwnersInput.classList.toggle('is-readonly', readOnly);
+    }
+}
+
+function requireTicketEditPermission(actionLabel = 'perform this action') {
+    if (!isOwnerGuardEnabled()) {
+        return true;
+    }
+    if (state.canEditTickets) {
+        return true;
+    }
+    showOwnerGuardWarning(`Owner guard is enabled. Only the server owner or subscription owner can ${actionLabel}.`);
+    return false;
+}
+
+function requireOwnerPanelPermission(actionLabel = 'manage ticket owners') {
+    if (state.canManageOwnerPanel) {
+        return true;
+    }
+    showOwnerPanelRestrictedMessage(`Only the server owner or subscription owner can ${actionLabel}.`);
+    return false;
+}
+
+function updateOwnerGuardStateFromOverview(overview) {
+    if (!overview) {
+        state.ownerGuardEnabled = false;
+        state.canEditTickets = true;
+        state.canToggleOwnerGuard = false;
+        state.canViewOwnerPanel = false;
+        state.canManageOwnerPanel = false;
+        syncOwnerGuardUI();
+        return;
+    }
+    state.ownerGuardEnabled = Boolean(overview?.settings?.owner_guard);
+    const permissions = overview?.permissions || {};
+    state.canEditTickets = permissions.canEditTickets !== false;
+    state.canToggleOwnerGuard = permissions.canToggleOwnerGuard === true;
+    state.canViewOwnerPanel = permissions.canViewOwnerPanel === true;
+    state.canManageOwnerPanel = permissions.canManageOwnerPanel === true;
+    syncOwnerGuardUI();
+}
+
+function applyOwnerGuardFromSettings(settings) {
+    if (!settings) return;
+    state.ownerGuardEnabled = Boolean(settings.owner_guard);
+    if (state.overview && state.overview.settings) {
+        state.overview.settings.owner_guard = state.ownerGuardEnabled;
+    }
+    syncOwnerGuardUI();
+}
+
 function setActivePanel(panel) {
     if (state.view !== 'detail') return;
+    if (panel === 'owners' && !state.canViewOwnerPanel) {
+        showOwnerPanelRestrictedMessage();
+        return;
+    }
     ticketNavButtons.forEach((button) => {
         button.classList.toggle('active', button.dataset.ticketPanel === panel);
     });
@@ -566,7 +701,7 @@ function renderTicketGuilds() {
     }
     ticketGuildEmpty?.classList.add('hidden');
     ticketGuildList.innerHTML = filtered.map((guild) => `
-        <article class="ticket-guild-card" data-ticket-guild="${guild.id}" role="button" tabindex="0">
+        <article class="ticket-guild-card" data-ticket-guild="${guild.id}" data-bot="${guild.botInGuild === false ? 'false' : 'true'}" role="button" tabindex="0">
             <header>
                 <img src="${buildGuildIconUrl(guild.id, guild.icon)}" alt="${escapeHtml(guild.name)} icon" loading="lazy">
                 <div class="ticket-guild-card__meta">
@@ -577,10 +712,13 @@ function renderTicketGuilds() {
             <div class="ticket-guild-card__badges">
                 <span class="info-tag">${escapeHtml(guild.plan || 'Ticket')}</span>
                 ${guild.status ? `<span class="info-tag">${escapeHtml(guild.status)}</span>` : ''}
+                ${guild.botInGuild === false ? '<span class="info-tag danger">Bot missing</span>' : ''}
                 ${guild.expiresAt ? `<span class="info-tag">Expires ${new Date(guild.expiresAt).toLocaleDateString()}</span>` : ''}
             </div>
             <div class="ticket-guild-card__actions">
-                <button type="button">Open dashboard</button>
+                ${guild.botInGuild === false
+        ? '<button type="button" class="secondary" data-action="invite-bot">Invite bot</button>'
+        : '<button type="button" data-action="open-dashboard">Open dashboard</button>'}
                 <button type="button" class="secondary" data-action="copy-guild-id" data-guild-id="${guild.id}">Copy ID</button>
             </div>
         </article>
@@ -627,16 +765,38 @@ ticketGuildSearch?.addEventListener('input', (event) => {
 });
 
 ticketGuildList?.addEventListener('click', (event) => {
-    const copyButton = event.target.closest('[data-action="copy-guild-id"]');
-    if (copyButton) {
-        const id = copyButton.dataset.guildId;
-        if (id) navigator.clipboard?.writeText(id).catch(() => {});
+    const actionButton = event.target.closest('[data-action]');
+    const card = event.target.closest('[data-ticket-guild]');
+    const targetGuildId = card?.getAttribute('data-ticket-guild');
+
+    if (actionButton) {
+        const action = actionButton.dataset.action;
+        if (action === 'copy-guild-id') {
+            const id = actionButton.dataset.guildId || targetGuildId;
+            if (id) {
+                navigator.clipboard?.writeText(id).catch(() => {});
+            }
+            return;
+        }
+        if (!targetGuildId) {
+            return;
+        }
+        if (action === 'invite-bot') {
+            window.location.href = `/invite/${encodeURIComponent(targetGuildId)}`;
+            return;
+        }
+        if (action === 'open-dashboard') {
+            window.location.href = `/dashboard/tickets/${encodeURIComponent(targetGuildId)}`;
+            return;
+        }
+    }
+
+    if (!card || !targetGuildId) return;
+    const botConnected = card.getAttribute('data-bot') !== 'false';
+    if (!botConnected) {
+        window.location.href = `/invite/${encodeURIComponent(targetGuildId)}`;
         return;
     }
-    const card = event.target.closest('[data-ticket-guild]');
-    if (!card) return;
-    const targetGuildId = card.getAttribute('data-ticket-guild');
-    if (!targetGuildId) return;
     window.location.href = `/dashboard/tickets/${encodeURIComponent(targetGuildId)}`;
 });
 
@@ -647,7 +807,11 @@ ticketGuildList?.addEventListener('keydown', (event) => {
     event.preventDefault();
     const targetGuildId = card.getAttribute('data-ticket-guild');
     if (!targetGuildId) return;
-    window.location.href = `/dashboard/tickets/${encodeURIComponent(targetGuildId)}`;
+    const botConnected = card.getAttribute('data-bot') !== 'false';
+    const targetUrl = botConnected
+        ? `/dashboard/tickets/${encodeURIComponent(targetGuildId)}`
+        : `/invite/${encodeURIComponent(targetGuildId)}`;
+    window.location.href = targetUrl;
 });
 
 function updateGuildHeader(guild) {
@@ -812,7 +976,7 @@ function buildActiveFilterChips(menuCollection, menuOption, buttonCollection, bu
 
 function setTicketTableMessage(message) {
     if (!ticketTableElements.body) return;
-    ticketTableElements.body.innerHTML = `<tr><td colspan="7">${escapeHtml(message)}</td></tr>`;
+    ticketTableElements.body.innerHTML = `<tr><td colspan="8">${escapeHtml(message)}</td></tr>`;
 }
 
 function getTicketFilterMenuCollection() {
@@ -1854,10 +2018,18 @@ function buildAdminFeedbackRow(entry) {
     const selectionCopy = (() => {
         const collection = entry?.collectionName;
         const option = entry?.optionLabel;
-        if (!collection && !option) {
+        const sourceType = entry?.sourceType === 'button'
+            ? 'Button panel'
+            : entry?.sourceType === 'menu'
+                ? 'Menu dropdown'
+                : null;
+        if (!collection && !option && !sourceType) {
             return '<span class="muted">—</span>';
         }
         const lines = [];
+        if (sourceType) {
+            lines.push(`<span class="badge subtle">${escapeHtml(sourceType)}</span>`);
+        }
         if (collection) {
             lines.push(`<strong>${escapeHtml(collection)}</strong>`);
         }
@@ -2241,7 +2413,7 @@ function populateButtonForm(collection) {
 function renderButtonOptions(options = []) {
     if (!buttonOptionsContainer) return;
     const optionCount = Array.isArray(options) ? options.length : 0;
-    const normalizedOptions = optionCount ? options : [{ label: '', description: '', style: 'Secondary', emoji: '', category: '', roles: [], logchannel: '', inferiorContent: '', internalImage: '', count: 0 }];
+    const normalizedOptions = optionCount ? options : [{ label: '', description: '', style: 'Secondary', emoji: '', category: '', roles: [], logchannel: '', inferiorContent: '', internalImage: '', ticket_name: '', claim_ticket_name: '', close_ticket_name: '', count: 0 }];
     destroyTicketSelectors(buttonOptionsContainer);
     buttonOptionsContainer.innerHTML = normalizedOptions.map((option, index) => {
         const roles = Array.isArray(option.roles) ? option.roles : [];
@@ -2256,6 +2428,7 @@ function renderButtonOptions(options = []) {
         return `
         <div class="menu-option-row" data-button-option-id="${escapeHtml(option.id || '')}" data-option-count="${ticketsOpened}" data-option-index="${index}">
             <input type="hidden" data-field="internalImage" value="${escapeHtml(option.internalImage || '')}">
+            ${renderTicketDisplayControls(option)}
             <div class="menu-option-grid">
                 <label>
                     <span>Label</span>
@@ -2324,6 +2497,21 @@ function renderButtonOptions(options = []) {
                 <span>Inferior content</span>
                 <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
             </label>
+            <label class="form-field">
+                <span>Ticket name template (optional)</span>
+                <small class="field-hint">Supports {reason}, {user}, {count}.</small>
+                <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
+            </label>
+            <label class="form-field">
+                <span>Claim name template (optional)</span>
+                <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
+                <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
+            </label>
+            <label class="form-field">
+                <span>Close name template (optional)</span>
+                <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
+                <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
+            </label>
             ${buildOptionToggleRow(option)}
             <div class="menu-option-actions">
                 <button type="button" class="menu-action-button menu-action-button--danger" data-action="remove-button-option">Remove</button>
@@ -2363,6 +2551,10 @@ function extractButtonOptionFromRow(row) {
     const rolesField = row.querySelector('input[data-field="roles"]');
     const feedbackToggle = row.querySelector('input[data-field="sendFeedback"]');
     const logToggle = row.querySelector('input[data-field="sendLog"]');
+    const displayTypeInput = row.querySelector('input[data-field="displayType"]');
+    const embedInput = row.querySelector('input[data-field="embed"]');
+    const displayType = displayTypeInput?.value === 'embed' ? 'embed' : 'image';
+    const embed = displayType === 'embed' ? parseTicketEmbed(embedInput?.value) : null;
     return {
         id: row.dataset.buttonOptionId || undefined,
         label: getValue('[data-field="label"]'),
@@ -2372,8 +2564,13 @@ function extractButtonOptionFromRow(row) {
         category: getValue('input[data-field="category"]'),
         roles: parseRoleFieldValue(rolesField?.value || '[]'),
         logchannel: getValue('input[data-field="logchannel"]'),
+        displayType,
+        embed,
         inferiorContent: getValue('[data-field="inferiorContent"]'),
         internalImage: getValue('[data-field="internalImage"]'),
+        ticket_name: getValue('[data-field="ticket_name"]'),
+        claim_ticket_name: getValue('[data-field="claim_ticket_name"]'),
+        close_ticket_name: getValue('[data-field="close_ticket_name"]'),
         sendFeedback: feedbackToggle ? feedbackToggle.checked : true,
         sendLog: logToggle ? logToggle.checked : true,
         count: Number(row.dataset.optionCount) || 0
@@ -2397,6 +2594,8 @@ function mapButtonOptionsForSave(options = []) {
         const normalizedRoles = Array.isArray(option.roles) ? option.roles.map((role) => String(role)).filter(Boolean) : [];
         const normalizedCategory = option.category?.trim() || '';
         const normalizedLogChannel = option.logchannel?.trim() || '';
+        const displayType = option.displayType === 'embed' ? 'embed' : 'image';
+        const embed = displayType === 'embed' ? normalizeTicketEmbed(option.embed) : null;
         return {
             id: option.id || generateRandomNumericId(),
             label,
@@ -2406,8 +2605,13 @@ function mapButtonOptionsForSave(options = []) {
             roles: normalizedRoles,
             category: normalizedCategory || null,
             logchannel: normalizedLogChannel || null,
+            displayType,
+            embed,
             inferiorContent: inferiorContent || null,
             internalImage: internalImage || null,
+            ticket_name: option.ticket_name?.trim() ? option.ticket_name.trim() : null,
+            claim_ticket_name: option.claim_ticket_name?.trim() ? option.claim_ticket_name.trim() : null,
+            close_ticket_name: option.close_ticket_name?.trim() ? option.close_ticket_name.trim() : null,
             sendFeedback: option.sendFeedback === false ? false : true,
             sendLog: option.sendLog === false ? false : true,
             count: Number.isFinite(option.count) ? Number(option.count) : 0
@@ -3219,15 +3423,16 @@ function normalizeOwnersValue(value = '') {
 
 function setTicketOwnersDirty(nextDirty) {
     ticketOwnersDirty = Boolean(nextDirty);
+    const locked = isOwnerGuardLocked();
     if (ownersChangeBar) {
-        ownersChangeBar.classList.toggle('active', ticketOwnersDirty);
-        ownersChangeBar.setAttribute('aria-hidden', String(!ticketOwnersDirty));
+        ownersChangeBar.classList.toggle('active', ticketOwnersDirty && !locked);
+        ownersChangeBar.setAttribute('aria-hidden', String(!ticketOwnersDirty || locked));
     }
     if (ticketOwnerSave) {
-        ticketOwnerSave.disabled = !ticketOwnersDirty;
+        ticketOwnerSave.disabled = locked || !ticketOwnersDirty;
     }
     if (ownersChangeCancel) {
-        ownersChangeCancel.disabled = !ticketOwnersDirty;
+        ownersChangeCancel.disabled = locked || !ticketOwnersDirty;
     }
 }
 
@@ -3474,6 +3679,7 @@ function renderTicketTable(data) {
                     <td>${assigned}</td>
                     <td>${statusBadge}</td>
                     <td class="actions">${actions.join(' ') || '—'}</td>
+                    <td>${formatDateTime(ticket.createdAt)}</td>
                     <td>${formatDateTime(ticket.updatedAt)}</td>
                 </tr>
             `;
@@ -4532,11 +4738,205 @@ function buildOptionToggleRow(option) {
         </div>`;
 }
 
+const TICKET_EMBED_FIELD_LIMIT = 25;
+const TICKET_EMBED_COLOR_FALLBACK = '#2f3136';
+const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
+const TICKET_EMBED_MEDIA_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
+const TICKET_EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
+
+function createEmptyTicketEmbed() {
+    return {
+        enabled: true,
+        title: '',
+        description: '',
+        color: TICKET_EMBED_COLOR_FALLBACK,
+        footerText: '',
+        footerIcon: '',
+        authorName: '',
+        authorIcon: '',
+        thumbnail: '',
+        image: '',
+        fields: []
+    };
+}
+
+function normalizeTicketEmbed(rawEmbed) {
+    const base = createEmptyTicketEmbed();
+    const embed = rawEmbed && typeof rawEmbed === 'object' ? rawEmbed : {};
+    const safeColor = /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
+        ? embed.color.startsWith('#') ? embed.color : `#${embed.color}`
+        : TICKET_EMBED_COLOR_FALLBACK;
+
+    base.enabled = embed.enabled !== false;
+    base.title = typeof embed.title === 'string' ? embed.title : '';
+    base.description = typeof embed.description === 'string' ? embed.description : '';
+    base.color = safeColor;
+    base.footerText = typeof embed.footerText === 'string' ? embed.footerText : '';
+    base.footerIcon = typeof embed.footerIcon === 'string' ? embed.footerIcon : '';
+    base.authorName = typeof embed.authorName === 'string' ? embed.authorName : '';
+    base.authorIcon = typeof embed.authorIcon === 'string' ? embed.authorIcon : '';
+    base.thumbnail = typeof embed.thumbnail === 'string' ? embed.thumbnail : '';
+    base.image = typeof embed.image === 'string' ? embed.image : '';
+    base.fields = Array.isArray(embed.fields)
+        ? embed.fields.slice(0, TICKET_EMBED_FIELD_LIMIT).map((field) => ({
+            name: typeof field?.name === 'string' ? field.name : '',
+            value: typeof field?.value === 'string' ? field.value : '',
+            inline: field?.inline === true
+        }))
+        : [];
+    return base;
+}
+
+function parseTicketEmbed(value) {
+    if (!value) return createEmptyTicketEmbed();
+    try {
+        const parsed = JSON.parse(value);
+        return normalizeTicketEmbed(parsed);
+    } catch (error) {
+        return createEmptyTicketEmbed();
+    }
+}
+
+function stringifyTicketEmbed(embed) {
+    try {
+        return JSON.stringify(embed || null);
+    } catch (error) {
+        return '';
+    }
+}
+
+function renderTicketEmbedMediaControl({ field, value, heading, hint = '', buttonLabel = 'Upload image', aspect = 'square', shape = 'square' }) {
+    const previewClasses = ['embed-media-preview'];
+    if (aspect === 'landscape') {
+        previewClasses.push('embed-media-preview--landscape');
+    } else {
+        previewClasses.push('embed-media-preview--square');
+    }
+    if (shape === 'circle') {
+        previewClasses.push('embed-media-preview--circle');
+    }
+
+    const hasValue = Boolean(value);
+    const previewHtml = hasValue
+        ? `<img src="${escapeHtml(value)}" alt="${escapeHtml(heading)}" loading="lazy">`
+        : '<span class="embed-media-preview__placeholder">No image selected</span>';
+
+    return `
+        <div class="embed-media-control" data-ticket-embed-media-field="${escapeHtml(field)}" data-ticket-embed-media-label="${escapeHtml(heading)}">
+            <header class="embed-media-control__header">
+                <span>${escapeHtml(heading)}</span>
+                ${hint ? `<p>${escapeHtml(hint)}</p>` : ''}
+            </header>
+            <div class="embed-media-control__body">
+                <div class="${previewClasses.join(' ')}" data-ticket-embed-media-preview ${hasValue ? '' : 'data-empty'}>
+                    ${previewHtml}
+                </div>
+                <div class="embed-media-control__inputs">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Image URL</span>
+                        <input class="embed-input" type="url" data-ticket-embed-input="${escapeHtml(field)}" value="${escapeHtml(value || '')}" placeholder="https://...">
+                    </label>
+                    <div class="embed-media-actions">
+                        <button type="button" class="embed-media-button" data-ticket-embed-action="trigger-upload" data-ticket-embed-path="${escapeHtml(field)}" data-upload-label="${escapeHtml(buttonLabel)}">${escapeHtml(buttonLabel)}</button>
+                        <button type="button" class="embed-media-button embed-media-button--ghost" data-ticket-embed-action="clear-media" data-ticket-embed-path="${escapeHtml(field)}" ${hasValue ? '' : 'disabled'}>Remove</button>
+                        <input type="file" accept="image/*" data-ticket-embed-upload-input data-ticket-embed-path="${escapeHtml(field)}" hidden>
+                    </div>
+                    <p class="embed-media-feedback" data-ticket-embed-media-feedback></p>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderTicketImageSummary() {
+    return `
+        <div class="ticket-display-summary ticket-display-summary--image">
+            <div>
+                <p class="ticket-display-summary__title">Image mode</p>
+                <p class="ticket-display-summary__hint">Uses the configured internal image for this option. Update the image in ticket assets if you need a custom look.</p>
+            </div>
+        </div>
+    `;
+}
+
+function renderTicketEmbedSummary(embed) {
+    const safe = normalizeTicketEmbed(embed);
+    const title = safe.title || 'Embed title';
+    const description = safe.description || 'Embed description';
+    return `
+        <div class="ticket-display-summary ticket-display-summary--embed">
+            <div class="ticket-display-summary__header">
+                <span class="ticket-display-pill">Embed</span>
+                <button type="button" class="ticket-display-edit" data-action="edit-ticket-embed">Edit embed</button>
+            </div>
+            <div class="ticket-display-preview">
+                <p class="ticket-display-summary__hint">Uses the configured internal Embed for this option. Update the embed in ticket assets if you need a custom look.</p>
+            </div>
+        </div>
+    `;
+} 
+
+function renderTicketDisplayControls(option = {}) {
+    const displayType = option?.displayType === 'embed' ? 'embed' : 'image';
+    const embedValue = stringifyTicketEmbed(normalizeTicketEmbed(option?.embed));
+    return `
+        <div class="ticket-display" data-ticket-display>
+            <input type="hidden" data-field="displayType" value="${displayType}">
+            <input type="hidden" data-field="embed" value='${escapeHtml(embedValue)}'>
+            <div class="ticket-display__toggle" role="group" aria-label="Choose image or embed">
+                <button type="button" class="ticket-display__choice ${displayType === 'image' ? 'is-active' : ''}" data-ticket-display-choice="image">Image</button>
+                <button type="button" class="ticket-display__choice ${displayType === 'embed' ? 'is-active' : ''}" data-ticket-display-choice="embed">Embed</button>
+            </div>
+            <div class="ticket-display__summary" data-ticket-display-summary>
+                ${displayType === 'embed' ? renderTicketEmbedSummary(option?.embed) : renderTicketImageSummary()}
+            </div>
+        </div>
+    `;
+}
+
+function getTicketEmbedFromRow(row) {
+    const embedInput = row?.querySelector('input[data-field="embed"]');
+    return parseTicketEmbed(embedInput?.value || '');
+}
+
+function setTicketEmbedOnRow(row, embed) {
+    const embedInput = row?.querySelector('input[data-field="embed"]');
+    if (embedInput) {
+        embedInput.value = stringifyTicketEmbed(embed || createEmptyTicketEmbed());
+    }
+    updateTicketDisplaySummary(row);
+}
+
+function updateTicketDisplaySummary(row) {
+    if (!row) return;
+    const summary = row.querySelector('[data-ticket-display-summary]');
+    const displayTypeInput = row.querySelector('input[data-field="displayType"]');
+    const displayType = displayTypeInput?.value === 'embed' ? 'embed' : 'image';
+    const embedValue = displayType === 'embed' ? getTicketEmbedFromRow(row) : null;
+    if (summary) {
+        summary.innerHTML = displayType === 'embed' ? renderTicketEmbedSummary(embedValue) : renderTicketImageSummary();
+    }
+    row.querySelectorAll('[data-ticket-display-choice]').forEach((button) => {
+        const choice = button.dataset.ticketDisplayChoice;
+        button.classList.toggle('is-active', choice === displayType);
+    });
+}
+
+function setTicketDisplayType(row, nextType) {
+    if (!row || !nextType) return;
+    const normalized = nextType === 'embed' ? 'embed' : 'image';
+    const input = row.querySelector('input[data-field="displayType"]');
+    if (input) {
+        input.value = normalized;
+    }
+    updateTicketDisplaySummary(row);
+}
+
 function renderMenuOptions(options = []) {
     if (!menuOptionsContainer) return;
     const normalizedOptions = Array.isArray(options) && options.length
         ? options.slice(0, MENU_OPTION_LIMIT)
-        : [{ label: '', value: '', description: '', emoji: '', category: '', roles: [], inferiorContent: '', logchannel: '', count: 0 }];
+        : [{ label: '', value: '', description: '', emoji: '', category: '', roles: [], inferiorContent: '', logchannel: '', ticket_name: '', claim_ticket_name: '', close_ticket_name: '', count: 0 }];
     destroyTicketSelectors(menuOptionsContainer);
     menuOptionsContainer.innerHTML = normalizedOptions.map((option, index) => {
         const roles = Array.isArray(option.roles) ? option.roles : [];
@@ -4544,6 +4944,7 @@ function renderMenuOptions(options = []) {
         return `
         <div class="menu-option-row" data-option-id="${option.id || ''}" data-option-value="${escapeHtml(option.value || '')}" data-option-index="${index}">
             <input type="hidden" data-field="value" value="${escapeHtml(option.value || '')}">
+            ${renderTicketDisplayControls(option)}
             <div class="menu-option-grid">
                 <label>
                     <span>Label</span>
@@ -4607,6 +5008,21 @@ function renderMenuOptions(options = []) {
             <label class="form-field">
                 <span>Inferior content</span>
                 <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
+            </label>
+            <label class="form-field">
+                <span>Ticket name template (optional)</span>
+                <small class="field-hint">Supports {reason}, {user}, {count}.</small>
+                <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
+            </label>
+            <label class="form-field">
+                <span>Claim name template (optional)</span>
+                <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
+                <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
+            </label>
+            <label class="form-field">
+                <span>Close name template (optional)</span>
+                <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
+                <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
             </label>
             ${buildOptionToggleRow(option)}
             <div class="menu-option-actions">
@@ -4778,6 +5194,23 @@ menuOptionsContainer?.addEventListener('click', (event) => {
     handleMenuFormChange();
 });
 
+menuOptionsContainer?.addEventListener('click', (event) => {
+    const choiceButton = event.target.closest('[data-ticket-display-choice]');
+    if (choiceButton) {
+        const row = choiceButton.closest('.menu-option-row');
+        const nextType = choiceButton.dataset.ticketDisplayChoice;
+        setTicketDisplayType(row, nextType);
+        handleMenuFormChange();
+        return;
+    }
+
+    const editButton = event.target.closest('[data-action="edit-ticket-embed"]');
+    if (editButton) {
+        const row = editButton.closest('.menu-option-row');
+        openTicketEmbedModal(row);
+    }
+});
+
 menuForm?.addEventListener('click', (event) => {
     handleMenuEmojiInteractions(event);
 });
@@ -4878,6 +5311,23 @@ buttonOptionsContainer?.addEventListener('click', (event) => {
     handleButtonFormChange();
 });
 
+buttonOptionsContainer?.addEventListener('click', (event) => {
+    const choiceButton = event.target.closest('[data-ticket-display-choice]');
+    if (choiceButton) {
+        const row = choiceButton.closest('.menu-option-row');
+        const nextType = choiceButton.dataset.ticketDisplayChoice;
+        setTicketDisplayType(row, nextType);
+        handleButtonFormChange();
+        return;
+    }
+
+    const editButton = event.target.closest('[data-action="edit-ticket-embed"]');
+    if (editButton) {
+        const row = editButton.closest('.menu-option-row');
+        openTicketEmbedModal(row);
+    }
+});
+
 buttonOptionsContainer?.addEventListener('change', (event) => {
     if (event.target.matches('input[data-field="category"], input[data-field="roles"], input[data-field="logchannel"]')) {
         handleButtonFormChange();
@@ -4908,6 +5358,9 @@ buttonForm?.addEventListener('change', (event) => {
 buttonForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!guildId) return;
+    if (!requireTicketEditPermission('save button collections')) {
+        return;
+    }
     const elements = buttonForm.elements;
     const drafts = collectButtonOptions();
     const creatingNewCollection = !elements.collection_id.value;
@@ -4960,6 +5413,9 @@ buttonForm?.addEventListener('submit', async (event) => {
         renderButtonCollections();
     } catch (error) {
         console.error('[ticket-dashboard] Failed to save button collection', error);
+        if (error?.message && error.message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(error.message);
+        }
     } finally {
         if (buttonChangeSave) {
             buttonChangeSave.disabled = false;
@@ -4984,6 +5440,9 @@ buttonChangeCancel?.addEventListener('click', (event) => {
 
 buttonDeleteButton?.addEventListener('click', async () => {
     if (!guildId || !state.selectedButtonCollectionId) return;
+    if (!requireTicketEditPermission('delete button collections')) {
+        return;
+    }
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/button-collections/${state.selectedButtonCollectionId}`, {
             method: 'DELETE',
@@ -4994,6 +5453,9 @@ buttonDeleteButton?.addEventListener('click', async () => {
         renderButtonCollections();
     } catch (error) {
         console.error('[ticket-dashboard] Failed to delete button collection', error);
+        if (error?.message && error.message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(error.message);
+        }
     }
 });
 
@@ -5024,6 +5486,10 @@ function extractOptionFromRow(row) {
     const storedValue = getValue('[data-field="value"]') || row.dataset.optionValue || '';
     const feedbackToggle = row.querySelector('input[data-field="sendFeedback"]');
     const logToggle = row.querySelector('input[data-field="sendLog"]');
+    const displayTypeInput = row.querySelector('input[data-field="displayType"]');
+    const embedInput = row.querySelector('input[data-field="embed"]');
+    const displayType = displayTypeInput?.value === 'embed' ? 'embed' : 'image';
+    const embed = displayType === 'embed' ? parseTicketEmbed(embedInput?.value) : null;
     return {
         id: row.dataset.optionId || undefined,
         label: getValue('[data-field="label"]'),
@@ -5032,8 +5498,13 @@ function extractOptionFromRow(row) {
         emoji: emojiSelect?.value?.trim() || '',
         category: categorySelect?.value?.trim() || '',
         roles: selectedRoles,
+        displayType,
+        embed,
         inferiorContent: getValue('[data-field="inferiorContent"]'),
         logchannel: logChannelInput?.value?.trim() || '',
+        ticket_name: getValue('[data-field="ticket_name"]'),
+        claim_ticket_name: getValue('[data-field="claim_ticket_name"]'),
+        close_ticket_name: getValue('[data-field="close_ticket_name"]'),
         sendFeedback: feedbackToggle ? feedbackToggle.checked : true,
         sendLog: logToggle ? logToggle.checked : true,
         count: undefined
@@ -5077,6 +5548,8 @@ function mapMenuOptionsForSave(options = []) {
         const normalizedCategory = option.category?.trim() || '';
         const normalizedLogChannel = option.logchannel?.trim() || '';
         const optionId = option.id ? String(option.id) : generateRandomNumericId();
+        const displayType = option.displayType === 'embed' ? 'embed' : 'image';
+        const embed = displayType === 'embed' ? normalizeTicketEmbed(option.embed) : null;
         return {
             id: optionId,
             label,
@@ -5085,8 +5558,13 @@ function mapMenuOptionsForSave(options = []) {
             value,
             category: normalizedCategory || null,
             roles: normalizedRoles,
+            displayType,
+            embed,
             inferiorContent: inferiorContent || null,
             logchannel: normalizedLogChannel || null,
+            ticket_name: option.ticket_name?.trim() ? option.ticket_name.trim() : null,
+            claim_ticket_name: option.claim_ticket_name?.trim() ? option.claim_ticket_name.trim() : null,
+            close_ticket_name: option.close_ticket_name?.trim() ? option.close_ticket_name.trim() : null,
             sendFeedback: option.sendFeedback === false ? false : true,
             sendLog: option.sendLog === false ? false : true
         };
@@ -5096,6 +5574,9 @@ function mapMenuOptionsForSave(options = []) {
 menuForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!guildId) return;
+    if (!requireTicketEditPermission('save menu collections')) {
+        return;
+    }
     const elements = menuForm.elements;
     const drafts = collectMenuOptions();
     const creatingNewCollection = !elements.collection_id.value;
@@ -5151,6 +5632,9 @@ menuForm?.addEventListener('submit', async (event) => {
         renderMenuCollections();
     } catch (error) {
         console.error('[ticket-dashboard] Failed to save collection', error);
+        if (error?.message && error.message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(error.message);
+        }
     } finally {
         if (menuChangeSave) {
             menuChangeSave.disabled = false;
@@ -5201,6 +5685,9 @@ settingsChangeCancel?.addEventListener('click', (event) => {
 
 menuDeleteButton?.addEventListener('click', async () => {
     if (!guildId || !state.selectedCollectionId) return;
+    if (!requireTicketEditPermission('delete menu collections')) {
+        return;
+    }
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/menu-collections/${state.selectedCollectionId}`, {
             method: 'DELETE',
@@ -5211,12 +5698,18 @@ menuDeleteButton?.addEventListener('click', async () => {
         renderMenuCollections();
     } catch (error) {
         console.error('[ticket-dashboard] Failed to delete collection', error);
+        if (error?.message && error.message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(error.message);
+        }
     }
 });
 
 ticketSettingsForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!guildId) return;
+    if (!requireTicketEditPermission('update ticket settings')) {
+        return;
+    }
     const formData = new FormData(ticketSettingsForm);
     const payload = {
         accept_channel_id: formData.get('accept_channel_id') || '',
@@ -5247,6 +5740,7 @@ ticketSettingsForm?.addEventListener('submit', async (event) => {
         if (response?.settings && state.overview) {
             state.overview.settings = response.settings;
             renderTicketSettingsForm();
+            applyOwnerGuardFromSettings(response.settings);
         }
         ticketSettingsStatus.textContent = 'Saved!';
         if (state.analyticsView === 'support') {
@@ -5257,10 +5751,19 @@ ticketSettingsForm?.addEventListener('submit', async (event) => {
     } catch (error) {
         ticketSettingsStatus.textContent = 'Error';
         console.error('[ticket-dashboard] Failed to save settings', error);
+        if (error?.message && error.message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(error.message);
+        }
     }
 });
 
-ticketOwnersInput?.addEventListener('input', () => handleTicketOwnersChange());
+ticketOwnersInput?.addEventListener('input', () => {
+    if (!requireOwnerPanelPermission('update ticket owners')) {
+        ticketOwnersInput.value = ticketOwnersBaselineValue;
+        return;
+    }
+    handleTicketOwnersChange();
+});
 
 ownersChangeCancel?.addEventListener('click', (event) => {
     event.preventDefault();
@@ -5271,6 +5774,9 @@ ownersChangeCancel?.addEventListener('click', (event) => {
 
 ticketOwnerSave?.addEventListener('click', async () => {
     if (!guildId) return;
+    if (!requireOwnerPanelPermission('update ticket owners')) {
+        return;
+    }
     const owners = parseIdList(ticketOwnersInput.value);
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/settings`, {
@@ -5280,12 +5786,58 @@ ticketOwnerSave?.addEventListener('click', async () => {
         });
         if (response?.settings && state.overview) {
             state.overview.settings = response.settings;
+            applyOwnerGuardFromSettings(response.settings);
         }
         state.owners = owners;
         ticketOwnersInput.value = joinIdList(owners);
         syncTicketOwnersBaseline();
     } catch (error) {
         console.error('[ticket-dashboard] Failed to save owners', error);
+        const message = error?.message || 'Failed to save ticket owners.';
+        if (message.toLowerCase().includes('owner guard')) {
+            showOwnerGuardWarning(message);
+        } else if (message.toLowerCase().includes('only the server owner')) {
+            showOwnerPanelRestrictedMessage(message);
+        } else {
+            window.alert('Failed to save ticket owners. Please try again.');
+        }
+    }
+});
+
+ticketOwnerGuardToggle?.addEventListener('change', async (event) => {
+    if (!guildId) return;
+    if (!state.canToggleOwnerGuard) {
+        event.preventDefault();
+        ticketOwnerGuardToggle.checked = isOwnerGuardEnabled();
+        showOwnerPanelRestrictedMessage('Only the server owner or subscription owner can change owner guard.');
+        return;
+    }
+    const nextValue = Boolean(event.target.checked);
+    if (nextValue === isOwnerGuardEnabled()) {
+        return;
+    }
+    try {
+        ticketOwnerGuardToggle.disabled = true;
+        const response = await fetchJSON(`/api/guild/${guildId}/tickets/settings`, {
+            method: 'PUT',
+            body: JSON.stringify({ owner_guard: nextValue }),
+            loaderMessage: nextValue ? 'Enabling owner guard...' : 'Disabling owner guard...'
+        });
+        if (response?.settings && state.overview) {
+            state.overview.settings = response.settings;
+        }
+        applyOwnerGuardFromSettings(response?.settings);
+    } catch (error) {
+        ticketOwnerGuardToggle.checked = isOwnerGuardEnabled();
+        console.error('[ticket-dashboard] Failed to update owner guard', error);
+        const message = error?.message || 'Failed to update owner guard.';
+        if (message.toLowerCase().includes('only the server owner')) {
+            showOwnerPanelRestrictedMessage(message);
+        } else {
+            showOwnerGuardWarning(message);
+        }
+    } finally {
+        ticketOwnerGuardToggle.disabled = !state.canToggleOwnerGuard;
     }
 });
 
@@ -5295,6 +5847,7 @@ async function loadOverview() {
         loaderMessage: 'Loading overview...'
     });
     state.overview = overviewRes?.overview || null;
+    updateOwnerGuardStateFromOverview(state.overview);
     state.menuCollections = state.overview?.settings?.menu_collections || [];
     state.buttonCollections = state.overview?.settings?.button_collections || [];
     state.owners = state.overview?.settings?.manager_users_id || [];
@@ -5377,6 +5930,15 @@ async function loadAdminFeedback({ adminId, page = 1 } = {}) {
     if (state.range) {
         params.set('range', state.range);
     }
+    if (state.adminFilters.interactionType) {
+        params.set('interactionType', state.adminFilters.interactionType);
+        if (state.adminFilters.collectionId) {
+            params.set('collectionId', state.adminFilters.collectionId);
+        }
+        if (state.adminFilters.optionId) {
+            params.set('optionId', state.adminFilters.optionId);
+        }
+    }
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/admin-stats/${encodeURIComponent(adminId)}/feedback?${params.toString()}`);
         if (state.selectedAdminId !== adminId) {
@@ -5455,6 +6017,595 @@ async function loadTicketResources() {
             populateButtonForm(currentButton);
         }
     }
+}
+
+// -----------------------------------------------------------------------------
+// Ticket embed modal (per-option)
+// -----------------------------------------------------------------------------
+
+let ticketEmbedModalEl = null;
+let ticketEmbedDialogEl = null;
+let ticketEmbedFieldsEl = null;
+let ticketEmbedPreviewEl = null;
+let ticketEmbedState = {
+    row: null,
+    embed: createEmptyTicketEmbed()
+};
+
+function ensureTicketEmbedModal() {
+    if (ticketEmbedModalEl) return;
+    const modal = document.createElement('div');
+    modal.className = 'ticket-embed-modal';
+    modal.setAttribute('data-ticket-embed-modal', '');
+    const mediaControlsHtml = [
+        renderTicketEmbedMediaControl({
+            field: 'thumbnail',
+            value: '',
+            heading: 'Thumbnail image',
+            hint: 'Small image that sits beside the title.',
+            buttonLabel: 'Upload thumbnail',
+            aspect: 'square'
+        }),
+        renderTicketEmbedMediaControl({
+            field: 'image',
+            value: '',
+            heading: 'Main image',
+            hint: 'Appears below your embed description.',
+            buttonLabel: 'Upload image',
+            aspect: 'landscape'
+        })
+    ].join('');
+    modal.innerHTML = `
+        <div class="ticket-embed-modal__backdrop" data-ticket-embed-close></div>
+        <div class="ticket-embed-modal__dialog" data-ticket-embed-dialog>
+            <header class="ticket-embed-modal__header">
+                <div>
+                    <p class="ticket-embed-modal__eyebrow">Ticket option</p>
+                    <h3 class="ticket-embed-modal__title">Embed builder</h3>
+                    <p class="ticket-embed-modal__hint">Matches the system embed builder layout with a ticket-specific namespace.</p>
+                </div>
+                <div class="ticket-embed-modal__actions">
+                    <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-ticket-embed-close>Cancel</button>
+                    <button type="button" class="ticket-embed-button" data-ticket-embed-save>Save embed</button>
+                </div>
+            </header>
+            <div class="ticket-embed-modal__body">
+                <div class="ticket-embed-editor" data-ticket-embed-editor>
+                    <section class="ticket-embed-panel">
+                        <header class="ticket-embed-panel__header">
+                            <div>
+                                <span class="ticket-embed-panel__eyebrow">Embed</span>
+                                <h4 class="ticket-embed-panel__title">Embed appearance</h4>
+                                <p class="ticket-embed-panel__hint">Control the title, color, description, and metadata shown inside the embed.</p>
+                            </div>
+                        </header>
+                        <div class="ticket-embed-panel__body">
+                            <div class="ticket-embed-form-grid ticket-embed-form-grid--2">
+                                <label class="ticket-embed-form-control">
+                                    <span class="ticket-embed-form-label">Title</span>
+                                    <input type="text" maxlength="256" data-ticket-embed-input="title">
+                                </label>
+                                <label class="ticket-embed-form-control">
+                                    <span class="ticket-embed-form-label">Colour</span>
+                                    <input type="color" data-ticket-embed-input="color">
+                                </label>
+                            </div>
+                            <label class="ticket-embed-form-control ticket-embed-form-control--stack">
+                                <span class="ticket-embed-form-label">Description</span>
+                                <textarea rows="4" maxlength="4096" data-ticket-embed-input="description" placeholder="Embed description"></textarea>
+                            </label>
+                            <article class="embed-meta-card embed-meta-card--author">
+                                <div class="embed-meta-card__header">
+                                    <span class="embed-meta-card__title">Author</span>
+                                    <p class="embed-meta-card__hint">Optional metadata that appears above your embed content.</p>
+                                </div>
+                                <div class="embed-meta-card__fields embed-meta-card__fields--split">
+                                    <label class="embed-form-control">
+                                        <span class="embed-form-label">Author name</span>
+                                        <input class="embed-input" type="text" maxlength="256" data-ticket-embed-input="authorName">
+                                    </label>
+                                </div>
+                                ${renderTicketEmbedMediaControl({
+                                    field: 'authorIcon',
+                                    value: '',
+                                    heading: 'Author icon',
+                                    hint: 'Shown to the left of the author name.',
+                                    buttonLabel: 'Upload icon',
+                                    aspect: 'square',
+                                    shape: 'circle'
+                                })}
+                            </article>
+                            <div class="ticket-embed-media-grid" data-ticket-embed-media>
+                                ${mediaControlsHtml}
+                            </div>
+                            <article class="embed-meta-card embed-meta-card--footer">
+                                <div class="embed-meta-card__header">
+                                    <span class="embed-meta-card__title">Footer</span>
+                                    <p class="embed-meta-card__hint">Displayed at the base of the embed to add signature text.</p>
+                                </div>
+                                <div class="embed-meta-card__fields">
+                                    <label class="embed-form-control">
+                                        <span class="embed-form-label">Footer text</span>
+                                        <input class="embed-input" type="text" maxlength="2048" data-ticket-embed-input="footerText">
+                                    </label>
+                                </div>
+                                ${renderTicketEmbedMediaControl({
+                                    field: 'footerIcon',
+                                    value: '',
+                                    heading: 'Footer icon',
+                                    hint: 'Sits beside the footer text in Discord.',
+                                    buttonLabel: 'Upload icon',
+                                    aspect: 'square',
+                                    shape: 'circle'
+                                })}
+                            </article>
+                        </div>
+                    </section>
+
+                    <section class="ticket-embed-panel ticket-embed-panel--fields">
+                        <header class="ticket-embed-panel__header">
+                            <div>
+                                <span class="ticket-embed-panel__eyebrow">Fields</span>
+                                <h4 class="ticket-embed-panel__title">Embed fields</h4>
+                                <p class="ticket-embed-panel__hint">Add up to twenty-five title/value pairs. Inline fields sit next to each other.</p>
+                            </div>
+                            <button type="button" class="ticket-embed-add" data-ticket-embed-add-field>Add field</button>
+                        </header>
+                        <div class="ticket-embed-fields" data-ticket-embed-fields></div>
+                    </section>
+                </div>
+                <div class="ticket-embed-preview" data-ticket-embed-preview></div>
+            </div>
+        </div>
+    `;
+    modal.setAttribute('hidden', '');
+    document.body.appendChild(modal);
+
+    ticketEmbedModalEl = modal;
+    ticketEmbedDialogEl = modal.querySelector('[data-ticket-embed-dialog]');
+    ticketEmbedFieldsEl = modal.querySelector('[data-ticket-embed-fields]');
+    ticketEmbedPreviewEl = modal.querySelector('[data-ticket-embed-preview]');
+
+    modal.addEventListener('click', (event) => {
+        const actionButton = event.target.closest('[data-ticket-embed-action]');
+        if (actionButton) {
+            const action = actionButton.dataset.ticketEmbedAction;
+            const path = actionButton.dataset.ticketEmbedPath;
+            if (action === 'trigger-upload' && path) {
+                const uploadCard = getTicketEmbedMediaCard(path);
+                const inputEl = uploadCard?.querySelector('[data-ticket-embed-upload-input]');
+                inputEl?.click();
+                return;
+            }
+            if (action === 'clear-media' && path) {
+                updateTicketEmbedDraft(path, '');
+                updateTicketEmbedMediaCard(path, '');
+                setTicketEmbedMediaFeedback(path, 'Media removed. Save to keep changes.');
+                renderTicketEmbedPreview();
+                return;
+            }
+        }
+
+        if (event.target.closest('[data-ticket-embed-close]') || event.target === modal.querySelector('.ticket-embed-modal__backdrop')) {
+            closeTicketEmbedModal();
+        }
+        if (event.target.matches('[data-ticket-embed-add-field]')) {
+            event.preventDefault();
+            addTicketEmbedField();
+        }
+        if (event.target.matches('[data-ticket-embed-remove-field]')) {
+            event.preventDefault();
+            const index = Number(event.target.dataset.ticketEmbedFieldIndex);
+            removeTicketEmbedField(index);
+        }
+        if (event.target.matches('[data-ticket-embed-save]')) {
+            event.preventDefault();
+            saveTicketEmbedDraft();
+        }
+    });
+
+    modal.addEventListener('change', (event) => {
+        if (event.target.matches('[data-ticket-embed-upload-input]')) {
+            handleTicketEmbedMediaUploadInput(event);
+        }
+    });
+
+    modal.addEventListener('input', (event) => {
+        const input = event.target.closest('[data-ticket-embed-input]');
+        if (input) {
+            const key = input.dataset.ticketEmbedInput;
+            let value = input.value;
+            if (input.type === 'checkbox') {
+                value = input.checked;
+            }
+            updateTicketEmbedDraft(key, value);
+            return;
+        }
+
+        const fieldInput = event.target.closest('[data-ticket-embed-field-input]');
+        if (fieldInput) {
+            const index = Number(fieldInput.dataset.ticketEmbedFieldIndex);
+            const key = fieldInput.dataset.ticketEmbedFieldInput;
+            const nextValue = fieldInput.type === 'checkbox' ? fieldInput.checked : fieldInput.value;
+            updateTicketEmbedField(index, key, nextValue);
+        }
+    });
+}
+
+function renderTicketEmbedFields() {
+    if (!ticketEmbedFieldsEl) return;
+    const { embed } = ticketEmbedState;
+    const fields = Array.isArray(embed.fields) ? embed.fields : [];
+    if (!fields.length) {
+        ticketEmbedFieldsEl.innerHTML = '<div class="ticket-embed-empty">No fields yet. Add up to 25.</div>';
+        return;
+    }
+    const cards = fields.map((field, index) => `
+        <article class="ticket-embed-field" data-ticket-embed-field-index="${index}">
+            <header class="ticket-embed-field__header">
+                <div>
+                    <p class="ticket-embed-field__eyebrow">Field ${index + 1}</p>
+                    <h5 class="ticket-embed-field__title">${escapeHtml(field.name || 'Field title')}</h5>
+                </div>
+                <button type="button" class="ticket-embed-field__remove" data-ticket-embed-remove-field data-ticket-embed-field-index="${index}">Remove</button>
+            </header>
+            <div class="ticket-embed-form-grid ticket-embed-form-grid--2">
+                <label class="ticket-embed-form-control">
+                    <span class="ticket-embed-form-label">Title</span>
+                    <input type="text" maxlength="256" data-ticket-embed-field-input="name" data-ticket-embed-field-index="${index}" value="${escapeHtml(field.name || '')}">
+                </label>
+                <label class="ticket-embed-form-control ticket-embed-form-control--inline">
+                    <span class="ticket-embed-form-label">Display</span>
+                    <label class="ticket-embed-inline">
+                        <input type="checkbox" data-ticket-embed-field-input="inline" data-ticket-embed-field-index="${index}" ${field.inline ? 'checked' : ''}>
+                        <span>Inline</span>
+                    </label>
+                </label>
+            </div>
+            <label class="ticket-embed-form-control ticket-embed-form-control--stack">
+                <span class="ticket-embed-form-label">Value</span>
+                <textarea rows="3" maxlength="1024" data-ticket-embed-field-input="value" data-ticket-embed-field-index="${index}" placeholder="Field value supports up to 1024 characters">${escapeHtml(field.value || '')}</textarea>
+            </label>
+        </article>
+    `).join('');
+    ticketEmbedFieldsEl.innerHTML = cards;
+}
+
+function renderTicketEmbedPreview() {
+    if (!ticketEmbedPreviewEl) return;
+    const embed = ticketEmbedState.embed || createEmptyTicketEmbed();
+    const previewParts = [];
+    if (embed.authorName || embed.authorIcon) {
+        const authorIcon = embed.authorIcon ? `<img src="${escapeHtml(embed.authorIcon)}" alt="Author icon">` : '';
+        previewParts.push(`<div class="ticket-preview__author">${authorIcon}<span>${escapeHtml(embed.authorName || '')}</span></div>`);
+    }
+    if (embed.title) {
+        previewParts.push(`<div class="ticket-preview__title">${escapeHtml(embed.title)}</div>`);
+    }
+    if (embed.description) {
+        previewParts.push(`<div class="ticket-preview__description">${escapeHtml(embed.description).replace(/\n/g, '<br>')}</div>`);
+    }
+
+    const fields = Array.isArray(embed.fields) ? embed.fields.filter((f) => f && (f.name || f.value)) : [];
+    if (fields.length) {
+        const rows = [];
+        let inlineBuffer = [];
+        const flushInline = () => {
+            if (!inlineBuffer.length) return;
+            const row = inlineBuffer.map((field) => `
+                <div class="ticket-preview__field ticket-preview__field--inline">
+                    <div class="ticket-preview__field-name">${escapeHtml(field.name)}</div>
+                    <div class="ticket-preview__field-value">${escapeHtml(field.value).replace(/\n/g, '<br>')}</div>
+                </div>
+            `).join('');
+            rows.push(`<div class="ticket-preview__field-row">${row}</div>`);
+            inlineBuffer = [];
+        };
+
+        fields.forEach((field) => {
+            const safeField = {
+                name: typeof field.name === 'string' ? field.name : '',
+                value: typeof field.value === 'string' ? field.value : '',
+                inline: field.inline === true
+            };
+            if (safeField.inline) {
+                inlineBuffer.push(safeField);
+                if (inlineBuffer.length === 3) {
+                    flushInline();
+                }
+            } else {
+                flushInline();
+                rows.push(`
+                    <div class="ticket-preview__field">
+                        <div class="ticket-preview__field-name">${escapeHtml(safeField.name || 'Field')}</div>
+                        <div class="ticket-preview__field-value">${escapeHtml(safeField.value || '').replace(/\n/g, '<br>')}</div>
+                    </div>
+                `);
+            }
+        });
+        flushInline();
+        if (rows.length) {
+            previewParts.push(`<div class="ticket-preview__fields">${rows.join('')}</div>`);
+        }
+    }
+
+    if (embed.image) {
+        previewParts.push(`<div class="ticket-preview__image"><img src="${escapeHtml(embed.image)}" alt="Embed image"></div>`);
+    }
+
+    if (embed.footerText || embed.footerIcon) {
+        const footerIcon = embed.footerIcon ? `<img src="${escapeHtml(embed.footerIcon)}" alt="Footer icon">` : '';
+        previewParts.push(`<div class="ticket-preview__footer">${footerIcon}<span>${escapeHtml(embed.footerText || '')}</span></div>`);
+    }
+
+    if (!embed.enabled) {
+        ticketEmbedPreviewEl.innerHTML = '<div class="ticket-preview__placeholder">Embed disabled. Turn it on to see a preview.</div>';
+        return;
+    }
+
+    ticketEmbedPreviewEl.innerHTML = `
+        <div class="ticket-preview" style="--ticket-embed-accent:${escapeHtml(embed.color || TICKET_EMBED_COLOR_FALLBACK)};">
+            <div class="ticket-preview__body">
+                ${previewParts.join('') || '<div class="ticket-preview__placeholder">Add content to see your embed.</div>'}
+            </div>
+            ${embed.thumbnail ? `<div class="ticket-preview__thumb"><img src="${escapeHtml(embed.thumbnail)}" alt="Thumbnail"></div>` : ''}
+        </div>
+    `;
+}
+
+function getTicketEmbedMediaCard(path) {
+    if (!ticketEmbedDialogEl || !path) return null;
+    return ticketEmbedDialogEl.querySelector(`[data-ticket-embed-media-field="${escapeCssSelector(path)}"]`);
+}
+
+function setTicketEmbedMediaFeedback(path, message = '', tone = 'neutral') {
+    const card = getTicketEmbedMediaCard(path);
+    if (!card) return;
+    const feedback = card.querySelector('[data-ticket-embed-media-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    feedback.classList.remove('is-success', 'is-error');
+    if (tone === 'success') {
+        feedback.classList.add('is-success');
+    } else if (tone === 'error') {
+        feedback.classList.add('is-error');
+    }
+}
+
+function setTicketEmbedMediaUploading(path, uploading) {
+    const card = getTicketEmbedMediaCard(path);
+    if (!card) return;
+    if (uploading) {
+        card.dataset.uploading = 'true';
+    } else {
+        delete card.dataset.uploading;
+    }
+
+    const uploadButton = card.querySelector('[data-ticket-embed-action="trigger-upload"]');
+    if (uploadButton) {
+        if (!uploadButton.dataset.uploadLabel) {
+            uploadButton.dataset.uploadLabel = uploadButton.textContent.trim();
+        }
+        uploadButton.textContent = uploading ? 'Uploading…' : uploadButton.dataset.uploadLabel;
+    }
+
+    const removeButton = card.querySelector('[data-ticket-embed-action="clear-media"]');
+    if (removeButton) {
+        removeButton.disabled = uploading ? true : !getTicketEmbedValue(path);
+    }
+}
+
+function updateTicketEmbedMediaCard(path, value) {
+    const card = getTicketEmbedMediaCard(path);
+    if (!card) return;
+    const resolvedValue = value !== undefined ? value : getTicketEmbedValue(path);
+    const preview = card.querySelector('[data-ticket-embed-media-preview]');
+    if (preview) {
+        if (resolvedValue) {
+            const label = card.dataset.ticketEmbedMediaLabel || 'Embed media preview';
+            preview.innerHTML = `<img src="${escapeHtml(resolvedValue)}" alt="${escapeHtml(label)}" loading="lazy">`;
+            preview.removeAttribute('data-empty');
+        } else {
+            preview.innerHTML = '<span class="embed-media-preview__placeholder">No image selected</span>';
+            preview.setAttribute('data-empty', '');
+        }
+    }
+
+    const removeButton = card.querySelector('[data-ticket-embed-action="clear-media"]');
+    if (removeButton) {
+        removeButton.disabled = !resolvedValue;
+    }
+
+    const uploadButton = card.querySelector('[data-ticket-embed-action="trigger-upload"]');
+    if (uploadButton && uploadButton.dataset.uploadLabel) {
+        uploadButton.textContent = uploadButton.dataset.uploadLabel;
+    }
+}
+
+function getTicketEmbedValue(path) {
+    const current = ticketEmbedState.embed || createEmptyTicketEmbed();
+    return current?.[path] || '';
+}
+
+async function uploadTicketEmbedMedia(file) {
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const response = await fetch(TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT, {
+        method: 'POST',
+        body: formData
+    });
+
+    if (!response.ok) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    let payload;
+    try {
+        payload = await response.json();
+    } catch (_error) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    const url = payload?.data?.url;
+    if (!url) {
+        throw new Error('Upload failed. Please try again.');
+    }
+
+    return url;
+}
+
+async function handleTicketEmbedMediaUploadInput(event) {
+    const input = event.target;
+    if (!input?.dataset?.ticketEmbedPath) return;
+
+    const path = input.dataset.ticketEmbedPath;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    if (file.size > TICKET_EMBED_MEDIA_MAX_SIZE) {
+        setTicketEmbedMediaFeedback(path, 'Image is too large. Choose a file under 8 MB.', 'error');
+        return;
+    }
+
+    if (file.type && TICKET_EMBED_MEDIA_ALLOWED_TYPES.length && !TICKET_EMBED_MEDIA_ALLOWED_TYPES.includes(file.type)) {
+        setTicketEmbedMediaFeedback(path, 'Unsupported file type. Use PNG, JPG, GIF, or WEBP.', 'error');
+        return;
+    }
+
+    setTicketEmbedMediaFeedback(path, 'Uploading image...', 'neutral');
+    setTicketEmbedMediaUploading(path, true);
+
+    try {
+        const url = await uploadTicketEmbedMedia(file);
+        updateTicketEmbedDraft(path, url);
+        updateTicketEmbedMediaCard(path, url);
+        setTicketEmbedMediaFeedback(path, 'Image uploaded. Save to keep changes.', 'success');
+    } catch (error) {
+        console.error('[ticket-embed] Failed to upload media:', error);
+        setTicketEmbedMediaFeedback(path, error?.message || 'Upload failed. Please try again.', 'error');
+    } finally {
+        setTicketEmbedMediaUploading(path, false);
+    }
+}
+
+function renderTicketEmbedForm() {
+    if (!ticketEmbedDialogEl) return;
+    const embed = ticketEmbedState.embed || createEmptyTicketEmbed();
+    const get = (name) => ticketEmbedDialogEl.querySelector(`[data-ticket-embed-input="${name}"]`);
+    const setValue = (name, value) => {
+        const input = get(name);
+        if (!input) return;
+        if (input.type === 'checkbox') {
+            input.checked = Boolean(value);
+        } else {
+            input.value = value ?? '';
+        }
+    };
+
+    setValue('title', embed.title || '');
+    setValue('description', embed.description || '');
+    setValue('color', embed.color || TICKET_EMBED_COLOR_FALLBACK);
+    setValue('authorName', embed.authorName || '');
+    setValue('authorIcon', embed.authorIcon || '');
+    setValue('thumbnail', embed.thumbnail || '');
+    setValue('image', embed.image || '');
+    setValue('footerText', embed.footerText || '');
+    setValue('footerIcon', embed.footerIcon || '');
+
+    updateTicketEmbedMediaCard('thumbnail', embed.thumbnail || '');
+    updateTicketEmbedMediaCard('image', embed.image || '');
+    updateTicketEmbedMediaCard('authorIcon', embed.authorIcon || '');
+    updateTicketEmbedMediaCard('footerIcon', embed.footerIcon || '');
+
+    renderTicketEmbedFields();
+    renderTicketEmbedPreview();
+}
+
+function updateTicketEmbedDraft(key, value) {
+    if (!ticketEmbedState.embed) {
+        ticketEmbedState.embed = createEmptyTicketEmbed();
+    }
+    if (key === 'enabled') {
+        ticketEmbedState.embed.enabled = Boolean(value);
+    } else if (key === 'color') {
+        ticketEmbedState.embed.color = /^#?[0-9A-Fa-f]{6}$/.test(String(value))
+            ? (String(value).startsWith('#') ? String(value) : `#${value}`)
+            : TICKET_EMBED_COLOR_FALLBACK;
+    } else if (['title', 'description', 'authorName', 'authorIcon', 'thumbnail', 'image', 'footerText', 'footerIcon'].includes(key)) {
+        ticketEmbedState.embed[key] = typeof value === 'string' ? value : '';
+        if (key === 'thumbnail' || key === 'image' || key === 'footerIcon' || key === 'authorIcon') {
+            updateTicketEmbedMediaCard(key, ticketEmbedState.embed[key]);
+        }
+    }
+    renderTicketEmbedPreview();
+}
+
+function addTicketEmbedField() {
+    if (!ticketEmbedState.embed.fields) {
+        ticketEmbedState.embed.fields = [];
+    }
+    if (ticketEmbedState.embed.fields.length >= TICKET_EMBED_FIELD_LIMIT) return;
+    ticketEmbedState.embed.fields.push({ name: '', value: '', inline: false });
+    renderTicketEmbedFields();
+    renderTicketEmbedPreview();
+}
+
+function removeTicketEmbedField(index) {
+    if (!ticketEmbedState.embed?.fields) return;
+    ticketEmbedState.embed.fields.splice(index, 1);
+    renderTicketEmbedFields();
+    renderTicketEmbedPreview();
+}
+
+function updateTicketEmbedField(index, key, value) {
+    if (!ticketEmbedState.embed?.fields || !ticketEmbedState.embed.fields[index]) return;
+    const target = ticketEmbedState.embed.fields[index];
+    if (key === 'inline') {
+        target.inline = Boolean(value);
+    } else if (key === 'name' || key === 'value') {
+        target[key] = typeof value === 'string' ? value : '';
+    }
+    renderTicketEmbedPreview();
+}
+
+function openTicketEmbedModal(row) {
+    if (!row) return;
+    ensureTicketEmbedModal();
+    ticketEmbedState = {
+        row,
+        embed: getTicketEmbedFromRow(row)
+    };
+    renderTicketEmbedForm();
+    ticketEmbedModalEl.removeAttribute('hidden');
+    document.body.classList.add('ticket-embed-modal-open');
+}
+
+function closeTicketEmbedModal() {
+    if (!ticketEmbedModalEl) return;
+    ticketEmbedModalEl.setAttribute('hidden', '');
+    document.body.classList.remove('ticket-embed-modal-open');
+    ticketEmbedState = { row: null, embed: createEmptyTicketEmbed() };
+}
+
+function saveTicketEmbedDraft() {
+    if (!ticketEmbedState.row) {
+        closeTicketEmbedModal();
+        return;
+    }
+    const normalized = normalizeTicketEmbed(ticketEmbedState.embed);
+    setTicketEmbedOnRow(ticketEmbedState.row, normalized);
+    setTicketDisplayType(ticketEmbedState.row, 'embed');
+
+    const isButton = buttonOptionsContainer?.contains(ticketEmbedState.row);
+    if (isButton) {
+        handleButtonFormChange();
+    } else {
+        handleMenuFormChange();
+    }
+
+    closeTicketEmbedModal();
 }
 
 async function bootstrap() {

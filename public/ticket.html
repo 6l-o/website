@@ -292,12 +292,13 @@
                                     <th scope="col">Assigned</th>
                                     <th scope="col">Status</th>
                                     <th scope="col">Actions</th>
+                                    <th scope="col">Opened</th>
                                     <th scope="col">Updated</th>
                                 </tr>
                             </thead>
                             <tbody id="ticketTableBody">
                                 <tr>
-                                    <td colspan="7">
+                                    <td colspan="8">
                                         <div class="empty-state">Select a guild to view tickets.</div>
                                     </td>
                                 </tr>
@@ -491,6 +492,24 @@
                             <textarea id="ticketOwnerIds" rows="4" placeholder="123456789012345678, 234567890123456789"></textarea>
                             <span class="command-hint">Comma separated user IDs. Owners can access the ticket dashboard regardless of other limits.</span>
                         </div>
+                        <div class="owner-guard-toggle">
+                            <label class="button-form-toggle embed-switch" for="ticketOwnerGuardToggle">
+                                <div class="button-form-toggle__text">
+                                    <span class="button-form-toggle__title">Owner guard</span>
+                                    <small class="button-form-toggle__hint">Limit ticket edits to the guild owner or the subscription owner.</small>
+                                </div>
+                                <div class="button-form-toggle__control">
+                                    <span class="button-toggle">
+                                        <input type="checkbox" id="ticketOwnerGuardToggle" class="button-toggle__input" aria-label="Toggle owner guard for ticket dashboard">
+                                        <span class="button-toggle__visual" aria-hidden="true">
+                                            <span class="button-toggle__thumb"></span>
+                                        </span>
+                                    </span>
+                                </div>
+                            </label>
+                            <span class="embed-switch__status" id="ticketOwnerGuardStatus" aria-live="polite" aria-atomic="true">Owner guard disabled</span>
+                        </div>
+                        <p class="owners-guard-warning hidden" data-owner-guard-warning role="alert"></p>
                         <div class="owners-actions">
                             <div class="owners-meta">
                                 <span class="owners-meta__label">Pro tip</span>

@@ -1,4 +1,7 @@
 const SubsModel = require('../../models/userSub');
+const TicketModel = require('../../models/ticket');
+const { getAssignmentForGuild } = require('./botTokenService');
+const { getGuild, getGuildWithToken, hasBotToken } = require('../lib/discordApi');
 
 const ADMINISTRATOR = BigInt(0x00000008);
 const MANAGE_GUILD = BigInt(0x00000020);
@@ -7,8 +10,14 @@ const ACCESS_LIST_KEYS = [
     'adminIds',
     'managers',
     'managerIds',
+    'owners',
+    'ownerIds',
     'allowed',
     'allowedUsers',
+    'allowedowners',
+    'allowedOwners',
+    'allowedowner',
+    'allowedOwner',
     'users',
     'members',
     'team',
@@ -21,6 +30,11 @@ function normalizeId(value) {
     if (typeof value === 'string') return value.trim();
     if (value && typeof value === 'object' && value.id) return normalizeId(value.id);
     return null;
+}
+
+function normalizeIdArray(values) {
+    if (!Array.isArray(values)) return [];
+    return values.map((value) => normalizeId(value)).filter(Boolean);
 }
 
 function hasManagementRights(guild) {
@@ -77,7 +91,7 @@ function extractAccessIds(entry) {
 
 function entryAllowsUser(entry, userId) {
     if (!entry || !userId) return false;
-    const ownerId = normalizeId(entry.userId || entry.ownerId || entry.accountId);
+    const ownerId = normalizeId(entry.userId || entry.ownerId || entry.owner_id || entry.accountId || entry.owner);
     if (ownerId && ownerId === userId) {
         return true;
     }
@@ -118,10 +132,50 @@ function buildTicketGuildEntry(code, rawEntry, guildFallback) {
     };
 }
 
+async function resolveBotPresence(guildId) {
+    const normalizedGuildId = normalizeId(guildId);
+    if (!normalizedGuildId) {
+        return { botInGuild: false, discordGuild: null };
+    }
+
+    const assignment = await getAssignmentForGuild(normalizedGuildId);
+    const attempts = [];
+
+    if (assignment?.token) {
+        attempts.push(async () => getGuildWithToken(assignment.token, normalizedGuildId));
+    }
+
+    if (hasBotToken) {
+        attempts.push(async () => getGuild(normalizedGuildId));
+    }
+
+    for (const attempt of attempts) {
+        try {
+            const discordGuild = await attempt();
+            if (discordGuild) {
+                return { botInGuild: true, discordGuild };
+            }
+        } catch (error) {
+            // ignore and continue to next attempt
+        }
+    }
+
+    if (assignment) {
+        return { botInGuild: true, discordGuild: null };
+    }
+
+    return { botInGuild: false, discordGuild: null };
+}
+
+async function fetchTicketSettings(guildIds) {
+    if (!guildIds.length) return new Map();
+    const docs = await TicketModel.find({ guild_id: { $in: guildIds } }, { guild_id: 1, auth_dash: 1, owners_id: 1, manager_users_id: 1 }).lean();
+    return new Map(docs.map((doc) => [normalizeId(doc.guild_id), doc]));
+}
+
 async function getTicketGuilds(user) {
     if (!user) return [];
     const manageableGuilds = buildGuildMap(user);
-    if (!manageableGuilds.size) return [];
 
     const doc = await SubsModel.findOne({ data_key: 'vice_subs' }).lean();
     if (!doc || !doc.ticketv2 || typeof doc.ticketv2 !== 'object') {
@@ -131,18 +185,54 @@ async function getTicketGuilds(user) {
     const userId = normalizeId(user.id);
     const results = [];
 
-    Object.entries(doc.ticketv2).forEach(([code, entry]) => {
-        if (!entryAllowsUser(entry, userId)) {
-            return;
-        }
+    const subscriptionEntries = Object.entries(doc.ticketv2);
+    const guildIds = subscriptionEntries.map(([, entry]) => normalizeId(entry.guildId || entry.guild_id)).filter(Boolean);
+    const ticketSettingsMap = await fetchTicketSettings(guildIds);
+
+    for (const [code, entry] of subscriptionEntries) {
         const guildId = normalizeId(entry.guildId || entry.guild_id);
-        if (!guildId || !manageableGuilds.has(guildId)) {
-            return;
+        if (!guildId) {
+            continue;
         }
+
+        const settings = ticketSettingsMap.get(guildId);
+        const privilegedUsers = new Set([
+            ...normalizeIdArray(settings?.auth_dash || []),
+            ...normalizeIdArray(settings?.owners_id || []),
+            ...normalizeIdArray(settings?.manager_users_id || [])
+        ]);
+
+        const hasDashboardPrivilege = privilegedUsers.has(userId);
+        const subscriptionMember = entryAllowsUser(entry, userId);
+
+        if (!subscriptionMember && !hasDashboardPrivilege) {
+            continue;
+        }
+
+        if (!manageableGuilds.has(guildId) && !hasDashboardPrivilege) {
+            continue;
+        }
+
         const guildDetails = buildTicketGuildEntry(code, entry, manageableGuilds.get(guildId));
-        if (!guildDetails) return;
+        if (!guildDetails) continue;
+
+        try {
+            const presence = await resolveBotPresence(guildId);
+            guildDetails.botInGuild = presence.botInGuild;
+            if (presence.discordGuild) {
+                if (!guildDetails.name || guildDetails.name === guildId) {
+                    guildDetails.name = presence.discordGuild.name || guildDetails.name;
+                }
+                if (presence.discordGuild.icon) {
+                    guildDetails.icon = presence.discordGuild.icon;
+                }
+            }
+        } catch (error) {
+            guildDetails.botInGuild = false;
+        }
+
         results.push(guildDetails);
-    });
+    }
 
     results.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
     return results;
@@ -154,7 +244,11 @@ async function assertTicketGuildAccess(user, guildId) {
         return null;
     }
     const guilds = await getTicketGuilds(user);
-    return guilds.find((guild) => guild.id === normalizedGuildId) || null;
+    const guild = guilds.find((entry) => entry.id === normalizedGuildId);
+    if (!guild || guild.botInGuild === false) {
+        return null;
+    }
+    return guild;
 }
 
 module.exports = {

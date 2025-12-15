@@ -4,13 +4,13 @@ const path = require('path');
 const os = require('os');
 
 const candidateRoots = [
-    path.join(__dirname, '..', '..', 'ticket', 'logs'),
+    path.join(__dirname, '..', '..', 'ticketv2-worker', 'logs'),
     path.join(__dirname, '..', 'logs'),
-    path.join(process.cwd(), 'ticket', 'logs'),
+    path.join(process.cwd(), 'ticketv2-worker', 'logs'),
     path.join(process.cwd(), 'logs'),
     path.resolve('./logs'),
-    path.join('/root', 'ticket', 'logs'),
-    path.join(os.homedir(), 'ticket', 'logs')
+    path.join('/root', 'ticketv2-worker', 'logs'),
+    path.join(os.homedir(), 'ticketv2-worker', 'logs')
 ];
 
 const LOG_ROOT_CANDIDATES = Array.from(new Set(

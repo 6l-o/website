@@ -1,5 +1,6 @@
 const path = require('path');
 const SystemModel = require(path.join(__dirname, '..', '..', 'models', 'system'));
+const TicketModel = require(path.join(__dirname, '..', '..', 'models', 'ticket'));
 
 const ADMINISTRATOR = BigInt(0x00000008);
 const ALLOWED_WEB_MODES = new Set(['none', 'owneradmin', 'admins']);
@@ -39,6 +40,11 @@ function normalizeId(id) {
     return null;
 }
 
+function normalizeIdArray(values) {
+    if (!Array.isArray(values)) return [];
+    return values.map((value) => normalizeId(value)).filter(Boolean);
+}
+
 function normalizeAllowedEnterWeb(value) {
     if (!value) return 'none';
     const normalized = String(value).toLowerCase();
@@ -59,10 +65,14 @@ function hasAdministratorPermission(guild) {
 }
 
 async function fetchAllowedFromDatabase() {
-    const docs = await SystemModel.find({}, { guildOwner: 1, protections: 1 }).lean().exec();
+    const [systemDocs, ticketDocs] = await Promise.all([
+        SystemModel.find({}, { guildOwner: 1, protections: 1 }).lean().exec(),
+        TicketModel.find({}, { auth_dash: 1, owners_id: 1, manager_users_id: 1 }).lean().exec()
+    ]);
+
     const collected = new Set(FALLBACK_IDS);
 
-    for (const doc of docs) {
+    for (const doc of systemDocs) {
         if (doc?.guildOwner?.id) {
             const normalized = normalizeId(doc.guildOwner.id);
             if (normalized) collected.add(normalized);
@@ -86,6 +96,12 @@ async function fetchAllowedFromDatabase() {
                 });
             }
         }
+    }
+
+    for (const ticket of ticketDocs) {
+        normalizeIdArray(ticket?.auth_dash).forEach((id) => collected.add(id));
+        normalizeIdArray(ticket?.owners_id).forEach((id) => collected.add(id));
+        normalizeIdArray(ticket?.manager_users_id).forEach((id) => collected.add(id));
     }
 
     return Array.from(collected);

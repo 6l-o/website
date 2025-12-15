@@ -19,7 +19,7 @@ const RANGE_WINDOWS = {
     half: { key: 'half', days: 180 },
     year: { key: 'year', days: 365 }
 };
-
+ 
 const RANGE_ALIASES = new Map([
     ['1d', 'day'],
     ['day', 'day'],
@@ -104,9 +104,14 @@ function cloneMenuCollections(menuCollections = []) {
             count: Number.isFinite(option?.count) ? Number(option.count) : 0,
             inferiorContent: typeof option?.inferiorContent === 'string' ? option.inferiorContent : null,
             logchannel: normalizeId(option?.logchannel),
-                internalImage: typeof option?.internalImage === 'string' ? option.internalImage : null,
-                sendLog: option?.sendLog === false ? false : true,
-                sendFeedback: option?.sendFeedback === false ? false : true
+            ticket_name: typeof option?.ticket_name === 'string' ? option.ticket_name : null,
+            claim_ticket_name: typeof option?.claim_ticket_name === 'string' ? option.claim_ticket_name : null,
+            close_ticket_name: typeof option?.close_ticket_name === 'string' ? option.close_ticket_name : null,
+            displayType: option?.displayType === 'embed' ? 'embed' : 'image',
+            embed: option?.embed && typeof option.embed === 'object' ? option.embed : null,
+            internalImage: typeof option?.internalImage === 'string' ? option.internalImage : null,
+            sendLog: option?.sendLog === false ? false : true,
+            sendFeedback: option?.sendFeedback === false ? false : true
         })) : []
     }));
 }
@@ -140,9 +145,14 @@ function cloneButtonCollections(collections = []) {
                 roles: normalizeArray(option?.roles),
                 category: normalizeId(option?.category),
                 logchannel: normalizeId(option?.logchannel),
+                displayType: option?.displayType === 'embed' ? 'embed' : 'image',
+                embed: option?.embed && typeof option.embed === 'object' ? option.embed : null,
                 internalImage: typeof option?.internalImage === 'string' ? option.internalImage : null,
                 inferiorContent: typeof option?.inferiorContent === 'string' ? option.inferiorContent : null,
                 count: Number.isFinite(option?.count) ? Number(option.count) : 0,
+                ticket_name: typeof option?.ticket_name === 'string' ? option.ticket_name : null,
+                claim_ticket_name: typeof option?.claim_ticket_name === 'string' ? option.claim_ticket_name : null,
+                close_ticket_name: typeof option?.close_ticket_name === 'string' ? option.close_ticket_name : null,
                 sendLog: option?.sendLog === false ? false : true,
                 sendFeedback: option?.sendFeedback === false ? false : true
             }))
@@ -177,6 +187,7 @@ function toClientTicketSettings(doc) {
         support_id: Array.isArray(doc.support_id) ? doc.support_id : [],
         manager_roles_id: Array.isArray(doc.manager_roles_id) ? doc.manager_roles_id : [],
         manager_users_id: Array.isArray(doc.manager_users_id) ? doc.manager_users_id : [],
+        owner_guard: Boolean(doc.owner_guard),
         supperior_content: doc.supperior_content,
         inferior_content: doc.inferior_content,
         form_system: Boolean(doc.form_system),
@@ -287,33 +298,28 @@ function generateTimelineBuckets(start, end, resolution = 'day') {
     return buckets;
 }
 
-function summarizeStatusCounts(entries = []) {
-    return entries.reduce((acc, entry) => {
-        const status = entry?._id;
-        const count = entry?.count || 0;
-        if (OPEN_STATUSES.has(status)) {
-            acc.open += count;
-        } else if (CLOSED_STATUSES.has(status)) {
-            acc.closed += count;
-        }
-        acc.total += count;
-        return acc;
-    }, { open: 0, closed: 0, total: 0 });
-}
-
 async function aggregateStatusWindow(guildId, since, until) {
-    const stats = await TicketsDataModel.aggregate([
-        { $match: { guild_id: guildId, createdAt: { $gte: since } } },
-        {
-            $group: {
-                _id: '$status',
-                count: { $sum: 1 }
-            }
-        }
+    const inclusiveRange = {
+        $gte: since,
+        $lte: until
+    };
+
+    const [openedCount, closedCount] = await Promise.all([
+        TicketsDataModel.countDocuments({
+            guild_id: guildId,
+            createdAt: inclusiveRange
+        }),
+        TicketsDataModel.countDocuments({
+            guild_id: guildId,
+            status: { $in: CLOSED_STATUS_ARRAY },
+            updatedAt: inclusiveRange
+        })
     ]);
-    const summary = summarizeStatusCounts(stats);
+
     return {
-        ...summary,
+        open: openedCount,
+        closed: closedCount,
+        total: openedCount + closedCount,
         range: {
             start: since,
             end: until
@@ -332,9 +338,17 @@ async function getTicketAnalytics(guildId, rangeKey) {
     const bucketFormat = range.resolution === 'hour'
         ? '%Y-%m-%dT%H:00:00.000Z'
         : '%Y-%m-%d';
-    const [timeline, perMenu, timeframeSummaries] = await Promise.all([
+    const [openedTimeline, closedTimeline, perMenu, timeframeSummaries] = await Promise.all([
         TicketsDataModel.aggregate([
-            { $match: { guild_id: guildId, createdAt: { $gte: range.start } } },
+            {
+                $match: {
+                    guild_id: guildId,
+                    createdAt: {
+                        $gte: range.start,
+                        $lte: range.end
+                    }
+                }
+            },
             {
                 $group: {
                     _id: {
@@ -346,23 +360,48 @@ async function getTicketAnalytics(guildId, rangeKey) {
                             }
                         }
                     },
-                    total: { $sum: 1 },
-                    open: {
-                        $sum: {
-                            $cond: [{ $in: ['$status', OPEN_STATUS_ARRAY] }, 1, 0]
-                        }
-                    },
-                    closed: {
-                        $sum: {
-                            $cond: [{ $in: ['$status', CLOSED_STATUS_ARRAY] }, 1, 0]
-                        }
-                    }
+                    count: { $sum: 1 }
                 }
             },
             { $sort: { '_id.bucket': 1 } }
         ]),
         TicketsDataModel.aggregate([
-            { $match: { guild_id: guildId, createdAt: { $gte: range.start } } },
+            {
+                $match: {
+                    guild_id: guildId,
+                    status: { $in: CLOSED_STATUS_ARRAY },
+                    updatedAt: {
+                        $gte: range.start,
+                        $lte: range.end
+                    }
+                }
+            },
+            {
+                $group: {
+                    _id: {
+                        bucket: {
+                            $dateToString: {
+                                format: bucketFormat,
+                                date: '$updatedAt',
+                                timezone: 'UTC'
+                            }
+                        }
+                    },
+                    count: { $sum: 1 }
+                }
+            },
+            { $sort: { '_id.bucket': 1 } }
+        ]),
+        TicketsDataModel.aggregate([
+            {
+                $match: {
+                    guild_id: guildId,
+                    createdAt: {
+                        $gte: range.start,
+                        $lte: range.end
+                    }
+                }
+            },
             {
                 $group: {
                     _id: '$menu_option_id',
@@ -381,22 +420,27 @@ async function getTicketAnalytics(guildId, rangeKey) {
 
     const buckets = generateTimelineBuckets(range.start, range.end, range.resolution);
     const bucketMap = new Map(buckets.map((bucket) => [bucket.date, bucket]));
-    timeline.forEach((entry) => {
+    openedTimeline.forEach((entry) => {
         const key = entry?._id?.bucket;
         if (!key) return;
         const bucket = bucketMap.get(key);
         if (bucket) {
-            bucket.total = entry.total || entry.count || 0;
-            bucket.open = entry.open || 0;
-            bucket.closed = entry.closed || 0;
-            bucket.count = bucket.total;
+            bucket.open = entry.count || 0;
+        }
+    });
+    closedTimeline.forEach((entry) => {
+        const key = entry?._id?.bucket;
+        if (!key) return;
+        const bucket = bucketMap.get(key);
+        if (bucket) {
+            bucket.closed = entry.count || 0;
         }
     });
 
     buckets.forEach((bucket) => {
-        if (typeof bucket.total !== 'number') bucket.total = bucket.count || 0;
         if (typeof bucket.open !== 'number') bucket.open = 0;
         if (typeof bucket.closed !== 'number') bucket.closed = 0;
+        bucket.total = bucket.open + bucket.closed;
         bucket.count = bucket.total;
     });
 
@@ -584,8 +628,7 @@ function sanitizeMenuOptionPayload(option, index) {
         id: normalizeId(option.id) || randomUUID(),
         label: label.slice(0, 100),
         value: typeof option.value === 'string' && option.value.trim().length ? option.value.trim().slice(0, 100) : randomUUID(),
-        inferiorContent: typeof option.inferiorContent === 'string' ? option.inferiorContent : null,
-        count: Number.isFinite(option.count) ? Number(option.count) : 0
+        inferiorContent: typeof option.inferiorContent === 'string' ? option.inferiorContent : null
     };
 
     if (hasOwn(option, 'description')) {
@@ -618,6 +661,31 @@ function sanitizeMenuOptionPayload(option, index) {
     if (hasOwn(option, 'internalImage')) {
         const internalImage = typeof option.internalImage === 'string' ? option.internalImage.trim() : '';
         payload.internalImage = internalImage || null;
+    }
+
+    if (hasOwn(option, 'ticket_name')) {
+        const ticketName = typeof option.ticket_name === 'string' ? option.ticket_name.trim() : '';
+        payload.ticket_name = ticketName ? ticketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'claim_ticket_name')) {
+        const claimTicketName = typeof option.claim_ticket_name === 'string' ? option.claim_ticket_name.trim() : '';
+        payload.claim_ticket_name = claimTicketName ? claimTicketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'close_ticket_name')) {
+        const closeTicketName = typeof option.close_ticket_name === 'string' ? option.close_ticket_name.trim() : '';
+        payload.close_ticket_name = closeTicketName ? closeTicketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'displayType')) {
+        payload.displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    }
+
+    if (hasOwn(option, 'embed')) {
+        payload.embed = option.displayType === 'embed' && option.embed && typeof option.embed === 'object'
+            ? option.embed
+            : null;
     }
 
     payload.sendLog = option?.sendLog === false ? false : true;
@@ -665,12 +733,19 @@ function mergeMenuOptions(existingOptions = [], updates = []) {
         const key = normalizeId(option?.id) || option?.value;
         const previous = key ? existingMap.get(key) : null;
         if (!previous) {
-            return option;
+            return {
+                ...option,
+                count: Number.isFinite(option?.count) ? Number(option.count) : 0
+            };
         }
-        return {
+        const next = {
             ...previous,
             ...option
         };
+        if (!Number.isFinite(option?.count) && Number.isFinite(previous?.count)) {
+            next.count = previous.count;
+        }
+        return next;
     });
 }
 
@@ -697,8 +772,7 @@ function sanitizeButtonOptionPayload(option, index) {
     const payload = {
         id: normalizeId(option.id) || randomUUID(),
         label: label.slice(0, 80),
-        style: normalizeButtonStyle(option.style),
-        count: Number.isFinite(option.count) ? Number(option.count) : 0
+        style: normalizeButtonStyle(option.style)
     };
 
     if (hasOwn(option, 'description')) {
@@ -730,6 +804,31 @@ function sanitizeButtonOptionPayload(option, index) {
     if (hasOwn(option, 'inferiorContent')) {
         const inferiorContent = typeof option.inferiorContent === 'string' ? option.inferiorContent : null;
         payload.inferiorContent = inferiorContent;
+    }
+
+    if (hasOwn(option, 'ticket_name')) {
+        const ticketName = typeof option.ticket_name === 'string' ? option.ticket_name.trim() : '';
+        payload.ticket_name = ticketName ? ticketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'claim_ticket_name')) {
+        const claimTicketName = typeof option.claim_ticket_name === 'string' ? option.claim_ticket_name.trim() : '';
+        payload.claim_ticket_name = claimTicketName ? claimTicketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'close_ticket_name')) {
+        const closeTicketName = typeof option.close_ticket_name === 'string' ? option.close_ticket_name.trim() : '';
+        payload.close_ticket_name = closeTicketName ? closeTicketName.slice(0, 100) : null;
+    }
+
+    if (hasOwn(option, 'displayType')) {
+        payload.displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    }
+
+    if (hasOwn(option, 'embed')) {
+        payload.embed = option.displayType === 'embed' && option.embed && typeof option.embed === 'object'
+            ? option.embed
+            : null;
     }
 
     payload.sendLog = option?.sendLog === false ? false : true;
@@ -776,12 +875,19 @@ function mergeButtonOptions(existingOptions = [], updates = []) {
         const key = normalizeId(option?.id);
         const previous = key ? existingMap.get(key) : null;
         if (!previous) {
-            return option;
+            return {
+                ...option,
+                count: Number.isFinite(option?.count) ? Number(option.count) : 0
+            };
         }
-        return {
+        const next = {
             ...previous,
             ...option
         };
+        if (!Number.isFinite(option?.count) && Number.isFinite(previous?.count)) {
+            next.count = previous.count;
+        }
+        return next;
     });
 }
 
@@ -902,7 +1008,8 @@ const SETTINGS_FIELDS = new Map([
     ['inferior_content', 'string'],
     ['ticket_system', 'string'],
     ['ticket_name', 'number'],
-    ['form_system', 'boolean']
+    ['form_system', 'boolean'],
+    ['owner_guard', 'boolean']
 ]);
 
 const ARRAY_FIELDS = new Set(['support_id', 'manager_roles_id', 'manager_users_id']);

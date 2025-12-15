@@ -179,6 +179,20 @@ async function assertGuildAccess(user, guildId) {
         return null;
     }
 
+    let botInGuild = Boolean(botAssignment);
+    if (botInGuild && hasBotToken) {
+        try {
+            const discordGuild = await getGuild(guildId);
+            botInGuild = Boolean(discordGuild);
+        } catch (error) {
+            botInGuild = false;
+        }
+    }
+
+    if (!botInGuild) {
+        return null;
+    }
+
     const hasGuildRights = userHasAccessToGuild(user, guildId);
 
     if (!hasGuildRights) {

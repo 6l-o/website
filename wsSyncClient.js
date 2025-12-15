@@ -1,7 +1,7 @@
 const WebSocket = require('ws');
 const EventEmitter = require('events');
 
-const WS_HOST = process.env.WS_HOST || '158.220.110.216';
+const WS_HOST = process.env.WS_HOST || '194.163.161.63';
 const WS_PORT = Number(process.env.WS_PORT || 5000);
 const WS_SECRET = process.env.WS_SECRET_KEY || 'APPAIJHE9U3980723YWH8IVY8Y3HUHD8373R20MODE';
 const RECONNECT_DELAY = Number(process.env.WS_RECONNECT_DELAY || 5000);

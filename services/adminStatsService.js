@@ -410,7 +410,7 @@ async function listAdminStats({ guildId, range, limit = 12, supportRoleIds = [],
 	};
 }
 
-async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10 }) {
+async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10, interactionFilter = null }) {
 	if (!guildId) {
 		throw new Error('guildId is required');
 	}
@@ -418,12 +418,15 @@ async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10
 		throw new Error('adminId is required');
 	}
 	const resolvedRange = resolveRange(range);
+	const normalizedFilter = normalizeInteractionFilter(interactionFilter);
+	const { match: interactionMatch } = getInteractionMatch(normalizedFilter);
 	const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 50);
 	const numericPage = Math.max(parseInt(page, 10) || 1, 1);
 	const match = {
 		guild_id: guildId,
 		admin_id: adminId,
-		feedback_rating: { $ne: null }
+		feedback_rating: { $ne: null },
+		...interactionMatch
 	};
 	if (resolvedRange?.start) {
 		match.createdAt = { $gte: resolvedRange.start };
@@ -438,6 +441,24 @@ async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10
 			.lean()
 	]);
 	const entries = rows.map((row) => {
+		const hasMenuMeta = Boolean(row?.menu_collection_name || row?.menu_option_label);
+		const hasButtonMeta = Boolean(row?.button_collection_name || row?.button_option_label);
+		let sourceType = null;
+		if (normalizedFilter.interactionType === 'button' && hasButtonMeta) {
+			sourceType = 'button';
+		} else if (normalizedFilter.interactionType === 'menu' && hasMenuMeta) {
+			sourceType = 'menu';
+		} else if (hasMenuMeta) {
+			sourceType = 'menu';
+		} else if (hasButtonMeta) {
+			sourceType = 'button';
+		}
+		const collectionName = sourceType === 'button'
+			? (row?.button_collection_name || row?.menu_collection_name || null)
+			: (row?.menu_collection_name || row?.button_collection_name || null);
+		const optionLabel = sourceType === 'button'
+			? (row?.button_option_label || row?.menu_option_label || null)
+			: (row?.menu_option_label || row?.button_option_label || null);
 		const submittedDate = row?.feedback_submitted_at || row?.updatedAt || row?.createdAt;
 		const submittedAt = submittedDate instanceof Date
 			? submittedDate.toISOString()
@@ -449,8 +470,9 @@ async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10
 			message: row?.feedback_message || null,
 			userId: normalizeId(row?.user_id),
 			submittedAt,
-			collectionName: row?.menu_collection_name || null,
-			optionLabel: row?.menu_option_label || null
+			collectionName,
+			optionLabel,
+			sourceType
 		};
 	});
 	return {

@@ -189,15 +189,15 @@ function renderTicketGuilds() {
     ticketGuildsContainer.classList.remove('hidden');
     ticketGuildsContainer.innerHTML = guilds.map((guild) => {
         const systemGuild = systemGuildMap.get(String(guild.id));
-        const hasBotStatus = Boolean(state.guildsLoaded && systemGuild);
-        const botConnected = hasBotStatus ? Boolean(systemGuild?.botInGuild) : true;
+        const resolvedBotFlag = systemGuild?.botInGuild ?? guild.botInGuild;
+        const botStatusKnown = typeof resolvedBotFlag === 'boolean';
+        const botConnected = botStatusKnown ? resolvedBotFlag : true;
         const statusLabel = escapeHtml(guild.status || 'Active');
         const planLabel = escapeHtml(guild.plan || 'Ticket plan');
-        const missingBotBadge = hasBotStatus && !botConnected ? '<span class="info-tag danger">Bot missing</span>' : '';
-        let actionButton = '<button type="button" data-action="open">Open</button>';
-        if (hasBotStatus && !botConnected) {
-            actionButton = '<button type="button" class="secondary" data-action="invite">Invite bot</button>';
-        }
+        const missingBotBadge = botStatusKnown && !botConnected ? '<span class="info-tag danger">Bot missing</span>' : '';
+        const actionButton = botStatusKnown && !botConnected
+            ? '<button type="button" class="secondary" data-action="invite">Invite bot</button>'
+            : '<button type="button" data-action="open">Open</button>';
         return `
         <article class="guild-card" data-ticket-guild="${guild.id}">
             <header>
@@ -233,11 +233,17 @@ function redirectToTicketDashboard(guildId) {
 function maybeRedirectToTicketDashboard() {
     const pendingGuildId = getPendingTicketRedirectGuild();
     if (!pendingGuildId) return;
-    const hasTicketAccess = state.ticketGuilds.some((guild) => guild.id === pendingGuildId);
-    if (!hasTicketAccess) return;
-    if (!state.guildsLoaded) return;
+    const ticketGuild = state.ticketGuilds.find((guild) => String(guild.id) === String(pendingGuildId));
+    if (!ticketGuild) return;
     const systemGuild = state.guilds.find((guild) => String(guild.id) === String(pendingGuildId));
-    if (!systemGuild?.botInGuild) return;
+    const resolvedBotFlag = systemGuild?.botInGuild ?? ticketGuild?.botInGuild;
+    if (typeof resolvedBotFlag === 'boolean') {
+        if (!resolvedBotFlag) {
+            return;
+        }
+    } else if (!state.guildsLoaded) {
+        return;
+    }
     redirectToTicketDashboard(pendingGuildId);
 }
 

@@ -64,6 +64,73 @@ const { invalidateAllowedUsersCache } = require('../config/allowedUsers');
 
 const router = express.Router();
 
+function normalizeId(value) {
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'string') return value.trim();
+    if (value && typeof value === 'object' && value.id) return normalizeId(value.id);
+    return null;
+}
+
+function isGuildOwner(user, guildId) {
+    if (!user || !guildId || !Array.isArray(user.guilds)) {
+        return false;
+    }
+    return user.guilds.some((guild) => String(guild.id) === String(guildId) && Boolean(guild.owner));
+}
+
+function getTicketSubscriptionOwnerId(access) {
+    if (!access) return null;
+    const raw = access.raw || {};
+    const candidate = raw.userId || raw.ownerId || raw.owner_id || raw.accountId || raw.owner;
+    return normalizeId(candidate);
+}
+
+function hasTicketOwnerAuthority(user, access, guildId) {
+    const userId = normalizeId(user?.id);
+    if (!userId) {
+        return false;
+    }
+    if (isGuildOwner(user, guildId)) {
+        return true;
+    }
+    const subscriptionOwnerId = getTicketSubscriptionOwnerId(access);
+    return Boolean(subscriptionOwnerId && subscriptionOwnerId === userId);
+}
+
+function buildTicketPermissionSnapshot(user, access, ownerGuardEnabled, guildId) {
+    const ownerAuthority = hasTicketOwnerAuthority(user, access, guildId);
+    return {
+        canEditTickets: !ownerGuardEnabled || ownerAuthority,
+        canToggleOwnerGuard: ownerAuthority,
+        canViewOwnerPanel: ownerAuthority,
+        canManageOwnerPanel: ownerAuthority
+    };
+}
+
+async function ensureTicketWriteAccess(req, res, guildId, access, { currentSettings = null, requireOwnerAuthority = false } = {}) {
+    const settings = currentSettings || await getTicketSettings(guildId);
+    if (!settings) {
+        res.status(404).json({ error: 'Ticket settings not found.' });
+        return null;
+    }
+    const hasAuthority = hasTicketOwnerAuthority(req.user, access, guildId);
+    if (requireOwnerAuthority) {
+        if (hasAuthority) {
+            return settings;
+        }
+        res.status(403).json({ error: 'Only the server owner or subscription owner can perform this action.' });
+        return null;
+    }
+    if (!settings.owner_guard) {
+        return settings;
+    }
+    if (hasAuthority) {
+        return settings;
+    }
+    res.status(403).json({ error: 'Owner guard is enabled. Only the server owner or subscription owner can perform this action.' });
+    return null;
+}
+
 async function ensureTicketGuildAccess(req, res, guildId) {
     const access = await assertTicketGuildAccess(req.user, guildId);
     if (!access) {
@@ -116,6 +183,10 @@ router.get('/guild/:guildId/tickets/overview', async (req, res, next) => {
         }
 
         const overview = await getTicketOverview(guildId);
+        if (overview) {
+            const guardEnabled = Boolean(overview?.settings?.owner_guard);
+            overview.permissions = buildTicketPermissionSnapshot(req.user, access, guardEnabled, guildId);
+        }
         res.json({ overview });
     } catch (error) {
         next(error);
@@ -219,7 +290,12 @@ router.get('/guild/:guildId/tickets/admin-stats/:adminId/feedback', async (req, 
             adminId,
             page,
             limit,
-            range
+            range,
+            interactionFilter: {
+                interactionType: req.query.interactionType || null,
+                collectionId: req.query.collectionId || null,
+                optionId: req.query.optionId || null
+            }
         });
 
         res.json(payload);
@@ -325,6 +401,11 @@ router.post('/guild/:guildId/tickets/menu-collections', async (req, res, next) =
             return;
         }
 
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
+            return;
+        }
+
         const collections = await createMenuCollection(guildId, req.body || {});
         res.status(201).json({ collections });
     } catch (error) {
@@ -347,6 +428,11 @@ router.put('/guild/:guildId/tickets/menu-collections/:collectionId', async (req,
             return;
         }
 
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
+            return;
+        }
+
         const collections = await updateMenuCollection(guildId, collectionId, req.body || {});
         res.json({ collections });
     } catch (error) {
@@ -366,6 +452,11 @@ router.delete('/guild/:guildId/tickets/menu-collections/:collectionId', async (r
 
         const access = await ensureTicketGuildAccess(req, res, guildId);
         if (!access) {
+            return;
+        }
+
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
             return;
         }
 
@@ -410,6 +501,11 @@ router.post('/guild/:guildId/tickets/button-collections', async (req, res, next)
             return;
         }
 
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
+            return;
+        }
+
         const collections = await createButtonCollection(guildId, req.body || {});
         res.status(201).json({ collections });
     } catch (error) {
@@ -432,6 +528,11 @@ router.put('/guild/:guildId/tickets/button-collections/:collectionId', async (re
             return;
         }
 
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
+            return;
+        }
+
         const collections = await updateButtonCollection(guildId, collectionId, req.body || {});
         res.json({ collections });
     } catch (error) {
@@ -451,6 +552,11 @@ router.delete('/guild/:guildId/tickets/button-collections/:collectionId', async 
 
         const access = await ensureTicketGuildAccess(req, res, guildId);
         if (!access) {
+            return;
+        }
+
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access);
+        if (!guardSettings) {
             return;
         }
 
@@ -514,7 +620,17 @@ router.put('/guild/:guildId/tickets/settings', async (req, res, next) => {
             return;
         }
 
-        const settings = await updateTicketSettings(guildId, req.body || {});
+        const payload = req.body || {};
+        const ownerOnlyUpdate = Object.prototype.hasOwnProperty.call(payload, 'manager_users_id')
+            || Object.prototype.hasOwnProperty.call(payload, 'owner_guard');
+        const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access, {
+            requireOwnerAuthority: ownerOnlyUpdate
+        });
+        if (!guardSettings) {
+            return;
+        }
+
+        const settings = await updateTicketSettings(guildId, payload);
         res.json({ success: true, settings });
     } catch (error) {
         if (error.statusCode === 400) {
