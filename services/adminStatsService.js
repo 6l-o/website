@@ -1,5 +1,7 @@
 const TicketsDataModel = require('../../models/ticketsData');
-const { getUser, getGuildMember, hasBotToken } = require('../lib/discordApi');
+const ExcelJS = require('exceljs');
+const axios = require('axios');
+const { getUser, getGuildMember, hasBotToken, getGuild } = require('../lib/discordApi');
 
 const RANGE_WINDOWS = new Map([
 	['day', { key: 'day', days: 1, label: 'Last 1 day' }],
@@ -15,6 +17,8 @@ const RANGE_WINDOWS = new Map([
 	['year', { key: 'year', days: 365, label: 'Last 365 days' }],
 	['1y', { key: 'year', days: 365, label: 'Last 365 days' }]
 ]);
+
+const KSA_OFFSET_MINUTES = 180; // UTC+3
 
 function normalizeId(value) {
 	if (typeof value === 'string') {
@@ -90,7 +94,7 @@ function resolveRange(rangeKey) {
 	return { key: match.key, label: match.label, start, end };
 }
 
-async function aggregateTicketLeaders({ guildId, rangeStart, limit, interactionFilter = null }) {
+async function aggregateTicketLeaders({ guildId, rangeStart, rangeEnd, limit, interactionFilter = null }) {
 	const { match: interactionMatch } = getInteractionMatch(interactionFilter);
 	const match = {
 		guild_id: guildId,
@@ -99,6 +103,9 @@ async function aggregateTicketLeaders({ guildId, rangeStart, limit, interactionF
 	};
 	if (rangeStart) {
 		match.createdAt = { $gte: rangeStart };
+	}
+	if (rangeEnd) {
+		match.createdAt = { ...(match.createdAt || {}), $lte: rangeEnd };
 	}
 	const rows = await TicketsDataModel.aggregate([
 		{ $match: match },
@@ -135,7 +142,7 @@ async function aggregateTicketLeaders({ guildId, rangeStart, limit, interactionF
 	})).filter((entry) => entry.userId);
 }
 
-async function aggregateLatestFeedback({ guildId, rangeStart, adminIds, interactionFilter = null }) {
+async function aggregateLatestFeedback({ guildId, rangeStart, rangeEnd, adminIds, interactionFilter = null }) {
 	if (!adminIds.length) return new Map();
 	const { match: interactionMatch } = getInteractionMatch(interactionFilter);
 	const match = {
@@ -147,13 +154,14 @@ async function aggregateLatestFeedback({ guildId, rangeStart, adminIds, interact
 	if (rangeStart) {
 		match.createdAt = { $gte: rangeStart };
 	}
+	if (rangeEnd) {
+		match.createdAt = { ...(match.createdAt || {}), $lte: rangeEnd };
+	}
 	const rows = await TicketsDataModel.aggregate([
 		{ $match: match },
 		{
 			$addFields: {
-				feedbackDate: {
-					$ifNull: ['$feedback_submitted_at', '$updatedAt']
-				}
+				feedbackDate: { $ifNull: ['$feedback_submitted_at', '$updatedAt'] }
 			}
 		},
 		{ $sort: { feedbackDate: -1 } },
@@ -172,7 +180,7 @@ async function aggregateLatestFeedback({ guildId, rangeStart, adminIds, interact
 		const adminId = normalizeId(row?._id);
 		if (!adminId) return;
 		map.set(adminId, {
-			rating: Number(row?.rating) || null,
+			rating: typeof row?.rating === 'number' ? row.rating : null,
 			message: row?.message || null,
 			userId: normalizeId(row?.userId),
 			submittedAt: row?.submittedAt ? new Date(row.submittedAt) : null
@@ -181,7 +189,7 @@ async function aggregateLatestFeedback({ guildId, rangeStart, adminIds, interact
 	return map;
 }
 
-async function aggregateAdminCollections({ guildId, rangeStart, adminIds, limitPerAdmin = 5, interactionFilter = null }) {
+async function aggregateAdminCollections({ guildId, rangeStart, rangeEnd, adminIds, limitPerAdmin = 5, interactionFilter = null }) {
 	const normalizedIds = Array.isArray(adminIds)
 		? adminIds.map((id) => normalizeId(id)).filter(Boolean)
 		: [];
@@ -192,6 +200,9 @@ async function aggregateAdminCollections({ guildId, rangeStart, adminIds, limitP
 	};
 	if (rangeStart) {
 		baseMatch.createdAt = { $gte: rangeStart };
+	}
+	if (rangeEnd) {
+		baseMatch.createdAt = { ...(baseMatch.createdAt || {}), $lte: rangeEnd };
 	}
 
 	const menuMatchMeta = getInteractionMatch(interactionFilter, 'menu');
@@ -217,7 +228,7 @@ async function aggregateAdminCollections({ guildId, rangeStart, adminIds, limitP
 					collectionName: { $last: `$${fields.collectionName}` }
 				}
 			},
-			{ $sort: { '_id.adminId': 1, count: -1 } }
+			{ $sort: { count: -1 } }
 		];
 	};
 
@@ -336,18 +347,55 @@ function formatRangeResponse(range) {
 		end: range.end.toISOString()
 	};
 }
+const asValidDate = (value) => {
+	if (!value) return null;
+	const d = new Date(value);
+	return Number.isNaN(d.getTime()) ? null : d;
+};
 
-async function listAdminStats({ guildId, range, limit = 12, supportRoleIds = [], interactionFilter = null }) {
+const toKsaLabel = (date) =>
+	new Intl.DateTimeFormat('en-GB', {
+		timeZone: 'Asia/Riyadh',
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+	}).format(date);
+
+const resolveRangeInput = (rangeKey, startIso, endIso) => {
+	const now = new Date();
+	const start = asValidDate(startIso);
+	const end = asValidDate(endIso) || now;
+
+	if (start) {
+		const safeEnd = end > now ? now : end;
+		if (safeEnd < start) {
+			return resolveRange(rangeKey);
+		}
+		return {
+			start,
+			end: safeEnd,
+			label: `Custom ${toKsaLabel(start)} – ${toKsaLabel(safeEnd)}`,
+			key: 'custom',
+		};
+	}
+
+	return resolveRange(rangeKey);
+};
+
+async function listAdminStats({ guildId, range, start, end, limit = 12, supportRoleIds = [], interactionFilter = null }) {
 	if (!guildId) {
 		throw new Error('guildId is required');
 	}
 	const normalizedLimit = Math.min(Math.max(parseInt(limit, 10) || 12, 1), 50);
-	const resolvedRange = resolveRange(range);
+	const resolvedRange = resolveRangeInput(range, start, end);
 	const normalizedFilter = normalizeInteractionFilter(interactionFilter);
 	const scopedFilter = normalizedFilter.interactionType ? normalizedFilter : null;
 	const leaders = await aggregateTicketLeaders({
 		guildId,
 		rangeStart: resolvedRange.start,
+		rangeEnd: resolvedRange.end,
 		limit: normalizedLimit * 3,
 		interactionFilter: scopedFilter
 	});
@@ -355,6 +403,7 @@ async function listAdminStats({ guildId, range, limit = 12, supportRoleIds = [],
 	const feedbackMap = await aggregateLatestFeedback({
 		guildId,
 		rangeStart: resolvedRange.start,
+		rangeEnd: resolvedRange.end,
 		adminIds: leaderIds,
 		interactionFilter: scopedFilter
 	});
@@ -362,6 +411,7 @@ async function listAdminStats({ guildId, range, limit = 12, supportRoleIds = [],
 	const collectionMap = await aggregateAdminCollections({
 		guildId,
 		rangeStart: resolvedRange.start,
+		rangeEnd: resolvedRange.end,
 		adminIds: leaderIds,
 		limitPerAdmin: 5,
 		interactionFilter: scopedFilter
@@ -409,15 +459,233 @@ async function listAdminStats({ guildId, range, limit = 12, supportRoleIds = [],
 		requiresBotToken: Boolean(supportRoleIds?.length && !hasBotToken)
 	};
 }
+ 
+function formatDurationCell(valueMs) {
+	if (!Number.isFinite(valueMs) || valueMs <= 0) return '—';
+	const totalSeconds = Math.round(valueMs / 1000);
+	const hours = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds % 3600) / 60);
+	const seconds = totalSeconds % 60;
+	return [hours, minutes, seconds].map((v) => String(v).padStart(2, '0')).join(':');
+}
 
-async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10, interactionFilter = null }) {
+function formatDateCell(value) {
+	if (!value) return '—';
+	const date = value instanceof Date ? value : new Date(value);
+	if (Number.isNaN(date.getTime())) return '—';
+	return toKsaLabel(date);
+}
+
+function buildAdminFilterSummary({ resolvedRange, interactionFilter }) {
+	const parts = [];
+	parts.push(`Range: ${resolvedRange.label}`);
+	if (resolvedRange.start && resolvedRange.end) {
+		parts.push(`Window: ${toKsaLabel(resolvedRange.start)} – ${toKsaLabel(resolvedRange.end)}`);
+	}
+	if (interactionFilter?.interactionType) {
+		const source = interactionFilter.interactionType === 'button' ? 'Button' : 'Menu';
+		const detail = [
+			interactionFilter.collectionId ? `Collection ${interactionFilter.collectionId}` : null,
+			interactionFilter.optionId ? `Option ${interactionFilter.optionId}` : null
+		].filter(Boolean).join(' • ');
+		parts.push(`Source: ${source}${detail ? ` • ${detail}` : ''}`);
+	} else {
+		parts.push('Source: All interactions');
+	}
+	return parts.join('  •  ');
+}
+
+async function tryFetchGuildIconBuffer(guildId, icon) {
+	if (!guildId || !icon) return null;
+	const url = `https://cdn.discordapp.com/icons/${guildId}/${icon}.png?size=128`;
+	try {
+		const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 8000 });
+		return Buffer.from(res.data);
+	} catch (error) {
+		return null;
+	}
+}
+
+async function exportAdminStatsExcel({ guildId, range, start, end, interactionFilter = null, limit = 1000 }) {
+	if (!guildId) {
+		throw new Error('guildId is required');
+	}
+	const resolvedRange = resolveRangeInput(range, start, end);
+	const stats = await listAdminStats({
+		guildId,
+		range: resolvedRange.key,
+		start: resolvedRange.start,
+		end: resolvedRange.end,
+		limit: Math.min(Math.max(parseInt(limit, 10) || 1000, 1), 2000),
+		interactionFilter
+	});
+
+	const workbook = new ExcelJS.Workbook();
+	const generatedAt = new Date();
+	workbook.creator = 'Ticket Dashboard';
+	workbook.lastModifiedBy = 'Ticket Dashboard';
+	workbook.created = generatedAt;
+	workbook.modified = generatedAt;
+
+	const sheet = workbook.addWorksheet('Admin Stats', {
+		views: [{ state: 'frozen', ySplit: 7 }]
+	});
+
+	let guildName = `Guild ${guildId}`;
+	try {
+		const guild = await getGuild(guildId);
+		if (guild?.name) guildName = guild.name;
+	} catch (error) {
+		// best-effort metadata
+	}
+
+	const columnDefinitions = [
+		{ header: '#', key: 'rank', width: 4 },
+		{ header: 'Staff', key: 'username', width: 24 },
+		{ header: 'User ID', key: 'userId', width: 20 },
+		{ header: 'Tickets handled', key: 'ticketCount', width: 18 },
+		{ header: 'Top collection', key: 'topTicket', width: 28 },
+		{ header: 'Avg response (HH:MM:SS)', key: 'avgResponse', width: 22 },
+		{ header: 'Avg rating', key: 'avgRating', width: 12 },
+		{ header: 'Rating samples', key: 'ratingSamples', width: 14 },
+		{ header: 'Last rating', key: 'lastRating', width: 12 },
+		{ header: 'Last feedback message', key: 'lastMessage', width: 45 },
+		{ header: 'Feedback from (ID)', key: 'feedbackUserId', width: 18 },
+		{ header: 'Feedback time', key: 'feedbackSubmittedAt', width: 22 }
+	];
+
+	sheet.columns = columnDefinitions.map((col) => ({ key: col.key, width: col.width }));
+
+	const rangeLabel = stats?.range?.label || resolvedRange.label;
+	const filterSummary = buildAdminFilterSummary({ resolvedRange, interactionFilter });
+
+	const lastColumnLetter = sheet.getColumn(columnDefinitions.length).letter;
+	sheet.mergeCells(`A1:${lastColumnLetter}1`);
+	const titleCell = sheet.getCell('A1');
+	titleCell.value = 'Admin Performance Report';
+	titleCell.font = { name: 'Segoe UI', size: 16, bold: true, color: { argb: 'FF0F172A' } };
+	titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+	sheet.getRow(1).height = 26;
+
+	sheet.mergeCells(`A2:${lastColumnLetter}2`);
+	const guildCell = sheet.getCell('A2');
+	guildCell.value = `Guild: ${guildName} (ID: ${guildId})`;
+	guildCell.font = { name: 'Segoe UI', size: 12, color: { argb: 'FF1F2937' } };
+	guildCell.alignment = { vertical: 'middle', horizontal: 'center' };
+
+	sheet.mergeCells(`A3:${lastColumnLetter}3`);
+	const rangeCell = sheet.getCell('A3');
+	rangeCell.value = filterSummary;
+	rangeCell.font = { name: 'Segoe UI', size: 11, italic: true, color: { argb: 'FF4B5563' } };
+	rangeCell.alignment = { vertical: 'middle', horizontal: 'center' };
+
+	sheet.mergeCells(`A4:${lastColumnLetter}4`);
+	const generatedCell = sheet.getCell('A4');
+	generatedCell.value = `Generated at ${generatedAt.toISOString()}`;
+	generatedCell.font = { name: 'Segoe UI', size: 10, color: { argb: 'FF6B7280' } };
+	generatedCell.alignment = { vertical: 'middle', horizontal: 'center' };
+
+	sheet.mergeCells(`A5:${lastColumnLetter}5`);
+	const noteCell = sheet.getCell('A5');
+	noteCell.value = 'Includes admins with handled tickets in the selected range. Times shown in KSA (UTC+3).';
+	noteCell.font = { name: 'Segoe UI', size: 10, color: { argb: 'FF9CA3AF' } };
+	noteCell.alignment = { vertical: 'middle', horizontal: 'center' };
+
+	const rows = (stats?.admins || []).map((admin, index) => {
+		const topCollection = Array.isArray(admin.topCollections) ? admin.topCollections[0] : null;
+		const topTicketLabel = topCollection
+			? `${topCollection.collectionName || 'Unknown'} (${topCollection.count || 0})`
+			: '—';
+		const avgResponse = formatDurationCell(admin.averageResponseMs);
+		const avgRating = typeof admin.averageRating === 'number'
+			? admin.averageRating.toFixed(2)
+			: '—';
+		const lastRating = typeof admin.feedbackRating === 'number'
+			? admin.feedbackRating.toFixed(2)
+			: '—';
+		return {
+			rank: index + 1,
+			username: admin.displayName || admin.username || admin.userId,
+			userId: admin.userId,
+			ticketCount: admin.ticketCount || 0,
+			topTicket: topTicketLabel,
+			avgResponse,
+			avgRating,
+			ratingSamples: admin.ratingSamples || 0,
+			lastRating,
+			lastMessage: admin.feedbackMessage || '—',
+			feedbackUserId: admin.feedbackUserId || '—',
+			feedbackSubmittedAt: formatDateCell(admin.feedbackSubmittedAt)
+		};
+	});
+
+	const tableRows = rows.map((row) => [
+		row.rank,
+		row.username,
+		row.userId,
+		row.ticketCount,
+		row.topTicket,
+		row.avgResponse,
+		row.avgRating,
+		row.ratingSamples,
+		row.lastRating,
+		row.lastMessage,
+		row.feedbackUserId,
+		row.feedbackSubmittedAt
+	]);
+
+	const tableStartRow = 7;
+	const tableName = `AdminStats_${Date.now().toString(36)}`;
+	const tableColumns = columnDefinitions.map((col, index) => {
+		const base = { name: col.header, filterButton: true };
+		if (col.key === 'ticketCount') {
+			base.totalsRowFunction = 'sum';
+		} else if (index === 0) {
+			base.totalsRowLabel = rows.length ? 'Totals' : 'No data';
+		}
+		return base;
+	});
+
+	sheet.addTable({
+		name: tableName,
+		ref: `A${tableStartRow}`,
+		headerRow: true,
+		totalsRow: true,
+		style: { theme: 'TableStyleMedium9', showRowStripes: true },
+		columns: tableColumns,
+		rows: tableRows
+	});
+
+	sheet.views = [{ state: 'frozen', ySplit: tableStartRow }];
+	sheet.getColumn(4).numFmt = '#,##0';
+	if (!rows.length) {
+		const totalsRowIndex = tableStartRow + tableRows.length + 1;
+		const messageRowIndex = totalsRowIndex + 1;
+		sheet.mergeCells(`A${messageRowIndex}:${lastColumnLetter}${messageRowIndex}`);
+		const messageCell = sheet.getCell(`A${messageRowIndex}`);
+		messageCell.value = 'No admins found for the selected filters.';
+		messageCell.font = { name: 'Segoe UI', size: 11, italic: true, color: { argb: 'FF9CA3AF' } };
+		messageCell.alignment = { horizontal: 'center', vertical: 'middle' };
+	}
+
+	sheet.eachRow((row, rowNumber) => {
+		if (rowNumber >= tableStartRow) {
+			row.alignment = { vertical: 'middle', wrapText: false };
+		}
+	});
+
+	return workbook.xlsx.writeBuffer();
+}
+
+
+async function listAdminFeedback({ guildId, adminId, range, start, end, page = 1, limit = 10, interactionFilter = null }) {
 	if (!guildId) {
 		throw new Error('guildId is required');
 	}
 	if (!adminId) {
 		throw new Error('adminId is required');
 	}
-	const resolvedRange = resolveRange(range);
+	const resolvedRange = resolveRangeInput(range, start, end);
 	const normalizedFilter = normalizeInteractionFilter(interactionFilter);
 	const { match: interactionMatch } = getInteractionMatch(normalizedFilter);
 	const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 50);
@@ -430,6 +698,9 @@ async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10
 	};
 	if (resolvedRange?.start) {
 		match.createdAt = { $gte: resolvedRange.start };
+	}
+	if (resolvedRange?.end) {
+		match.createdAt = { ...(match.createdAt || {}), $lte: resolvedRange.end };
 	}
 	const skip = (numericPage - 1) * numericLimit;
 	const [total, rows] = await Promise.all([
@@ -489,5 +760,6 @@ async function listAdminFeedback({ guildId, adminId, range, page = 1, limit = 10
 
 module.exports = {
 	listAdminStats,
-	listAdminFeedback
+	listAdminFeedback,
+	exportAdminStatsExcel
 };

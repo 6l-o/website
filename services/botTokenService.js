@@ -4,18 +4,30 @@ const CACHE_TTL = 60 * 1000;
 let cachedMap = null;
 let cachedAt = 0;
 
+function collectAssignments(doc) {
+    if (!doc || typeof doc !== 'object') return [];
+    const sources = [doc.ticketv2,doc.system];
+    const collected = [];
+    sources.forEach((source) => {
+        if (!source || typeof source !== 'object') return;
+        Object.entries(source).forEach(([code, entry]) => {
+            if (!entry || typeof entry !== 'object') return;
+            const guildId = entry.guildId ? String(entry.guildId).trim() : null;
+            const token = entry.token ? String(entry.token).trim() : null;
+            if (!guildId || !token) return;
+            collected.push({ guildId, token, code, entry });
+        });
+    });
+    return collected;
+}
+
 function buildAssignmentMap(doc) {
     const map = new Map();
-    if (!doc || !doc.system || typeof doc.system !== 'object') {
-        return map;
-    }
+    const assignments = collectAssignments(doc);
 
-    Object.entries(doc.system).forEach(([code, entry]) => {
-        if (!entry || typeof entry !== 'object') return;
-        const guildId = entry.guildId ? String(entry.guildId).trim() : null;
-        const token = entry.token ? String(entry.token).trim() : null;
-        if (!guildId || !token) return;
-
+    // Prefer ticketv2 > ticket > system for each guild
+    assignments.forEach(({ guildId, token, code, entry }) => {
+        if (map.has(guildId)) return;
         map.set(guildId, {
             token,
             clientId: entry.clientId ? String(entry.clientId) : null,

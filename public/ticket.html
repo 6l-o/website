@@ -113,15 +113,13 @@
                         <option value="quarter">90 days</option>
                         <option value="half">6 months</option>
                         <option value="year">1 year</option>
+                        <option value="custom">Custom range…</option>
                     </select>
-                </div>
+                </div> 
                 <div class="ticket-stats-grid">
+
                     <article class="stat-card">
                         <span class="stat-label">Total tickets</span>
-                        <strong class="stat-value" data-ticket-total>0</strong>
-                    </article>
-                    <article class="stat-card">
-                        <span class="stat-label">Open</span>
                         <strong class="stat-value" data-ticket-open>0</strong>
                     </article>
                     <article class="stat-card">
@@ -341,11 +339,24 @@
                             <input type="search" id="ticketAdminStatsSearch" placeholder="Name or ID…">
                         </label>
                         <label class="ticket-table-filter select">
+                            <span>Admin stats range</span>
+                            <select id="ticketAdminStatsRangeSelect">
+                                <option value="day">Last 24 hours</option>
+                                <option value="week">7 days</option>
+                                <option value="month" selected>30 days</option>
+                                <option value="quarter">90 days</option>
+                                <option value="half">6 months</option>
+                                <option value="year">1 year</option>
+                                <option value="custom">Custom…</option>
+                            </select>
+                        </label>
+                        <label class="ticket-table-filter select">
                             <span>Ticket source</span>
                             <select id="ticketAdminStatsFilter">
                                 <option value="">All ticket sources</option>
                             </select>
                         </label>
+                        <button type="button" class="ghost" id="ticketAdminStatsExport">Export Excel</button>
                         <div class="admin-stats-pagination">
                             <span class="info-tag" id="ticketAdminTablePageInfo">Page 1 of 1</span>
                             <div class="table-pagination">
@@ -741,7 +752,10 @@
                             <h2>Menu Collections</h2>
                             <p>Build dropdowns that route tickets into specific flows.</p>
                         </div>
-                        <button type="button" class="menu-action-button" id="ticketMenuAdd">New collection</button>
+                        <div class="menu-collections-actions">
+                            <button type="button" class="menu-action-button menu-action-button--soft" id="ticketMenuSend">Send menus</button>
+                            <button type="button" class="menu-action-button" id="ticketMenuAdd">New collection</button>
+                        </div>
                     </div>
                     <div class="menu-collections-tips">
                         <div>
@@ -875,7 +889,10 @@
                             <h2>Button Collections</h2>
                             <p>Create interactive panels that open tickets with a single click.</p>
                         </div>
-                        <button type="button" class="menu-action-button" id="ticketButtonAdd">New collection</button>
+                        <div class="menu-collections-actions">
+                            <button type="button" class="menu-action-button menu-action-button--soft" id="ticketButtonSend">Send panel</button>
+                            <button type="button" class="menu-action-button" id="ticketButtonAdd">New collection</button>
+                        </div>
                     </div>
                     <div class="menu-collections-tips">
                         <div>

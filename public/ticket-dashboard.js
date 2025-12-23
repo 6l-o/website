@@ -137,6 +137,8 @@ const settingsChangeSave = document.querySelector('[data-settings-change-save]')
 const settingsChangeCancel = document.querySelector('[data-settings-change-cancel]');
 const ownersChangeBar = document.querySelector('[data-owners-change-bar]');
 const ownersChangeCancel = document.querySelector('[data-owners-change-cancel]');
+const menuSendButton = document.getElementById('ticketMenuSend');
+const buttonSendButton = document.getElementById('ticketButtonSend');
 const ticketGuildSelectView = document.getElementById('ticketGuildSelectView');
 const ticketGuildList = document.getElementById('ticketGuildList');
 const ticketGuildEmpty = document.getElementById('ticketGuildEmpty');
@@ -151,6 +153,8 @@ const ticketAdminStatsRange = document.getElementById('ticketAdminStatsRange');
 const ticketAdminStatsHint = document.getElementById('ticketAdminStatsHint');
 const ticketAdminStatsSearch = document.getElementById('ticketAdminStatsSearch');
 const ticketAdminStatsFilter = document.getElementById('ticketAdminStatsFilter');
+const ticketAdminStatsRangeSelect = document.getElementById('ticketAdminStatsRangeSelect');
+const ticketAdminStatsExport = document.getElementById('ticketAdminStatsExport');
 const ticketAdminTablePageInfo = document.getElementById('ticketAdminTablePageInfo');
 const ticketAdminTablePrev = document.getElementById('ticketAdminTablePrev');
 const ticketAdminTableNext = document.getElementById('ticketAdminTableNext');
@@ -176,7 +180,13 @@ const ticketAdminFeedbackNext = document.getElementById('ticketAdminFeedbackNext
 const ticketAdminFeedbackPageInfo = document.getElementById('ticketAdminFeedbackPageInfo');
 const analyticsViewButtons = Array.from(document.querySelectorAll('[data-analytics-view]'));
 const analyticsViewPanes = Array.from(document.querySelectorAll('[data-analytics-view-pane]'));
-
+const nowIsoLocal = () => {
+    const now = new Date();
+    const tzOffset = now.getTimezoneOffset() * 60000;
+    const local = new Date(now.getTime() - tzOffset);
+    return local.toISOString().slice(0, 16);
+};
+ 
 const ADMIN_TABLE_PAGE_LIMIT = 15;
 const ADMIN_FEEDBACK_PAGE_LIMIT = 10;
 const BUTTON_STYLE_CHOICES = ['Primary', 'Secondary', 'Success', 'Danger'];
@@ -190,6 +200,11 @@ const BUTTON_COLLECTION_LIMIT = 15;
 const BUTTON_OPTION_LIMIT = 10;
 const MENU_COLLECTION_LIMIT = 25;
 const MENU_OPTION_LIMIT = 25;
+const TICKET_EMBED_FIELD_LIMIT = 25;
+const TICKET_EMBED_COLOR_FALLBACK = '#2f3136';
+const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
+const TICKET_EMBED_MEDIA_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
+const TICKET_EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
 
 function createAdminFeedbackState(overrides = {}) {
     return {
@@ -241,6 +256,7 @@ const state = {
     range: 'month',
     overview: null,
     analytics: null,
+    analyticsCustomRange: null,
     menuInsights: null,
     adminStats: null,
     selectedAdminId: null,
@@ -265,9 +281,13 @@ const state = {
         interactionType: '',
         collectionId: null,
         optionId: null,
-        sourceValue: ''
+        sourceValue: '',
+        rangeKey: 'month',
+        start: '',
+        end: ''
     },
     adminFeedback: createAdminFeedbackState(),
+    adminRangeDialog: null,
     resources: {
         channels: [],
         categories: [],
@@ -288,7 +308,9 @@ const state = {
         menuOptionId: null,
         buttonCollectionId: null,
         buttonOptionId: null,
-        range: ticketTableElements.range?.value || 'week'
+        range: ticketTableElements.range?.value || 'week',
+        start: null,
+        end: null
     }
 };
 
@@ -301,6 +323,9 @@ if (menuCollectionEmojiHost) {
 
 setDashboardMode(state.view);
 syncAdminSourceFilterOptions({ suppressReload: true });
+if (ticketAdminStatsRangeSelect) {
+    ticketAdminStatsRangeSelect.value = state.adminFilters.rangeKey;
+}
 const ticketSelectorControllers = new Map();
 let menuPreviewOptionLookup = new Map();
 let menuPreviewCollectionDiscordSelectElement = null;
@@ -319,6 +344,27 @@ let ticketOwnersBaselineValue = '';
 let ticketOwnersBaselineNormalized = '';
 let ticketOwnersDirty = false;
 let menuInsightsRequestId = 0;
+let sendModalEl = null;
+let sendModalDialog = null;
+let sendModalStatus = null;
+let sendModalMessageInput = null;
+let sendModalImageInput = null;
+let sendModalMode = 'menu';
+let sendModalDisplayRow = null;
+let sendModalSending = false;
+let sendModalHeading = null;
+let sendModalDescription = null;
+let sendModalCollectionSection = null;
+let sendModalButtonSection = null;
+let sendModalImageRow = null;
+let sendModalSubmitButton = null;
+let sendModalChannelLabel = null;
+let sendModalCollectionLabel = null;
+let sendModalEmbedSummary = null;
+let sendModalImageHint = null;
+let sendModalImageUploadInput = null;
+let sendModalEmbedState = createEmptyTicketEmbed();
+let sendModalDisplayType = 'embed';
 
 const TICKET_SYSTEM_LABELS = {
     default: 'Default ticket flow',
@@ -373,8 +419,10 @@ function resetToGuildSelector(message) {
     resetTicketTable('Select a guild to view tickets.');
     renderAdminStats();
     renderAdminDetails(null);
-    if (window.location.pathname !== '/dashboard/tickets') {
-        window.history.replaceState(null, '', '/dashboard.tickets');
+    const targetPath = '/dashboard?view=tickets';
+    const currentPath = `${window.location.pathname}${window.location.search}`;
+    if (currentPath !== targetPath) {
+        window.location.href = targetPath;
     }
 }
 
@@ -473,7 +521,6 @@ function syncOwnerGuardUI() {
         ownerPanel?.classList.add('hidden');
         ownerTab?.setAttribute('hidden', 'hidden');
     } else {
-        ownerPanel?.classList.remove('hidden');
         ownerTab?.removeAttribute('hidden');
     }
     if (ticketOwnerGuardToggle) {
@@ -562,10 +609,7 @@ function setActivePanel(panel) {
     syncAnalyticsViewVisibility();
     if (panel === 'admin-stats') {
         renderAdminStats();
-        const needsLoad = !state.adminStats
-            || state.adminStats.guildId !== state.guildId
-            || state.adminStats.rangeKey !== state.range;
-        if (state.guildId && needsLoad) {
+        if (state.guildId && adminStatsNeedsReload()) {
             loadAdminStats();
         }
     }
@@ -609,6 +653,10 @@ ticketAdminStatsSearch?.addEventListener('input', (event) => {
 ticketAdminStatsFilter?.addEventListener('change', (event) => {
     const value = event.target.value || '';
     applyAdminSourceFilterValue(value);
+});
+
+ticketAdminStatsRangeSelect?.addEventListener('change', async (event) => {
+    await setAdminRange(event.target.value || '');
 });
 
 ticketAdminTablePrev?.addEventListener('click', () => {
@@ -655,10 +703,7 @@ function setAnalyticsView(view) {
     syncAnalyticsViewVisibility();
     if (normalized === 'support') {
         renderAdminStats();
-        const needsLoad = !state.adminStats
-            || state.adminStats.guildId !== state.guildId
-            || state.adminStats.rangeKey !== state.range;
-        if (state.guildId && needsLoad) {
+        if (state.guildId && adminStatsNeedsReload()) {
             loadAdminStats();
         }
     }
@@ -824,22 +869,67 @@ function updateGuildHeader(guild) {
     guildAvatar.src = buildGuildIconUrl(guild.id, guild.icon);
 }
 
-function setRange(value) {
-    if (!value || state.range === value) return;
-    state.range = value;
-    rangeDropdown.value = value;
+async function setRange(value) {
+    if (!value) return;
+    if (value === 'custom') {
+        const result = await promptAdminCustomRange();
+        if (!result) {
+            rangeDropdown.value = state.range;
+            return;
+        }
+        state.analyticsCustomRange = result;
+        state.range = 'custom';
+        state.table.range = 'custom';
+        state.table.start = result.start;
+        state.table.end = result.end;
+    } else {
+        state.range = value;
+        state.analyticsCustomRange = null;
+        state.table.range = value;
+        state.table.start = null;
+        state.table.end = null;
+    }
+    if (rangeDropdown) {
+        rangeDropdown.value = state.range;
+    }
     if (state.view === 'detail' && state.guildId) {
         loadAnalytics();
-        state.adminStats = null;
-        if (state.analyticsView === 'support') {
-            renderAdminStats();
-            loadAdminStats();
-        }
+        loadTicketTable({ showSkeleton: false });
     }
 }
 
 rangeDropdown?.addEventListener('change', (event) => {
     setRange(event.target.value);
+});
+
+ticketAdminStatsExport?.addEventListener('click', async () => {
+    if (!guildId) return;
+    const params = new URLSearchParams();
+    if (state.adminFilters.rangeKey) params.set('range', state.adminFilters.rangeKey);
+    if (state.adminFilters.start) params.set('start', state.adminFilters.start);
+    if (state.adminFilters.end) params.set('end', state.adminFilters.end);
+    if (state.adminFilters.interactionType) {
+        params.set('interactionType', state.adminFilters.interactionType);
+        if (state.adminFilters.collectionId) params.set('collectionId', state.adminFilters.collectionId);
+        if (state.adminFilters.optionId) params.set('optionId', state.adminFilters.optionId);
+    }
+    try {
+        const res = await fetch(`/api/guild/${guildId}/tickets/admin-stats-export?${params.toString()}`, {
+            method: 'GET'
+        });
+        if (!res.ok) {
+            throw new Error('Export failed');
+        }
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'admin-stats.xlsx';
+        a.click();
+        window.URL.revokeObjectURL(url);
+    } catch (error) {
+        console.error('Failed to export admin stats', error);
+    }
 });
 
 function formatAxisLabel(dateString) {
@@ -851,11 +941,12 @@ function formatAxisLabel(dateString) {
             return parsedHour.toLocaleTimeString(undefined, {
                 hour: '2-digit',
                 minute: '2-digit',
-                hour12: false
+                hour12: false,
+                timeZone: 'Asia/Riyadh'
             });
         }
         const parsedDay = new Date(dateString.length === 10 ? `${dateString}T00:00:00Z` : dateString);
-        const label = parsedDay.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        const label = parsedDay.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Riyadh' });
         return label.toUpperCase();
     } catch (error) {
         return dateString;
@@ -865,8 +956,11 @@ function formatAxisLabel(dateString) {
 function formatDateTime(value) {
     if (!value) return '–';
     try {
-        return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-            .format(new Date(value));
+        return new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+            timeZone: 'Asia/Riyadh'
+        }).format(new Date(value));
     } catch (error) {
         return String(value);
     }
@@ -1492,6 +1586,19 @@ function renderAnalytics() {
         renderTimeframes();
         return;
     }
+
+    // Update top-level ticket totals to reflect the analytics window (custom or preset)
+    const totalsSource = state.analytics?.totals || state.overview?.totals || {};
+    if (ticketTotals.total) {
+        ticketTotals.total.textContent = (totalsSource.total ?? 0).toLocaleString();
+    }
+    if (ticketTotals.open) {
+        ticketTotals.open.textContent = (totalsSource.open ?? 0).toLocaleString();
+    }
+    if (ticketTotals.closed) {
+        ticketTotals.closed.textContent = (totalsSource.closed ?? 0).toLocaleString();
+    }
+
     const timelineData = state.analytics.timeline || [];
     renderTimelineChart('timeline', timelineData);
     renderTimelineChart('preview', timelineData, { compact: false, showLegend: false });
@@ -1627,6 +1734,206 @@ function syncAdminSourceFilterOptions({ suppressReload = false } = {}) {
     }
 }
 
+const ADMIN_RANGE_LABELS = {
+    day: 'Last 24 hours',
+    week: 'Last 7 days',
+    month: 'Last 30 days',
+    quarter: 'Last 90 days',
+    half: 'Last 180 days',
+    year: 'Last 365 days',
+    custom: 'Custom range'
+};
+
+function getAdminRangeLabel(rangeKey) {
+    return ADMIN_RANGE_LABELS[rangeKey] || 'Selected range';
+}
+
+function formatLocalDateTimeInput(date) {
+    const tzOffset = date.getTimezoneOffset() * 60000;
+    const local = new Date(date.getTime() - tzOffset);
+    return local.toISOString().slice(0, 16);
+}
+
+function getDefaultAdminCustomRange() {
+    const maxIso = nowIsoLocal();
+    const endDate = new Date(maxIso);
+    const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+    return {
+        start: state.adminFilters.start || formatLocalDateTimeInput(startDate),
+        end: state.adminFilters.end || formatLocalDateTimeInput(endDate)
+    };
+}
+
+function normalizeAdminCustomRange(startVal, endVal) {
+    const maxIso = nowIsoLocal();
+    const maxDate = new Date(maxIso);
+    let startDate = startVal ? new Date(startVal) : null;
+    let endDate = endVal ? new Date(endVal) : null;
+    if (!startDate || Number.isNaN(startDate.getTime())) return null;
+    if (!endDate || Number.isNaN(endDate.getTime())) {
+        endDate = maxDate;
+    }
+    if (startDate > maxDate) {
+        startDate = maxDate;
+    }
+    if (endDate > maxDate) {
+        endDate = maxDate;
+    }
+    if (endDate < startDate) {
+        endDate = startDate;
+    }
+    return {
+        start: formatLocalDateTimeInput(startDate),
+        end: formatLocalDateTimeInput(endDate)
+    };
+}
+
+function promptAdminCustomRange() {
+    const defaults = getDefaultAdminCustomRange();
+    const dialog = ensureAdminCustomRangeDialog();
+    return openAdminCustomRangeDialog(dialog, defaults);
+}
+
+function ensureAdminCustomRangeDialog() {
+    ensureAdminRangeDialogStyles();
+    if (state.adminRangeDialog) return state.adminRangeDialog;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'admin-range-dialog';
+    dialog.innerHTML = `
+        <form method="dialog" class="admin-range-dialog__form">
+            <header>
+                <h3>Select custom range</h3>
+                <p>Use your local time. Future dates are clamped to now.</p>
+            </header>
+            <label>
+                <span>Start</span>
+                <input type="datetime-local" name="start" required>
+            </label>
+            <label>
+                <span>End</span>
+                <input type="datetime-local" name="end" required>
+            </label>
+            <footer>
+                <button type="button" data-action="cancel">Cancel</button>
+                <button type="submit" data-action="confirm">Apply</button>
+            </footer>
+        </form>
+    `;
+    document.body.appendChild(dialog);
+    const form = dialog.querySelector('form');
+    const startInput = form.querySelector('input[name="start"]');
+    const endInput = form.querySelector('input[name="end"]');
+    const cancelButton = form.querySelector('[data-action="cancel"]');
+
+    state.adminRangeDialog = { dialog, form, startInput, endInput, cancelButton };
+    return state.adminRangeDialog;
+}
+
+function ensureAdminRangeDialogStyles() {
+        const styleId = 'admin-range-dialog-styles';
+        if (document.getElementById(styleId)) return;
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            .admin-range-dialog { border: 1px solid rgba(255,255,255,0.08); border-radius: 18px; padding: 0; background: linear-gradient(145deg, rgba(15,19,28,0.96), rgba(12,15,24,0.92)); color: var(--text-primary); width: min(460px,94vw); box-shadow: 0 22px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.02); }
+            .admin-range-dialog::backdrop { background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); }
+            .admin-range-dialog__form { display: flex; flex-direction: column; gap: 1.1rem; padding: 1.6rem; }
+            .admin-range-dialog__form header { display: flex; flex-direction: column; gap: 0.4rem; padding-bottom: 0.4rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
+            .admin-range-dialog__form h3 { margin: 0; font-size: 1.15rem; }
+            .admin-range-dialog__form p { margin: 0; color: var(--text-secondary); }
+            .admin-range-dialog__form label { display: flex; flex-direction: column; gap: 0.4rem; font-weight: 600; color: var(--text-secondary); }
+            .admin-range-dialog__form input[type="datetime-local"] { padding: 0.65rem 0.75rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text-primary); font-size: 0.95rem; }
+            .admin-range-dialog__form input[type="datetime-local"]:focus { outline: 2px solid var(--accent); border-color: transparent; box-shadow: 0 0 0 3px rgba(87,68,133,0.35); }
+            .admin-range-dialog__form footer { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.25rem; }
+            .admin-range-dialog__form button { padding: 0.6rem 1.05rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--text-primary); font-weight: 700; cursor: pointer; transition: transform 0.08s ease, filter 0.12s ease, border-color 0.12s ease; }
+            .admin-range-dialog__form button[data-action="confirm"] { background: linear-gradient(135deg, #7c5fe0, #4f8dfd); border-color: transparent; color: #fff; box-shadow: 0 10px 22px rgba(79,141,253,0.35); }
+            .admin-range-dialog__form button:hover { filter: brightness(1.04); }
+            .admin-range-dialog__form button:active { transform: translateY(1px); }
+        `;
+        document.head.appendChild(style);
+}
+
+function openAdminCustomRangeDialog(dialogRefs, defaults) {
+    const { dialog, form, startInput, endInput, cancelButton } = dialogRefs;
+    return new Promise((resolve) => {
+        const cleanup = () => {
+            form.removeEventListener('submit', handleSubmit);
+            cancelButton.removeEventListener('click', handleCancel);
+            dialog.removeEventListener('cancel', handleCancel);
+        };
+
+        const handleCancel = () => {
+            cleanup();
+            dialog.close();
+            resolve(null);
+        };
+
+        const handleSubmit = (event) => {
+            event.preventDefault();
+            const normalized = normalizeAdminCustomRange(startInput.value, endInput.value);
+            if (!normalized) {
+                window.alert('Enter a valid start and end time for the custom range.');
+                return;
+            }
+            cleanup();
+            dialog.close();
+            resolve(normalized);
+        };
+
+        startInput.value = defaults.start;
+        endInput.value = defaults.end;
+        form.addEventListener('submit', handleSubmit);
+        cancelButton.addEventListener('click', handleCancel);
+        dialog.addEventListener('cancel', handleCancel, { once: true });
+        dialog.showModal();
+    });
+}
+
+async function setAdminRange(rangeKey, { skipLoad = false } = {}) {
+    const normalized = ADMIN_RANGE_LABELS[rangeKey] ? rangeKey : 'month';
+    const previous = state.adminFilters.rangeKey;
+    if (normalized === previous && normalized !== 'custom') {
+        if (ticketAdminStatsRangeSelect && ticketAdminStatsRangeSelect.value !== normalized) {
+            ticketAdminStatsRangeSelect.value = normalized;
+        }
+        return;
+    }
+    if (normalized === 'custom') {
+        const customRange = await promptAdminCustomRange();
+        if (!customRange) {
+            if (ticketAdminStatsRangeSelect) {
+                ticketAdminStatsRangeSelect.value = previous;
+            }
+            return;
+        }
+        state.adminFilters.start = customRange.start;
+        state.adminFilters.end = customRange.end;
+    } else {
+        state.adminFilters.start = '';
+        state.adminFilters.end = '';
+    }
+    state.adminFilters.rangeKey = normalized;
+    state.adminFilters.page = 1;
+    if (ticketAdminStatsRangeSelect && ticketAdminStatsRangeSelect.value !== normalized) {
+        ticketAdminStatsRangeSelect.value = normalized;
+    }
+    if (!skipLoad && state.view === 'detail' && state.analyticsView === 'support' && state.guildId) {
+        loadAdminStats();
+    }
+}
+
+function adminStatsNeedsReload() {
+    if (!state.adminStats) return true;
+    if (state.adminStats.guildId !== state.guildId) return true;
+    if (state.adminStats.rangeKey !== state.adminFilters.rangeKey) return true;
+    if (state.adminFilters.rangeKey === 'custom') {
+        const start = state.adminFilters.start || '';
+        const end = state.adminFilters.end || '';
+        return state.adminStats.rangeStart !== start || state.adminStats.rangeEnd !== end;
+    }
+    return false;
+}
+
 function findMenuCollectionById(collectionId) {
     if (!collectionId) return null;
     return (state.menuCollections || []).find((collection) => String(collection.id) === String(collectionId)) || null;
@@ -1728,6 +2035,10 @@ function buildAdminTableRow(admin, isActive = false) {
 function renderAdminStats() {
     if (!ticketAdminStatsPanel || state.analyticsView !== 'support') return;
 
+    if (ticketAdminStatsRangeSelect && ticketAdminStatsRangeSelect.value !== state.adminFilters.rangeKey) {
+        ticketAdminStatsRangeSelect.value = state.adminFilters.rangeKey;
+    }
+
     const renderTableMessage = (message) => {
         if (ticketAdminTableBody) {
             ticketAdminTableBody.innerHTML = `
@@ -1739,7 +2050,6 @@ function renderAdminStats() {
             `;
         }
         state.adminFilters.page = 1;
-        state.adminFilters.pages = 1;
         if (ticketAdminTablePageInfo) {
             ticketAdminTablePageInfo.textContent = 'Page 1 of 1';
         }
@@ -1750,7 +2060,7 @@ function renderAdminStats() {
     const hasGuild = Boolean(state.guildId && state.view === 'detail');
     if (!hasGuild) {
         if (ticketAdminStatsRange) {
-            ticketAdminStatsRange.textContent = 'Idle';
+            ticketAdminStatsRange.textContent = getAdminRangeLabel(state.adminFilters.rangeKey);
         }
         if (ticketAdminStatsHint) {
             ticketAdminStatsHint.classList.add('hidden');
@@ -1766,7 +2076,7 @@ function renderAdminStats() {
 
     if (!state.adminStats) {
         if (ticketAdminStatsRange) {
-            ticketAdminStatsRange.textContent = 'Loading...';
+            ticketAdminStatsRange.textContent = getAdminRangeLabel(state.adminFilters.rangeKey);
         }
         if (ticketAdminStatsHint) {
             ticketAdminStatsHint.classList.add('hidden');
@@ -1779,7 +2089,7 @@ function renderAdminStats() {
 
     const data = state.adminStats;
     if (ticketAdminStatsRange) {
-        ticketAdminStatsRange.textContent = data.range?.label || 'Selected range';
+        ticketAdminStatsRange.textContent = data.range?.label || getAdminRangeLabel(state.adminFilters.rangeKey);
     }
 
     if (ticketAdminStatsHint) {
@@ -3622,6 +3932,8 @@ function buildTicketTableQuery({ includePage = true } = {}) {
     if (tableState.menuOptionId) params.set('menuOptionId', tableState.menuOptionId);
     if (tableState.buttonCollectionId) params.set('buttonCollectionId', tableState.buttonCollectionId);
     if (tableState.buttonOptionId) params.set('buttonOptionId', tableState.buttonOptionId);
+    if (tableState.start) params.set('start', tableState.start);
+    if (tableState.end) params.set('end', tableState.end);
     return params;
 }
 
@@ -3770,7 +4082,9 @@ async function exportTicketTable() {
     }
     try {
         const params = buildTicketTableQuery({ includePage: false });
-        params.set('range', state.table.range || 'week');
+        if (state.table.range) {
+            params.set('range', state.table.range);
+        }
         const response = await fetch(`/api/guild/${guildId}/tickets/export?${params.toString()}`, {
             credentials: 'include'
         });
@@ -3784,7 +4098,7 @@ async function exportTicketTable() {
         }
         const blob = await response.blob();
         const disposition = response.headers.get('Content-Disposition');
-        const filename = parseFilenameFromDisposition(disposition) || `tickets_${state.table.range || 'week'}.xlsx`;
+        const filename = parseFilenameFromDisposition(disposition) || `tickets_${state.table.range || state.range || 'week'}.xlsx`;
         const url = window.URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
@@ -4361,6 +4675,10 @@ function buildTicketSelectorMarkup(controller) {
             return buildRoleSelectorMarkup();
         case 'ticket-system':
             return buildTicketSystemSelectorMarkup();
+        case 'menu-collections':
+            return buildMenuCollectionSelectorMarkup();
+        case 'button-collections':
+            return buildButtonCollectionSelectorMarkup();
         case 'channels':
         default:
             return buildChannelSelectorMarkup(controller);
@@ -4458,6 +4776,40 @@ function buildRoleSelectorMarkup() {
             <label class="ticket-selector__option" data-option data-label="${escapeHtml(role.name || role.id)}" data-search="${escapeHtml(search)}">
                 <input type="checkbox" data-option-input data-role-id="${escapeHtml(role.id)}" value="${escapeHtml(role.id)}">
                 <span class="role-swatch" style="color:${color}">${escapeHtml(role.name || role.id)}</span>
+            </label>
+        `;
+    }).join('');
+    return `<div class="ticket-selector__options" data-selector-options>${options}</div>`;
+}
+
+function buildMenuCollectionSelectorMarkup() {
+    const collections = Array.isArray(state.menuCollections) ? state.menuCollections : [];
+    if (!collections.length) {
+        return '<div class="command-hint">No menu collections available.</div>';
+    }
+    const options = collections.map((collection) => {
+        const search = `${collection.name || ''} ${collection.id}`.toLowerCase();
+        return `
+            <label class="ticket-selector__option" data-option data-label="${escapeHtml(collection.name || collection.id)}" data-search="${escapeHtml(search)}">
+                <input type="checkbox" data-option-input value="${escapeHtml(collection.id)}">
+                <span>${escapeHtml(collection.name || collection.id)}</span>
+            </label>
+        `;
+    }).join('');
+    return `<div class="ticket-selector__options" data-selector-options>${options}</div>`;
+}
+
+function buildButtonCollectionSelectorMarkup() {
+    const collections = Array.isArray(state.buttonCollections) ? state.buttonCollections : [];
+    if (!collections.length) {
+        return '<div class="command-hint">No button collections available.</div>';
+    }
+    const options = collections.map((collection) => {
+        const search = `${collection.name || ''} ${collection.id}`.toLowerCase();
+        return `
+            <label class="ticket-selector__option" data-option data-label="${escapeHtml(collection.name || collection.id)}" data-search="${escapeHtml(search)}">
+                <input type="checkbox" data-option-input value="${escapeHtml(collection.id)}">
+                <span>${escapeHtml(collection.name || collection.id)}</span>
             </label>
         `;
     }).join('');
@@ -4737,12 +5089,6 @@ function buildOptionToggleRow(option) {
             ${toggles.map((toggle) => buildOptionToggleControl(toggle)).join('')}
         </div>`;
 }
-
-const TICKET_EMBED_FIELD_LIMIT = 25;
-const TICKET_EMBED_COLOR_FALLBACK = '#2f3136';
-const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
-const TICKET_EMBED_MEDIA_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
-const TICKET_EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
 
 function createEmptyTicketEmbed() {
     return {
@@ -5143,7 +5489,12 @@ function initTicketTableEvents() {
     });
 
     ticketTableElements.range?.addEventListener('change', (event) => {
-        state.table.range = event.target.value || 'week';
+        const nextRange = event.target.value || 'week';
+        state.table.range = nextRange;
+        if (nextRange !== 'custom') {
+            state.table.start = null;
+            state.table.end = null;
+        }
     });
 
     ticketTableElements.exportButton?.addEventListener('click', () => {
@@ -5172,6 +5523,10 @@ menuAddButton?.addEventListener('click', () => {
     }
     state.selectedCollectionId = null;
     populateMenuForm(null);
+});
+
+menuSendButton?.addEventListener('click', () => {
+    openSendModal('menu');
 });
 
 menuOptionAdd?.addEventListener('click', () => {
@@ -5289,6 +5644,10 @@ buttonAddButton?.addEventListener('click', () => {
     }
     state.selectedButtonCollectionId = null;
     populateButtonForm(null);
+});
+
+buttonSendButton?.addEventListener('click', () => {
+    openSendModal('button');
 });
 
 buttonOptionAdd?.addEventListener('click', () => {
@@ -5859,7 +6218,12 @@ async function loadOverview() {
 
 async function loadAnalytics() {
     if (!guildId) return;
-    const analyticsRes = await fetchJSON(`/api/guild/${guildId}/tickets/analytics?range=${state.range}`, {
+    const params = new URLSearchParams({ range: state.range || 'month' });
+    if (state.range === 'custom' && state.analyticsCustomRange) {
+        if (state.analyticsCustomRange.start) params.set('start', state.analyticsCustomRange.start);
+        if (state.analyticsCustomRange.end) params.set('end', state.analyticsCustomRange.end);
+    }
+    const analyticsRes = await fetchJSON(`/api/guild/${guildId}/tickets/analytics?${params.toString()}`, {
         loaderMessage: 'Loading analytics...'
     });
     state.analytics = analyticsRes?.analytics || null;
@@ -5876,8 +6240,15 @@ async function loadAdminStats({ limit = 50 } = {}) {
     renderAdminFeedback();
     renderAdminStats();
     const params = new URLSearchParams();
-    if (state.range) {
-        params.set('range', state.range);
+    const rangeKey = state.adminFilters.rangeKey || 'month';
+    if (rangeKey) {
+        params.set('range', rangeKey);
+    }
+    if (state.adminFilters.start) {
+        params.set('start', state.adminFilters.start);
+    }
+    if (state.adminFilters.end) {
+        params.set('end', state.adminFilters.end);
     }
     params.set('limit', String(limit));
     if (state.adminFilters.interactionType) {
@@ -5901,7 +6272,9 @@ async function loadAdminStats({ limit = 50 } = {}) {
             filteredByRoles: Boolean(response?.filteredByRoles),
             requiresBotToken: Boolean(response?.requiresBotToken),
             totalMatching: Number.isFinite(response?.totalMatching) ? response.totalMatching : (response?.admins?.length || 0),
-            rangeKey: state.range,
+            rangeKey,
+            rangeStart: state.adminFilters.start || '',
+            rangeEnd: state.adminFilters.end || '',
             guildId: state.guildId,
             errorMessage: null
         };
@@ -5912,7 +6285,9 @@ async function loadAdminStats({ limit = 50 } = {}) {
             range: { label: '—' },
             filteredByRoles: false,
             requiresBotToken: false,
-            rangeKey: state.range,
+            rangeKey,
+            rangeStart: state.adminFilters.start || '',
+            rangeEnd: state.adminFilters.end || '',
             guildId: state.guildId,
             errorMessage: error?.message || 'Unable to load support stats.'
         };
@@ -5927,8 +6302,15 @@ async function loadAdminFeedback({ adminId, page = 1 } = {}) {
     const params = new URLSearchParams();
     params.set('page', String(Math.max(1, page)));
     params.set('limit', String(limit));
-    if (state.range) {
-        params.set('range', state.range);
+    const rangeKey = state.adminFilters.rangeKey || 'month';
+    if (rangeKey) {
+        params.set('range', rangeKey);
+    }
+    if (state.adminFilters.start) {
+        params.set('start', state.adminFilters.start);
+    }
+    if (state.adminFilters.end) {
+        params.set('end', state.adminFilters.end);
     }
     if (state.adminFilters.interactionType) {
         params.set('interactionType', state.adminFilters.interactionType);
@@ -5974,6 +6356,7 @@ async function loadMenuCollections() {
     });
     state.menuCollections = menuRes?.collections || [];
     renderMenuCollections();
+    refreshTicketSelectors();
 }
 
 async function loadButtonCollections() {
@@ -5983,6 +6366,7 @@ async function loadButtonCollections() {
     });
     state.buttonCollections = buttonRes?.collections || [];
     renderButtonCollections();
+    refreshTicketSelectors();
 }
 
 async function loadTicketResources() {
@@ -6029,7 +6413,8 @@ let ticketEmbedFieldsEl = null;
 let ticketEmbedPreviewEl = null;
 let ticketEmbedState = {
     row: null,
-    embed: createEmptyTicketEmbed()
+    embed: createEmptyTicketEmbed(),
+    onSave: null
 };
 
 function ensureTicketEmbedModal() {
@@ -6570,12 +6955,13 @@ function updateTicketEmbedField(index, key, value) {
     renderTicketEmbedPreview();
 }
 
-function openTicketEmbedModal(row) {
+function openTicketEmbedModal(row, options = {}) {
     if (!row) return;
     ensureTicketEmbedModal();
     ticketEmbedState = {
         row,
-        embed: getTicketEmbedFromRow(row)
+        embed: getTicketEmbedFromRow(row),
+        onSave: typeof options.onSave === 'function' ? options.onSave : null
     };
     renderTicketEmbedForm();
     ticketEmbedModalEl.removeAttribute('hidden');
@@ -6586,7 +6972,7 @@ function closeTicketEmbedModal() {
     if (!ticketEmbedModalEl) return;
     ticketEmbedModalEl.setAttribute('hidden', '');
     document.body.classList.remove('ticket-embed-modal-open');
-    ticketEmbedState = { row: null, embed: createEmptyTicketEmbed() };
+    ticketEmbedState = { row: null, embed: createEmptyTicketEmbed(), onSave: null };
 }
 
 function saveTicketEmbedDraft() {
@@ -6595,17 +6981,374 @@ function saveTicketEmbedDraft() {
         return;
     }
     const normalized = normalizeTicketEmbed(ticketEmbedState.embed);
-    setTicketEmbedOnRow(ticketEmbedState.row, normalized);
-    setTicketDisplayType(ticketEmbedState.row, 'embed');
-
-    const isButton = buttonOptionsContainer?.contains(ticketEmbedState.row);
-    if (isButton) {
-        handleButtonFormChange();
+    if (typeof ticketEmbedState.onSave === 'function') {
+        ticketEmbedState.onSave(normalized, ticketEmbedState.row);
     } else {
-        handleMenuFormChange();
+        setTicketEmbedOnRow(ticketEmbedState.row, normalized);
+        setTicketDisplayType(ticketEmbedState.row, 'embed');
+
+        const isButton = buttonOptionsContainer?.contains(ticketEmbedState.row);
+        if (isButton) {
+            handleButtonFormChange();
+        } else {
+            handleMenuFormChange();
+        }
     }
 
     closeTicketEmbedModal();
+}
+
+// -----------------------------------------------------------------------------
+// Send modal (menus & buttons)
+// -----------------------------------------------------------------------------
+
+function ensureSendModal() {
+    if (sendModalEl) return;
+    const modal = document.createElement('div');
+    modal.className = 'ticket-embed-modal ticket-send-modal';
+    modal.setAttribute('data-ticket-send-modal', '');
+
+    const selectorSkeleton = (field, scope, type, mode, placeholder, clearLabel) => `
+        <div class="ticket-selector" data-ticket-selector data-selector-scope="${scope}" data-selector-field="${field}" data-selector-type="${type}" data-selector-mode="${mode}" data-selector-placeholder="${escapeHtml(placeholder)}">
+            <input type="hidden" name="${field}">
+            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">${escapeHtml(placeholder)}</div>
+            <div class="ticket-selector__header">
+                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search" autocomplete="off">
+                <button type="button" class="ticket-selector__clear" data-selector-clear>${escapeHtml(clearLabel)}</button>
+            </div>
+            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                <div class="command-hint">Options will appear here shortly.</div>
+            </div>
+        </div>`;
+
+    modal.innerHTML = `
+        <div class="ticket-embed-modal__backdrop" data-send-modal-dismiss></div>
+        <div class="ticket-embed-modal__dialog" data-send-modal-dialog>
+            <header class="ticket-embed-modal__header">
+                <div>
+                    <p class="ticket-embed-modal__eyebrow" data-send-modal-eyebrow>Send ticket assets</p>
+                    <h3 class="ticket-embed-modal__title" data-send-modal-title>Send menus</h3>
+                    <p class="ticket-embed-modal__hint" data-send-modal-description>Send menu or button collections to a channel using the assigned bot webhook.</p>
+                </div>
+                <div class="ticket-embed-modal__actions">
+                    <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-send-modal-dismiss>Cancel</button>
+                    <button type="button" class="ticket-embed-button" data-send-modal-submit>Send</button>
+                </div>
+            </header>
+            <div class="ticket-embed-modal__body ticket-send-modal__body" data-send-modal-body>
+                <div class="ticket-send-grid">
+                    <div class="ticket-send-card">
+                        <div class="ticket-send-field">
+                            <label class="ticket-send-label" data-send-channel-label>Target channel</label>
+                            ${selectorSkeleton('send_channel', 'send', 'channels', 'single', 'Select a channel', 'Clear')}
+                        </div>
+                        <div class="ticket-send-field" data-send-menu-collections>
+                            <label class="ticket-send-label" data-send-collection-label>Menu collections</label>
+                            <p class="ticket-send-hint">Pick one or more collections (up to 25) to bundle into a dropdown.</p>
+                            ${selectorSkeleton('send_collections', 'send', 'menu-collections', 'multi', 'Choose menu collections', 'Clear')}
+                        </div>
+                        <div class="ticket-send-field" data-send-button-collection>
+                            <label class="ticket-send-label">Button collection</label>
+                            <p class="ticket-send-hint">Choose a single button panel to publish.</p>
+                            ${selectorSkeleton('send_button_collection', 'send', 'button-collections', 'single', 'Choose a button collection', 'Clear')}
+                        </div>
+                        <label class="ticket-send-field">
+                            <span class="ticket-send-label">Message (optional)</span>
+                            <textarea id="ticketSendMessage" class="ticket-send-textarea" rows="3" placeholder="Add context above the menu or buttons"></textarea>
+                        </label>
+                        <div class="ticket-send-field" data-send-display></div>
+                        <div class="ticket-send-field" data-send-image-row>
+                            <label class="ticket-send-label">Image URL (shown when Image is selected)</label>
+                            <div class="ticket-send-image-control">
+                                <input type="url" class="ticket-send-image-input" data-send-image-input placeholder="https://...">
+                                <div class="ticket-send-image-actions">
+                                    <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-send-image-upload-trigger>Upload photo</button>
+                                    <input type="file" accept="image/*" data-send-image-upload-input hidden>
+                                </div>
+                            </div>
+                            <p class="ticket-send-hint" data-send-image-hint>Paste an image link or upload to host it.</p>
+                        </div>
+                    </div>
+                    <div class="ticket-send-aside">
+                        
+                        <p class="ticket-send-status" data-send-status></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    modal.setAttribute('hidden', '');
+    document.body.appendChild(modal);
+
+    sendModalEl = modal;
+    sendModalDialog = modal.querySelector('[data-send-modal-dialog]');
+    sendModalStatus = modal.querySelector('[data-send-status]');
+    sendModalMessageInput = modal.querySelector('#ticketSendMessage');
+    sendModalImageInput = modal.querySelector('[data-send-image-input]');
+    sendModalHeading = modal.querySelector('[data-send-modal-title]');
+    sendModalDescription = modal.querySelector('[data-send-modal-description]');
+    sendModalCollectionSection = modal.querySelector('[data-send-menu-collections]');
+    sendModalButtonSection = modal.querySelector('[data-send-button-collection]');
+    sendModalImageRow = modal.querySelector('[data-send-image-row]');
+    sendModalSubmitButton = modal.querySelector('[data-send-modal-submit]');
+    sendModalChannelLabel = modal.querySelector('[data-send-channel-label]');
+    sendModalCollectionLabel = modal.querySelector('[data-send-collection-label]');
+    sendModalEmbedSummary = modal.querySelector('[data-send-embed-summary]');
+    sendModalImageHint = modal.querySelector('[data-send-image-hint]');
+    sendModalImageUploadInput = modal.querySelector('[data-send-image-upload-input]');
+
+    modal.addEventListener('click', (event) => {
+        if (event.target.closest('[data-send-modal-dismiss]') || event.target === modal.querySelector('.ticket-embed-modal__backdrop')) {
+            closeSendModal();
+            return;
+        }
+
+        const submitButton = event.target.closest('[data-send-modal-submit]');
+        if (submitButton) {
+            handleSendModalSubmit();
+            return;
+        }
+
+        const choiceButton = event.target.closest('[data-ticket-display-choice]');
+        if (choiceButton && sendModalDialog?.contains(choiceButton)) {
+            const row = choiceButton.closest('[data-ticket-display]');
+            const nextType = choiceButton.dataset.ticketDisplayChoice;
+            setTicketDisplayType(row, nextType);
+            syncSendDisplayState();
+            toggleSendImageVisibility();
+            return;
+        }
+
+        const editButton = event.target.closest('[data-action="edit-ticket-embed"]');
+        if (editButton && sendModalDialog?.contains(editButton)) {
+            const row = editButton.closest('[data-ticket-display]');
+            openTicketEmbedModal(row, {
+                onSave: (embed) => {
+                    setTicketEmbedOnRow(row, embed);
+                    setTicketDisplayType(row, 'embed');
+                    syncSendDisplayState();
+                    toggleSendImageVisibility();
+                }
+            });
+            return;
+        }
+
+        if (event.target.closest('[data-send-image-upload-trigger]')) {
+            sendModalImageUploadInput?.click();
+        }
+    });
+
+    modal.addEventListener('input', (event) => {
+        if (event.target === sendModalMessageInput) {
+            sendModalMessageInput.value = sendModalMessageInput.value.slice(0, 2000);
+        }
+        if (event.target === sendModalImageInput) {
+            sendModalEmbedSummary?.classList.remove('error');
+        }
+    });
+
+    modal.addEventListener('change', async (event) => {
+        if (event.target === sendModalImageUploadInput) {
+            await handleSendImageUpload(event);
+        }
+    });
+
+    initTicketSelectors(modal);
+}
+
+function resetSendModalState(mode = 'menu') {
+    sendModalMode = mode === 'button' ? 'button' : 'menu';
+    sendModalEmbedState = createEmptyTicketEmbed();
+    sendModalDisplayType = 'embed';
+    sendModalSending = false;
+    if (sendModalMessageInput) sendModalMessageInput.value = '';
+    if (sendModalImageInput) sendModalImageInput.value = '';
+    setSendModalStatus('');
+}
+
+function renderSendDisplayControls() {
+    if (!sendModalDialog) return;
+    const displayHost = sendModalDialog.querySelector('[data-send-display]');
+    if (!displayHost) return;
+    displayHost.innerHTML = renderTicketDisplayControls({ displayType: sendModalDisplayType, embed: sendModalEmbedState });
+    sendModalDisplayRow = displayHost.querySelector('[data-ticket-display]');
+    updateTicketDisplaySummary(sendModalDisplayRow);
+}
+
+function syncSendDisplayState() {
+    if (!sendModalDisplayRow) return;
+    const typeInput = sendModalDisplayRow.querySelector('input[data-field="displayType"]');
+    sendModalDisplayType = typeInput?.value === 'image' ? 'image' : 'embed';
+    sendModalEmbedState = getTicketEmbedFromRow(sendModalDisplayRow);
+    updateTicketDisplaySummary(sendModalDisplayRow);
+    if (sendModalEmbedSummary) {
+        sendModalEmbedSummary.innerHTML = renderTicketEmbedSummary(sendModalEmbedState);
+    }
+}
+
+function toggleSendImageVisibility() {
+    if (!sendModalImageRow) return;
+    const useImage = sendModalDisplayType === 'image';
+    sendModalImageRow.classList.toggle('hidden', !useImage);
+    if (sendModalImageHint) {
+        sendModalImageHint.textContent = useImage
+            ? 'Provide an image URL or upload a file to include with this send.'
+            : 'Switch to Image to attach a standalone visual.';
+    }
+}
+
+function hydrateSendSelectors() {
+    const defaultMenuId = state.selectedCollectionId || (state.menuCollections?.[0]?.id ?? '');
+    const defaultButtonId = state.selectedButtonCollectionId || (state.buttonCollections?.[0]?.id ?? '');
+    setTicketSelectorFieldValue('send_channel', '', 'send');
+    setTicketSelectorFieldValue('send_collections', defaultMenuId ? [defaultMenuId] : [], 'send');
+    setTicketSelectorFieldValue('send_button_collection', defaultButtonId ? [defaultButtonId] : [], 'send');
+}
+
+function setSendModalStatus(message, tone = '') {
+    if (!sendModalStatus) return;
+    sendModalStatus.textContent = message || '';
+    sendModalStatus.classList.toggle('error', tone === 'error');
+    sendModalStatus.classList.toggle('success', tone === 'success');
+}
+
+function openSendModal(mode = 'menu') {
+    ensureSendModal();
+    resetSendModalState(mode);
+    renderSendDisplayControls();
+    hydrateSendSelectors();
+    syncSendDisplayState();
+    toggleSendImageVisibility();
+    if (sendModalEmbedSummary) {
+        sendModalEmbedSummary.innerHTML = renderTicketEmbedSummary(sendModalEmbedState);
+    }
+
+    if (sendModalHeading) {
+        sendModalHeading.textContent = mode === 'button' ? 'Send button panel' : 'Send menu collections';
+    }
+    if (sendModalDescription) {
+        sendModalDescription.textContent = mode === 'button'
+            ? 'Pick a button collection, choose a channel, and publish via webhook.'
+            : 'Pick menu collections, choose a channel, and publish via webhook.';
+    }
+    if (sendModalCollectionSection) {
+        sendModalCollectionSection.classList.toggle('hidden', mode === 'button');
+    }
+    if (sendModalButtonSection) {
+        sendModalButtonSection.classList.toggle('hidden', mode !== 'button');
+    }
+    if (sendModalChannelLabel) {
+        sendModalChannelLabel.textContent = mode === 'button' ? 'Target channel for panel' : 'Target channel for dropdown';
+    }
+    if (sendModalCollectionLabel) {
+        sendModalCollectionLabel.textContent = mode === 'button' ? 'Menu collections' : 'Menu collections';
+    }
+
+    sendModalEl?.removeAttribute('hidden');
+    document.body.classList.add('ticket-embed-modal-open');
+    closeAllTicketSelectors();
+    refreshTicketSelectors();
+}
+
+function closeSendModal() {
+    if (!sendModalEl) return;
+    sendModalEl.setAttribute('hidden', '');
+    document.body.classList.remove('ticket-embed-modal-open');
+    sendModalSending = false;
+}
+
+async function handleSendImageUpload(event) {
+    const input = event.target;
+    const file = input?.files?.[0];
+    if (!file) return;
+    input.value = '';
+
+    try {
+        setSendModalStatus('Uploading image...', '');
+        const url = await uploadTicketEmbedMedia(file);
+        if (sendModalImageInput) {
+            sendModalImageInput.value = url;
+        }
+        sendModalEmbedState = { ...sendModalEmbedState, image: url };
+        setSendModalStatus('Image uploaded. Ready to send.', 'success');
+    } catch (error) {
+        console.error('[ticket-send] Failed to upload image', error);
+        setSendModalStatus(error?.message || 'Upload failed. Please try again.', 'error');
+    }
+}
+
+function resolveSendSelections() {
+    const channelController = findTicketSelectorControllerByField('send_channel', 'send');
+    const collectionController = findTicketSelectorControllerByField('send_collections', 'send');
+    const buttonController = findTicketSelectorControllerByField('send_button_collection', 'send');
+
+    const channelId = channelController ? (readTicketSelectorStoredValues(channelController)[0] || '') : '';
+    const menuCollectionIds = collectionController ? readTicketSelectorStoredValues(collectionController) : [];
+    const buttonCollectionId = buttonController ? (readTicketSelectorStoredValues(buttonController)[0] || '') : '';
+
+    return { channelId, menuCollectionIds, buttonCollectionId };
+}
+
+async function handleSendModalSubmit() {
+    if (sendModalSending) return;
+    const { channelId, menuCollectionIds, buttonCollectionId } = resolveSendSelections();
+
+    if (!channelId) {
+        setSendModalStatus('Choose a channel to send to.', 'error');
+        return;
+    }
+
+    if (sendModalMode === 'menu') {
+        if (!menuCollectionIds.length) {
+            setSendModalStatus('Pick at least one menu collection (max 25).', 'error');
+            return;
+        }
+        if (menuCollectionIds.length > 25) {
+            setSendModalStatus('You can select up to 25 menu collections.', 'error');
+            return;
+        }
+    } else if (!buttonCollectionId) {
+        setSendModalStatus('Choose a button collection to send.', 'error');
+        return;
+    }
+
+    const payload = {
+        channelId,
+        message: sendModalMessageInput?.value || '',
+        displayType: sendModalDisplayType,
+        embed: sendModalEmbedState,
+        imageUrl: sendModalImageInput?.value || ''
+    };
+
+    if (sendModalMode === 'menu') {
+        payload.collectionIds = menuCollectionIds;
+    } else {
+        payload.collectionId = buttonCollectionId;
+    }
+
+    const endpoint = sendModalMode === 'button'
+        ? `/api/guild/${guildId}/tickets/button-collections/send`
+        : `/api/guild/${guildId}/tickets/menu-collections/send`;
+
+    try {
+        sendModalSending = true;
+        sendModalSubmitButton?.setAttribute('disabled', 'disabled');
+        setSendModalStatus('Sending via webhook...', '');
+        await fetchJSON(endpoint, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+            loaderMessage: 'Sending to Discord...'
+        });
+        setSendModalStatus('Sent successfully.', 'success');
+        closeSendModal();
+    } catch (error) {
+        console.error('[ticket-send] Failed to send menu/button', error);
+        setSendModalStatus(error?.message || 'Failed to send. Please try again.', 'error');
+    } finally {
+        sendModalSending = false;
+        sendModalSubmitButton?.removeAttribute('disabled');
+    }
 }
 
 async function bootstrap() {

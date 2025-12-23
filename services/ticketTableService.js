@@ -1,4 +1,5 @@
 const ExcelJS = require('exceljs');
+const axios = require('axios');
 const TicketsData = require('../../models/ticketsData');
 const TicketModel = require('../../models/ticket');
 const { getUser, getGuild, hasBotToken } = require('../lib/discordApi');
@@ -132,6 +133,17 @@ function resolveRangeStart(range) {
     return new Date(now - ms);
 }
 
+function coerceDate(value) {
+    if (!value) return null;
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function formatDateOnly(value) {
+    const date = coerceDate(value);
+    return date ? date.toISOString().slice(0, 10) : null;
+}
+ 
 async function listTickets(options = {}) {
     const {
         guildId,
@@ -143,7 +155,9 @@ async function listTickets(options = {}) {
         menuCollectionId,
         menuOptionId,
         buttonCollectionId,
-        buttonOptionId
+        buttonOptionId,
+        start,
+        end
     } = options;
 
     if (!guildId) {
@@ -184,6 +198,14 @@ async function listTickets(options = {}) {
             { admin_id: regex },
             { reason: regex }
         ];
+    }
+
+    const createdStart = coerceDate(start);
+    const createdEnd = coerceDate(end);
+    if (createdStart || createdEnd) {
+        query.createdAt = {};
+        if (createdStart) query.createdAt.$gte = createdStart;
+        if (createdEnd) query.createdAt.$lte = createdEnd;
     }
 
     const sortSpec = sort === 'updatedAt' ? { updatedAt: -1 } : { createdAt: -1 };
@@ -274,9 +296,7 @@ async function listTickets(options = {}) {
 }
 
 function describeRange(range) {
-    if (!range) return 'All time';
-
-    const normalized = String(range).trim().toLowerCase();
+    const normalizedRange = range ? String(range).trim().toLowerCase() : '';
     const mapping = new Map([
         ['day', 'Last 1 day'],
         ['1d', 'Last 1 day'],
@@ -292,7 +312,7 @@ function describeRange(range) {
         ['1y', 'Last 365 days']
     ]);
 
-    return mapping.get(normalized) || normalized;
+    return normalizedRange ? (mapping.get(normalizedRange) || normalizedRange) : 'All time';
 }
 
 function buildFilterSummary({
@@ -301,11 +321,19 @@ function buildFilterSummary({
     menuCollectionId,
     menuOptionId,
     buttonCollectionId,
-    buttonOptionId
+    buttonOptionId,
+    start,
+    end
 }) {
     const parts = [];
 
-    parts.push(`Range: ${describeRange(range)}`);
+    const startLabel = formatDateOnly(start);
+    const endLabel = formatDateOnly(end);
+    if (startLabel || endLabel) {
+        parts.push(`Range: ${startLabel || '—'} to ${endLabel || 'now'}`);
+    } else {
+        parts.push(`Range: ${describeRange(range)}`);
+    }
     const statusDisplay = status
         ? status.split(',').map((value) => value.trim()).filter(Boolean)
             .map((value) => value.charAt(0).toUpperCase() + value.slice(1))
@@ -349,7 +377,9 @@ async function exportTicketsExcel(options = {}) {
         menuCollectionId,
         menuOptionId,
         buttonCollectionId,
-        buttonOptionId
+        buttonOptionId,
+        start,
+        end
     } = options;
 
     if (!guildId) {
@@ -378,9 +408,18 @@ async function exportTicketsExcel(options = {}) {
         query.button_option_id = buttonOptionId;
     }
 
-    const rangeStart = resolveRangeStart(range);
-    if (rangeStart) {
-        query.createdAt = { $gte: rangeStart };
+    const createdStart = coerceDate(start);
+    const createdEnd = coerceDate(end);
+
+    if (createdStart || createdEnd) {
+        query.createdAt = {};
+        if (createdStart) query.createdAt.$gte = createdStart;
+        if (createdEnd) query.createdAt.$lte = createdEnd;
+    } else {
+        const rangeStart = resolveRangeStart(range);
+        if (rangeStart) {
+            query.createdAt = { $gte: rangeStart };
+        }
     }
 
     if (search) {
@@ -443,7 +482,10 @@ async function exportTicketsExcel(options = {}) {
 
     const timestamp = new Date().toISOString().slice(0, 10);
     const normalizedRange = range ? String(range).toLowerCase() : 'all';
-    const filename = `tickets_${guildId}_${normalizedRange}_${timestamp}.xlsx`;
+    const rangeSlug = (createdStart || createdEnd)
+        ? `custom_${formatDateOnly(createdStart) || 'start'}_${formatDateOnly(createdEnd) || 'now'}`
+        : normalizedRange;
+    const filename = `tickets_${guildId}_${rangeSlug}_${timestamp}.xlsx`;
 
     const workbook = new ExcelJS.Workbook();
     const generatedAt = new Date();
@@ -472,7 +514,16 @@ async function exportTicketsExcel(options = {}) {
 
     worksheet.mergeCells('A3:E3');
     const filterCell = worksheet.getCell('A3');
-    filterCell.value = buildFilterSummary({ range, status, menuCollectionId, menuOptionId });
+    filterCell.value = buildFilterSummary({
+        range,
+        status,
+        menuCollectionId,
+        menuOptionId,
+        buttonCollectionId,
+        buttonOptionId,
+        start: createdStart,
+        end: createdEnd
+    });
     filterCell.font = { name: 'Segoe UI', size: 11, italic: true, color: { argb: 'FF4B5563' } };
     filterCell.alignment = { vertical: 'middle', horizontal: 'center' };
 

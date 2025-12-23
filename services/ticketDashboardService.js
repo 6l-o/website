@@ -3,6 +3,13 @@ const mongoose = require('mongoose');
 const TicketModel = require('../../models/ticket');
 const TicketsDataModel = require('../../models/ticketsData');
 const { BUTTON_STYLES } = require('../../models/schemas/buttonCollections');
+const {
+    createChannelWebhookWithToken,
+    executeWebhook,
+    getGuild,
+    getGuildWithToken
+} = require('../lib/discordApi');
+const { getAssignmentForGuild } = require('./botTokenService');
 
 const VALID_TICKET_SYSTEMS = new Set(['default', 'accept_ticket', 'claim_ticket']);
 
@@ -10,7 +17,15 @@ const OPEN_STATUSES = new Set(['opened', 'processing', 'accepted', 'req', 'claim
 const CLOSED_STATUSES = new Set(['closed', 'saved', 'deleted', 'resolved']);
 const OPEN_STATUS_ARRAY = Array.from(OPEN_STATUSES);
 const CLOSED_STATUS_ARRAY = Array.from(CLOSED_STATUSES);
-
+const MENU_ROOT_SELECT_ID = 'ticket_collection_root';
+const BUTTON_STYLE_INT_MAP = new Map([
+    ['primary', 1],
+    ['secondary', 2],
+    ['success', 3],
+    ['danger', 4]
+]);
+const MAX_MENU_SEND_COUNT = 25;
+ 
 const RANGE_WINDOWS = {
     day: { key: 'day', days: 1 },
     week: { key: 'week', days: 7 },
@@ -32,10 +47,13 @@ const RANGE_ALIASES = new Map([
     ['6m', 'half'],
     ['half', 'half'],
     ['1y', 'year'],
-    ['year', 'year']
+    ['year', 'year'],
+    ['custom', 'custom']
 ]);
 
 const DEFAULT_RANGE = 'month';
+const ANALYTICS_TIMEZONE = 'Asia/Riyadh';
+const ANALYTICS_TZ_OFFSET_MS = 3 * 60 * 60 * 1000; // UTC+3
 
 function normalizeId(value) {
     if (typeof value === 'number') return String(value);
@@ -79,6 +97,227 @@ function normalizeEmojiValue(input) {
         return { name: trimmed.slice(0, 100) };
     }
     return null;
+}
+
+function resolveGuildIconUrl(guild) {
+    if (!guild?.id || !guild?.icon) return null;
+    const extension = guild.icon.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.${extension}`;
+}
+
+function sanitizeSendContent(content) {
+    if (content === null || content === undefined) return '';
+    const trimmed = String(content).trim();
+    return trimmed.slice(0, 2000);
+}
+
+function coerceHexColor(color) {
+    const safe = /^#?[0-9A-Fa-f]{6}$/.test(color || '') ? (color.startsWith('#') ? color : `#${color}`) : '#2f3136';
+    return parseInt(safe.replace('#', ''), 16) >>> 0;
+}
+
+function sanitizeTicketEmbedForSend(raw = {}) {
+    const base = {
+        enabled: raw?.enabled !== false,
+        title: '',
+        description: '',
+        color: '#2f3136',
+        footerText: '',
+        footerIcon: '',
+        authorName: '',
+        authorIcon: '',
+        thumbnail: '',
+        image: '',
+        fields: []
+    };
+
+    const embed = raw && typeof raw === 'object' ? raw : {};
+    base.title = typeof embed.title === 'string' ? embed.title.slice(0, 256) : '';
+    base.description = typeof embed.description === 'string' ? embed.description.slice(0, 4096) : '';
+    base.color = /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
+        ? (embed.color.startsWith('#') ? embed.color : `#${embed.color}`)
+        : '#2f3136';
+    base.footerText = typeof embed.footerText === 'string' ? embed.footerText.slice(0, 2048) : '';
+    base.footerIcon = typeof embed.footerIcon === 'string' ? embed.footerIcon : '';
+    base.authorName = typeof embed.authorName === 'string' ? embed.authorName.slice(0, 256) : '';
+    base.authorIcon = typeof embed.authorIcon === 'string' ? embed.authorIcon : '';
+    base.thumbnail = typeof embed.thumbnail === 'string' ? embed.thumbnail : '';
+    base.image = typeof embed.image === 'string' ? embed.image : '';
+    base.fields = Array.isArray(embed.fields)
+        ? embed.fields.slice(0, 25).map((field) => ({
+            name: typeof field?.name === 'string' ? field.name.slice(0, 256) : '',
+            value: typeof field?.value === 'string' ? field.value.slice(0, 1024) : '',
+            inline: field?.inline === true
+        })).filter((field) => field.name && field.value)
+        : [];
+    return base;
+}
+
+function buildSendEmbedPayload({ embed, displayType, imageUrl }) {
+    const normalized = sanitizeTicketEmbedForSend(embed);
+    const useImageMode = displayType === 'image';
+
+    if (useImageMode) {
+        if (!imageUrl) return null;
+        return {
+            color: coerceHexColor(normalized.color),
+            image: { url: imageUrl }
+        };
+    }
+
+    if (normalized.enabled === false) {
+        return null;
+    }
+
+    const payload = {
+        color: coerceHexColor(normalized.color)
+    };
+
+    if (normalized.title) payload.title = normalized.title;
+    if (normalized.description) payload.description = normalized.description;
+    if (normalized.authorName) {
+        payload.author = {
+            name: normalized.authorName,
+            icon_url: normalized.authorIcon || undefined
+        };
+    }
+    if (normalized.thumbnail) {
+        payload.thumbnail = { url: normalized.thumbnail };
+    }
+    if (normalized.image) {
+        payload.image = { url: normalized.image };
+    }
+    if (normalized.footerText) {
+        payload.footer = {
+            text: normalized.footerText,
+            icon_url: normalized.footerIcon || undefined
+        };
+    }
+    if (normalized.fields?.length) {
+        payload.fields = normalized.fields.map((field) => ({
+            name: field.name,
+            value: field.value,
+            inline: field.inline === true
+        }));
+    }
+
+    const hasVisuals = payload.title || payload.description || payload.author || payload.thumbnail || payload.image || payload.footer || (payload.fields?.length);
+    return hasVisuals ? payload : null;
+}
+
+function getCollectionIdentifiers(collection) {
+    const identifiers = [];
+    if (collection?.id) identifiers.push(String(collection.id));
+    if (collection?._id) identifiers.push(String(collection._id));
+    if (collection?.name) identifiers.push(String(collection.name));
+    return identifiers.filter(Boolean);
+}
+
+function buildMenuComponent(collections = []) {
+    if (!collections.length) return null;
+    const options = collections.slice(0, MAX_MENU_SEND_COUNT).map((collection, index) => {
+        const label = collection?.name ? String(collection.name).slice(0, 100) : `Collection ${index + 1}`;
+        const value = getCollectionIdentifiers(collection)[0] || `collection_${index}`;
+        const option = {
+            label,
+            value,
+            description: collection?.placeholder ? String(collection.placeholder).slice(0, 100) : undefined
+        };
+        const emoji = normalizeEmojiValue(collection?.emoji);
+        if (emoji) {
+            option.emoji = {
+                id: emoji.id,
+                name: emoji.name,
+                animated: Boolean(emoji.animated)
+            };
+        }
+        return option;
+    }).filter((option) => option.value);
+
+    if (!options.length) return null;
+
+    const placeholder = collections.find((col) => col?.placeholder)?.placeholder || 'اختر القائمة المناسبة';
+
+    return {
+        type: 1,
+        components: [
+            {
+                type: 3,
+                custom_id: MENU_ROOT_SELECT_ID,
+                placeholder,
+                min_values: 1,
+                max_values: 1,
+                options
+            }
+        ]
+    };
+}
+
+function buildButtonComponentsPayload(collection) {
+    if (!collection || !Array.isArray(collection.options)) return [];
+    const rows = [];
+    let current = [];
+
+    collection.options.slice(0, 25).forEach((option) => {
+        if (!option?.id) return;
+        const normalizedStyle = String(option.style || '').toLowerCase();
+        const style = BUTTON_STYLE_INT_MAP.get(normalizedStyle) || 2;
+        const button = {
+            type: 2,
+            style,
+            label: (option.label || 'Ticket').slice(0, 80),
+            custom_id: `ticket_button|${collection.id}|${option.id}`
+        };
+
+        const emoji = normalizeEmojiValue(option.emoji);
+        if (emoji) {
+            button.emoji = {
+                id: emoji.id,
+                name: emoji.name,
+                animated: Boolean(emoji.animated)
+            };
+        }
+
+        current.push(button);
+        if (current.length === 5) {
+            rows.push(current);
+            current = [];
+        }
+    });
+
+    if (current.length) {
+        rows.push(current);
+    }
+
+    return rows.map((components) => ({ type: 1, components }));
+}
+
+function findReusableWebhook(doc, field, channelId) {
+    const records = Array.isArray(doc?.[field]) ? doc[field] : [];
+    return records.find((entry) => entry?.channel_id === channelId && entry?.webhook_id && entry?.webhook_token) || null;
+}
+
+async function ensureWebhookForChannel(doc, field, channelId, botToken, name = 'Vice Tickets') {
+    const existing = findReusableWebhook(doc, field, channelId);
+    if (existing) {
+        return { webhookId: existing.webhook_id, webhookToken: existing.webhook_token };
+    }
+
+    const webhook = await createChannelWebhookWithToken(botToken, channelId, name);
+    return { webhookId: webhook.id, webhookToken: webhook.token };
+}
+
+function upsertMessageRecord(doc, field, matcher, record) {
+    if (!Array.isArray(doc[field])) {
+        doc[field] = [];
+    }
+    const index = doc[field].findIndex(matcher);
+    if (index >= 0) {
+        doc[field][index] = record;
+    } else {
+        doc[field].push(record);
+    }
+    doc.markModified(field);
 }
 
 function cloneMenuCollections(menuCollections = []) {
@@ -245,10 +484,30 @@ async function getTicketOverview(guildId) {
     };
 }
 
-function resolveRange(rangeKey) {
+function resolveRange(rangeKey, options = {}) {
     const normalizedKey = RANGE_ALIASES.get(rangeKey?.toLowerCase?.() || '') || DEFAULT_RANGE;
-    const window = RANGE_WINDOWS[normalizedKey] || RANGE_WINDOWS[DEFAULT_RANGE];
     const now = new Date();
+
+    if (normalizedKey === 'custom') {
+        const parseDate = (value) => {
+            if (!value) return null;
+            const parsed = new Date(value);
+            return Number.isNaN(parsed.getTime()) ? null : parsed;
+        };
+
+        let start = parseDate(options.start) || new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        let end = parseDate(options.end) || now;
+
+        if (end > now) end = now;
+        if (start > now) start = now;
+        if (end < start) end = start;
+
+        const spanMs = end.getTime() - start.getTime();
+        const resolution = spanMs <= 48 * 60 * 60 * 1000 ? 'hour' : 'day';
+        return { start, end, label: normalizedKey, resolution };
+    }
+
+    const window = RANGE_WINDOWS[normalizedKey] || RANGE_WINDOWS[DEFAULT_RANGE];
     const resolution = normalizedKey === 'day' ? 'hour' : 'day';
 
     if (resolution === 'hour') {
@@ -265,7 +524,8 @@ function resolveRange(rangeKey) {
 }
 
 function buildDateKey(date) {
-    return date.toISOString().slice(0, 10);
+    const shifted = new Date(date.getTime() + ANALYTICS_TZ_OFFSET_MS);
+    return shifted.toISOString().slice(0, 10);
 }
 
 function generateTimelineBuckets(start, end, resolution = 'day') {
@@ -277,7 +537,8 @@ function generateTimelineBuckets(start, end, resolution = 'day') {
         limit.setUTCMinutes(0, 0, 0);
 
         while (cursor <= limit) {
-            buckets.push({ date: cursor.toISOString(), count: 0 });
+            const shifted = new Date(cursor.getTime() + ANALYTICS_TZ_OFFSET_MS);
+            buckets.push({ date: shifted.toISOString(), count: 0 });
             cursor.setUTCHours(cursor.getUTCHours() + 1);
         }
 
@@ -327,8 +588,8 @@ async function aggregateStatusWindow(guildId, since, until) {
     };
 }
 
-async function getTicketAnalytics(guildId, rangeKey) {
-    const range = resolveRange(rangeKey);
+async function getTicketAnalytics(guildId, rangeKey, options = {}) {
+    const range = resolveRange(rangeKey, options);
     const timeframeBlueprint = [
         { key: 'last24h', ms: 24 * 60 * 60 * 1000 },
         { key: 'last7d', ms: 7 * 24 * 60 * 60 * 1000 },
@@ -356,7 +617,7 @@ async function getTicketAnalytics(guildId, rangeKey) {
                             $dateToString: {
                                 format: bucketFormat,
                                 date: '$createdAt',
-                                timezone: 'UTC'
+                                timezone: ANALYTICS_TIMEZONE
                             }
                         }
                     },
@@ -383,7 +644,7 @@ async function getTicketAnalytics(guildId, rangeKey) {
                             $dateToString: {
                                 format: bucketFormat,
                                 date: '$updatedAt',
-                                timezone: 'UTC'
+                                timezone: ANALYTICS_TIMEZONE
                             }
                         }
                     },
@@ -437,11 +698,15 @@ async function getTicketAnalytics(guildId, rangeKey) {
         }
     });
 
+    let openTotal = 0;
+    let closedTotal = 0;
     buckets.forEach((bucket) => {
         if (typeof bucket.open !== 'number') bucket.open = 0;
         if (typeof bucket.closed !== 'number') bucket.closed = 0;
         bucket.total = bucket.open + bucket.closed;
         bucket.count = bucket.total;
+        openTotal += bucket.open;
+        closedTotal += bucket.closed;
     });
 
     const ticketDoc = await getTicketDocumentLean(guildId);
@@ -472,6 +737,11 @@ async function getTicketAnalytics(guildId, rangeKey) {
     });
 
     const timeframes = Object.fromEntries(timeframeSummaries);
+    const totals = {
+        open: openTotal,
+        closed: closedTotal,
+        total: openTotal + closedTotal
+    };
 
     return {
         range: range.label,
@@ -480,7 +750,8 @@ async function getTicketAnalytics(guildId, rangeKey) {
         end: range.end,
         timeline: buckets,
         perMenu: perMenuFormatted,
-        timeframes
+        timeframes,
+        totals
     };
 }
 
@@ -1056,6 +1327,172 @@ async function updateTicketSettings(guildId, payload = {}) {
     return toClientTicketSettings(updateDoc);
 }
 
+async function sendMenuCollectionsMessage(guildId, payload = {}) {
+    const channelId = normalizeId(payload.channelId || payload.channel_id);
+    const requestedIds = Array.isArray(payload.collectionIds || payload.collections)
+        ? payload.collectionIds || payload.collections
+        : [payload.collectionId || payload.collection_id].filter(Boolean);
+    const collectionIds = normalizeArray(requestedIds).slice(0, MAX_MENU_SEND_COUNT);
+
+    if (!channelId) {
+        throw new Error('Channel ID is required.');
+    }
+
+    if (!collectionIds.length) {
+        throw new Error('Choose at least one menu collection.');
+    }
+
+    const assignment = await getAssignmentForGuild(guildId);
+    const botToken = assignment?.token;
+    if (!botToken) {
+        throw new Error('No bot token assigned to this guild.');
+    }
+
+    const doc = await getOrCreateTicketDocument(guildId);
+    const availableCollections = Array.isArray(doc.menu_collections) ? doc.menu_collections : [];
+    const selectedCollections = availableCollections.filter((collection) => collectionIds.includes(normalizeId(collection.id)));
+
+    if (!selectedCollections.length) {
+        throw new Error('Selected menu collections were not found.');
+    }
+
+    const component = buildMenuComponent(selectedCollections);
+    if (!component) {
+        throw new Error('Unable to build the menu selector.');
+    }
+
+    const embedPayload = buildSendEmbedPayload({
+        embed: payload.embed,
+        displayType: payload.displayType,
+        imageUrl: payload.imageUrl
+    });
+
+    const guild = await getGuildWithToken(botToken, guildId);
+    const { webhookId, webhookToken } = await ensureWebhookForChannel(
+        doc,
+        'menu_messages',
+        channelId,
+        botToken,
+        (guild?.name || 'Vice Tickets').slice(0, 80)
+    );
+
+    const messagePayload = {
+        content: sanitizeSendContent(payload.message) || undefined,
+        embeds: embedPayload ? [embedPayload] : [],
+        components: [component],
+        username: guild?.name || undefined,
+        avatar_url: resolveGuildIconUrl(guild) || undefined
+    };
+
+    const result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    const messageId = result?.id;
+
+    if (messageId) {
+        const record = {
+            message_id: messageId,
+            channel_id: channelId,
+            select_custom_id: MENU_ROOT_SELECT_ID,
+            menu_ids: selectedCollections.map((collection) => normalizeId(collection.id)).filter(Boolean),
+            webhook_id: webhookId || null,
+            webhook_token: webhookToken || null,
+            last_synced_at: new Date().toISOString()
+        };
+
+        upsertMessageRecord(doc, 'menu_messages', (entry) => entry?.message_id === messageId, record);
+        await doc.save();
+    }
+
+    return {
+        messageId: messageId || null,
+        channelId,
+        webhookId: webhookId || null,
+        webhookToken: webhookToken || null
+    };
+}
+
+async function sendButtonCollectionMessage(guildId, payload = {}) {
+    const channelId = normalizeId(payload.channelId || payload.channel_id);
+    const collectionId = normalizeId(
+        payload.collectionId
+        || payload.collection_id
+        || (Array.isArray(payload.collectionIds) ? payload.collectionIds[0] : null)
+    );
+
+    if (!channelId) {
+        throw new Error('Channel ID is required.');
+    }
+
+    if (!collectionId) {
+        throw new Error('Select a button collection to send.');
+    }
+
+    const assignment = await getAssignmentForGuild(guildId);
+    const botToken = assignment?.token;
+    if (!botToken) {
+        throw new Error('No bot token assigned to this guild.');
+    }
+
+    const doc = await getOrCreateTicketDocument(guildId);
+    const collections = Array.isArray(doc.button_collections) ? doc.button_collections : [];
+    const collection = collections.find((entry) => normalizeId(entry.id) === collectionId);
+
+    if (!collection) {
+        throw new Error('Button collection not found.');
+    }
+
+    const components = buildButtonComponentsPayload(collection);
+    if (!components.length) {
+        throw new Error('This button collection has no buttons to send.');
+    }
+
+    const embedPayload = buildSendEmbedPayload({
+        embed: payload.embed,
+        displayType: payload.displayType,
+        imageUrl: payload.imageUrl
+    });
+
+    const guild = await getGuildWithToken(botToken, guildId);
+    const { webhookId, webhookToken } = await ensureWebhookForChannel(
+        doc,
+        'button_messages',
+        channelId,
+        botToken,
+        (guild?.name || 'Vice Tickets').slice(0, 80)
+    );
+
+    const messagePayload = {
+        content: sanitizeSendContent(payload.message) || undefined,
+        embeds: embedPayload ? [embedPayload] : [],
+        components,
+        username: guild?.name || undefined,
+        avatar_url: resolveGuildIconUrl(guild) || undefined
+    };
+
+    const result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    const messageId = result?.id;
+
+    if (messageId) {
+        const record = {
+            message_id: messageId,
+            channel_id: channelId,
+            button_collection_id: collectionId,
+            webhook_id: webhookId || null,
+            webhook_token: webhookToken || null,
+            last_sent_at: new Date().toISOString()
+        };
+
+        upsertMessageRecord(doc, 'button_messages', (entry) => entry?.message_id === messageId, record);
+        await doc.save();
+    }
+
+    return {
+        messageId: messageId || null,
+        channelId,
+        webhookId: webhookId || null,
+        webhookToken: webhookToken || null
+    };
+}
+
 module.exports = {
     getTicketOverview,
     getTicketAnalytics,
@@ -1069,5 +1506,7 @@ module.exports = {
     updateButtonCollection,
     deleteButtonCollection,
     getTicketSettings,
-    updateTicketSettings
+    updateTicketSettings,
+    sendMenuCollectionsMessage,
+    sendButtonCollectionMessage
 };

@@ -4783,6 +4783,102 @@ textarea.is-readonly {
 
     .guilds-grid,
     .command-list,
+
+    .admin-range-dialog {
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 18px;
+        padding: 0;
+        background: linear-gradient(145deg, rgba(15, 19, 28, 0.96), rgba(12, 15, 24, 0.92));
+        color: var(--text-primary);
+        width: min(460px, 94vw);
+        box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02);
+    }
+
+    .admin-range-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(8px);
+    }
+
+    .admin-range-dialog__form {
+        display: flex;
+        flex-direction: column;
+        gap: 1.1rem;
+        padding: 1.6rem;
+    }
+
+    .admin-range-dialog__form header {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding-bottom: 0.4rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .admin-range-dialog__form h3 {
+        margin: 0;
+        font-size: 1.15rem;
+    }
+
+    .admin-range-dialog__form p {
+        margin: 0;
+        color: var(--text-secondary);
+    }
+
+    .admin-range-dialog__form label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+    }
+
+    .admin-range-dialog__form input[type="datetime-local"] {
+        padding: 0.65rem 0.75rem;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--text-primary);
+        font-size: 0.95rem;
+    }
+
+    .admin-range-dialog__form input[type="datetime-local"]:focus {
+        outline: 2px solid var(--accent);
+        border-color: transparent;
+        box-shadow: 0 0 0 3px rgba(87, 68, 133, 0.35);
+    }
+
+    .admin-range-dialog__form footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+        margin-top: 0.25rem;
+    }
+
+    .admin-range-dialog__form button {
+        padding: 0.6rem 1.05rem;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text-primary);
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.08s ease, filter 0.12s ease, border-color 0.12s ease;
+    }
+
+    .admin-range-dialog__form button[data-action="confirm"] {
+        background: linear-gradient(135deg, #7c5fe0, #4f8dfd);
+        border-color: transparent;
+        color: #fff;
+        box-shadow: 0 10px 22px rgba(79, 141, 253, 0.35);
+    }
+
+    .admin-range-dialog__form button:hover {
+        filter: brightness(1.04);
+    }
+
+    .admin-range-dialog__form button:active {
+        transform: translateY(1px);
+    }
     .why-us__grid,
     .embed-builder-list,
     .log-list {
@@ -4968,6 +5064,103 @@ textarea.is-readonly {
     gap: 1.25rem;
     align-items: start;
     overflow: hidden;
+}
+
+.ticket-send-modal__body {
+    grid-template-columns: minmax(0, 0.6fr) minmax(0, 0.4fr);
+}
+
+.ticket-send-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+}
+
+.ticket-send-card {
+    background: rgba(12, 16, 26, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 1.1rem;
+    display: grid;
+    gap: 0.9rem;
+}
+
+.ticket-send-field {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.ticket-send-label {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.ticket-send-hint {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.92rem;
+}
+
+.ticket-send-textarea,
+.ticket-send-image-input {
+    width: 100%;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-primary);
+    padding: 0.85rem 0.9rem;
+    font-size: 0.95rem;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ticket-send-textarea {
+    min-height: 120px;
+    resize: vertical;
+}
+
+.ticket-send-textarea:focus,
+.ticket-send-image-input:focus {
+    border-color: rgba(127, 168, 255, 0.7);
+    box-shadow: 0 10px 30px rgba(76, 139, 253, 0.2);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.ticket-send-image-control {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.7rem;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ticket-send-image-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ticket-send-image-actions .ticket-embed-button--ghost {
+    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.ticket-send-aside {
+    background: rgba(12, 16, 26, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 1rem;
+    display: grid;
+    gap: 0.75rem;
+}
+
+.ticket-send-summary {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 0.9rem;
 }
 
 .ticket-embed-editor {
