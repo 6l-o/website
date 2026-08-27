@@ -1,4 +1,5 @@
 const TicketsDataModel = require('../../models/ticketsData');
+const TicketModel = require('../../models/ticket');
 const ExcelJS = require('exceljs');
 const axios = require('axios');
 const { getUser, getGuildMember, hasBotToken, getGuild } = require('../lib/discordApi');
@@ -50,6 +51,38 @@ function normalizeInteractionFilter(filter) {
 		collectionId: normalizeId(filter.collectionId),
 		optionId: normalizeId(filter.optionId)
 	};
+}
+
+async function resolveEligibleAdminRoles(guildId, baseRoles = []) {
+	const roles = new Set((Array.isArray(baseRoles) ? baseRoles : []).map((r) => normalizeId(r)).filter(Boolean));
+	if (!guildId) return Array.from(roles);
+
+	const doc = await TicketModel.findOne({ guild_id: guildId }).lean();
+	if (!doc) return Array.from(roles);
+
+	const addRoles = (list) => {
+		if (!Array.isArray(list)) return;
+		list.map((r) => normalizeId(r)).filter(Boolean).forEach((r) => roles.add(r));
+	};
+
+	addRoles(doc.support_id);
+
+	const collectManagerRoles = (collection) => {
+		if (!collection) return;
+		addRoles(collection.manager_roles_id);
+		if (Array.isArray(collection.options)) {
+			collection.options.forEach((opt) => addRoles(opt?.manager_roles_id));
+		}
+	};
+
+	if (Array.isArray(doc.menu_collections)) {
+		doc.menu_collections.forEach(collectManagerRoles);
+	}
+	if (Array.isArray(doc.button_collections)) {
+		doc.button_collections.forEach(collectManagerRoles);
+	}
+
+	return Array.from(roles);
 }
 
 function getInteractionMatch(filter, targetType = null) {
@@ -440,10 +473,11 @@ async function listAdminStats({ guildId, range, start, end, limit = 12, supportR
 		};
 	});
 
+	const eligibleRoles = await resolveEligibleAdminRoles(guildId, supportRoleIds);
 	const { filteredAdmins, filteredByRoles } = await filterBySupportRoles(
 		guildId,
 		enriched,
-		supportRoleIds
+		eligibleRoles
 	);
 
 	const admins = filteredAdmins.slice(0, normalizedLimit);
@@ -452,8 +486,8 @@ async function listAdminStats({ guildId, range, start, end, limit = 12, supportR
 		admins,
 		totalMatching: filteredAdmins.length,
 		range: formatRangeResponse(resolvedRange),
-		supportRoles: Array.isArray(supportRoleIds)
-			? supportRoleIds.map((roleId) => normalizeId(roleId)).filter(Boolean)
+		supportRoles: Array.isArray(eligibleRoles)
+			? eligibleRoles.map((roleId) => normalizeId(roleId)).filter(Boolean)
 			: [],
 		filteredByRoles,
 		requiresBotToken: Boolean(supportRoleIds?.length && !hasBotToken)

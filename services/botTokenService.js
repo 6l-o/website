@@ -3,20 +3,46 @@ const SubsModel = require('../../models/userSub');
 const CACHE_TTL = 60 * 1000;
 let cachedMap = null;
 let cachedAt = 0;
+let cachedDoc = null;
+
+function buildAssignmentResponse(match) {
+    if (!match) return null;
+    return {
+        token: match.token,
+        clientId: match.entry?.clientId ? String(match.entry.clientId) : null,
+        userId: match.entry?.userId ? String(match.entry.userId) : null,
+        botNumber: match.entry?.botNumber ? String(match.entry.botNumber) : null,
+        botCode: match.code ? String(match.code) : null,
+        raw: match.entry
+    };
+}
+
+function collectAssignmentsForSource(source) {
+    if (!source || typeof source !== 'object') return [];
+    const collected = [];
+    Object.entries(source).forEach(([code, entry]) => {
+        if (!entry || typeof entry !== 'object') return;
+        const guildId = entry.guildId ? String(entry.guildId).trim() : null;
+        const token = entry.token ? String(entry.token).trim() : null;
+        if (!guildId || !token) return;
+        collected.push({ guildId, token, code, entry });
+    });
+    return collected;
+}
+
+function findAssignmentInSource(source, guildId) {
+    if (!guildId) return null;
+    const normalizedId = String(guildId);
+    return collectAssignmentsForSource(source).find((entry) => entry.guildId === normalizedId) || null;
+}
 
 function collectAssignments(doc) {
     if (!doc || typeof doc !== 'object') return [];
-    const sources = [doc.ticketv2,doc.system];
+    // Prefer system over ticket bots for dashboard control plane
+    const sources = [doc.system, doc.ticketv2, doc.ticket];
     const collected = [];
     sources.forEach((source) => {
-        if (!source || typeof source !== 'object') return;
-        Object.entries(source).forEach(([code, entry]) => {
-            if (!entry || typeof entry !== 'object') return;
-            const guildId = entry.guildId ? String(entry.guildId).trim() : null;
-            const token = entry.token ? String(entry.token).trim() : null;
-            if (!guildId || !token) return;
-            collected.push({ guildId, token, code, entry });
-        });
+        collectAssignmentsForSource(source).forEach((item) => collected.push(item));
     });
     return collected;
 }
@@ -25,7 +51,7 @@ function buildAssignmentMap(doc) {
     const map = new Map();
     const assignments = collectAssignments(doc);
 
-    // Prefer ticketv2 > ticket > system for each guild
+    // Prefer system > ticketv2 > ticket for each guild
     assignments.forEach(({ guildId, token, code, entry }) => {
         if (map.has(guildId)) return;
         map.set(guildId, {
@@ -46,8 +72,8 @@ async function loadAssignments(force = false) {
         return cachedMap;
     }
 
-    const doc = await SubsModel.findOne({ data_key: 'vice_subs' }).lean();
-    cachedMap = buildAssignmentMap(doc);
+    cachedDoc = await SubsModel.findOne({ data_key: 'vice_subs' }).lean();
+    cachedMap = buildAssignmentMap(cachedDoc);
     cachedAt = Date.now();
     return cachedMap;
 }
@@ -66,8 +92,29 @@ async function refreshAssignments() {
     return loadAssignments(true);
 }
 
+async function getSystemAssignmentForGuild(guildId) {
+    if (!guildId) return null;
+    await loadAssignments(false);
+    const match = findAssignmentInSource(cachedDoc?.system, guildId);
+    return buildAssignmentResponse(match);
+}
+
+async function getTicketAssignmentForGuild(guildId) {
+    if (!guildId) return null;
+    await loadAssignments(false);
+
+    // Prefer ticket bots over system for sending ticket collections
+    const match = findAssignmentInSource(cachedDoc?.ticketv2, guildId)
+        || findAssignmentInSource(cachedDoc?.ticket, guildId)
+        || findAssignmentInSource(cachedDoc?.system, guildId);
+
+    return buildAssignmentResponse(match);
+}
+
 module.exports = {
     getAssignmentsMap,
     getAssignmentForGuild,
+    getSystemAssignmentForGuild,
+    getTicketAssignmentForGuild,
     refreshAssignments
 };

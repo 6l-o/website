@@ -1,6 +1,6 @@
 const SystemModel = require('../../models/system');
 const { getGuild, hasBotToken } = require('../lib/discordApi');
-const { getAssignmentsMap, getAssignmentForGuild } = require('./botTokenService');
+const { getSystemAssignmentForGuild } = require('./botTokenService');
 
 const ADMINISTRATOR = BigInt(0x00000008);
 const MANAGE_GUILD = BigInt(0x00000020);
@@ -112,13 +112,12 @@ async function getAccessibleGuilds(user) {
         .lean();
 
     const configMap = new Map(configs.map((config) => [config.guildId, config]));
-    const botAssignments = await getAssignmentsMap();
     const results = [];
 
     for (const userGuild of managedGuilds) {
-    const guildId = String(userGuild.id);
-    const config = configMap.get(guildId) || null;
-    const botAssignment = botAssignments.get(guildId) || null;
+        const guildId = String(userGuild.id);
+        const config = configMap.get(guildId) || null;
+        const botAssignment = await getSystemAssignmentForGuild(guildId);
 
         if (!botAssignment) {
             continue;
@@ -174,7 +173,7 @@ async function assertGuildAccess(user, guildId) {
     const config = await SystemModel.findOne({ guildId }).lean();
     if (!config) return null;
 
-    const botAssignment = await getAssignmentForGuild(guildId);
+    const botAssignment = await getSystemAssignmentForGuild(guildId);
     if (!botAssignment) {
         return null;
     }

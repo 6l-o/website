@@ -3,8 +3,22 @@ const { broadcastGuildUpdate } = require('./wsNotifier');
 
 const DEFAULT_WELCOME = {
     toggle: false,
+    mode: 'image',
     channel: null,
     msg: '',
+    embed: {
+        content: '',
+        title: '',
+        description: '',
+        color: '#5865F2',
+        authorName: '',
+        authorIcon: '',
+        thumbnail: '',
+        image: '',
+        footerText: '',
+        footerIcon: '',
+        fields: []
+    },
     text: {
         text: 'Welcome to server',
         x: 160,
@@ -38,6 +52,7 @@ const WELCOME_FONT_MIN = 12;
 const WELCOME_FONT_MAX = 240;
 const WELCOME_AVATAR_MIN = 40;
 const WELCOME_AVATAR_MAX = 960;
+const WELCOME_EMBED_FIELD_LIMIT = 25;
 
 function normalizeColor(value, fallback = '#FFFFFF') {
     if (typeof value !== 'string') return fallback;
@@ -67,12 +82,40 @@ function sanitizeBlock(block = {}, defaults = {}) {
     return result;
 }
 
+function sanitizeText(value, max = 0) {
+    if (typeof value !== 'string') return '';
+    return max ? value.slice(0, max) : value;
+}
+
+function sanitizeWelcomeEmbed(embed = {}) {
+    const fields = Array.isArray(embed.fields) ? embed.fields.slice(0, WELCOME_EMBED_FIELD_LIMIT) : [];
+    return {
+        content: sanitizeText(embed.content, 2000),
+        title: sanitizeText(embed.title, 256),
+        description: sanitizeText(embed.description, 4096),
+        color: normalizeColor(embed.color, DEFAULT_WELCOME.embed.color),
+        authorName: sanitizeText(embed.authorName, 256),
+        authorIcon: sanitizeText(embed.authorIcon, 2048),
+        thumbnail: sanitizeText(embed.thumbnail, 2048),
+        image: sanitizeText(embed.image, 2048),
+        footerText: sanitizeText(embed.footerText, 2048),
+        footerIcon: sanitizeText(embed.footerIcon, 2048),
+        fields: fields.map((field) => ({
+            name: sanitizeText(field?.name, 256),
+            value: sanitizeText(field?.value, 1024),
+            inline: Boolean(field?.inline)
+        })).filter((field) => field.name || field.value)
+    };
+}
+
 function sanitizeWelcomeData(welcome = {}) {
     const sanitized = JSON.parse(JSON.stringify(DEFAULT_WELCOME));
 
     sanitized.toggle = Boolean(welcome.toggle);
+    sanitized.mode = welcome.mode === 'embed' ? 'embed' : 'image';
     sanitized.channel = typeof welcome.channel === 'string' && welcome.channel.length ? welcome.channel : null;
     sanitized.msg = typeof welcome.msg === 'string' ? welcome.msg : '';
+    sanitized.embed = sanitizeWelcomeEmbed(welcome.embed || {});
 
     sanitized.text = {
         text: typeof welcome.text?.text === 'string' && welcome.text.text.trim().length
@@ -116,6 +159,10 @@ function sanitizeIncoming(payload = {}) {
         sanitized.toggle = Boolean(payload.toggle);
     }
 
+    if (payload.mode !== undefined) {
+        sanitized.mode = payload.mode === 'embed' ? 'embed' : 'image';
+    }
+
     if (payload.channel !== undefined) {
         sanitized.channel = typeof payload.channel === 'string' && payload.channel.trim().length
             ? payload.channel.trim()
@@ -125,6 +172,10 @@ function sanitizeIncoming(payload = {}) {
     if (payload.msg !== undefined || payload.message !== undefined) {
         const message = payload.msg !== undefined ? payload.msg : payload.message;
         sanitized.msg = typeof message === 'string' ? message : '';
+    }
+
+    if (payload.embed && typeof payload.embed === 'object') {
+        sanitized.embed = sanitizeWelcomeEmbed(payload.embed);
     }
 
     if (payload.text) {

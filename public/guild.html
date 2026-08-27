@@ -77,6 +77,7 @@
                     <button data-panel="roles">Roles Settings</button>
                     <button data-panel="leveling">Level Roles</button>
                     <button data-panel="embed-builder">Embed Builder</button>
+                    <button data-panel="application-forms">Application Forms</button>
                 </div>
                 <button id="guildBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
             </nav>
@@ -201,11 +202,34 @@
                         </p>
                     </div>
                 </div>
-                <div class="welcome-designer-grid" data-welcome-designer>
+                <div class="welcome-mode-picker" data-welcome-mode-picker>
+                    <button type="button" class="welcome-mode-card" data-welcome-mode="image">
+                        <span class="welcome-mode-card__icon">✦</span><span><b>Image welcome</b><small>Build an interactive visual card with your background and layout.</small></span>
+                    </button>
+                    <button type="button" class="welcome-mode-card" data-welcome-mode="embed">
+                        <span class="welcome-mode-card__icon">◈</span><span><b>Discord embed</b><small>Build a rich message with text, images, fields, and aliases.</small></span>
+                    </button>
+                </div>
+                <section class="welcome-config welcome-delivery-config" data-welcome-shared-config aria-label="Welcome configuration">
+                    <div class="welcome-toggle-row">
+                        <div><span class="welcome-eyebrow">DELIVERY SETTINGS</span><h3>Welcome message</h3></div>
+                        <div><span class="status-pill" data-welcome-status>Welcome disabled</span><button type="button" class="command-button primary" data-welcome-toggle>Enable</button></div>
+                    </div>
+                    <span class="welcome-feedback" data-welcome-feedback></span>
+                    <div class="form-field">
+                        <label for="welcomeChannel">Destination channel</label>
+                        <select id="welcomeChannel" data-welcome-channel></select>
+                        <span class="command-hint">Choose the text channel where new members receive this welcome.</span>
+                    </div>
+                </section>
+                <div class="welcome-designer-grid" data-welcome-designer data-welcome-image-editor>
                     <section class="welcome-preview" aria-label="Welcome card preview">
                         <header class="welcome-preview__header">
                             <h3>Card preview</h3>
-                            <button type="button" class="command-button ghost" data-welcome-reset>Reset layout</button>
+                            <div class="welcome-preview__actions">
+                                <button type="button" class="command-button ghost" data-welcome-center>Center text</button>
+                                <button type="button" class="command-button ghost" data-welcome-reset>Reset layout</button>
+                            </div>
                         </header>
                         <div class="welcome-preview__stage">
                             <canvas id="welcomeCanvas" width="500" height="250" aria-label="Interactive welcome canvas"></canvas>
@@ -220,33 +244,11 @@
                                 <div class="progress-line"><span data-welcome-progress-bar></span></div>
                                 <span class="progress-text" data-welcome-progress-text>0%</span>
                             </div>
+                            <div class="welcome-image-text-controls">
+                                <div class="form-field"><label for="welcomeTitleInput">Heading text</label><input id="welcomeTitleInput" data-welcome-title placeholder="Welcome to server"></div>
+                                <div class="welcome-color-row"><div><label for="welcomeTitleColor">Heading colour</label><input type="color" id="welcomeTitleColor" value="#FFFFFF" data-welcome-title-color></div><div><label for="welcomeUsernameColor">Username colour</label><input type="color" id="welcomeUsernameColor" value="#FFFFFF" data-welcome-username-color></div></div>
+                            </div>
                         </footer>
-                    </section>
-                    <section class="welcome-config" aria-label="Welcome configuration">
-                        <div class="welcome-toggle-row">
-                            <span class="status-pill" data-welcome-status>Welcome disabled</span>
-                            <button type="button" class="command-button primary" data-welcome-toggle>Enable</button>
-                        </div>
-                        <span class="welcome-feedback" data-welcome-feedback></span>
-                        <div class="form-field">
-                            <label for="welcomeChannel">Destination channel</label>
-                            <select id="welcomeChannel" data-welcome-channel></select>
-                            <span class="command-hint">Select the text channel where welcome messages will appear.</span>
-                        </div>
-                        <div class="form-field">
-                            <label for="welcomeTitleInput">Heading text</label>
-                            <input id="welcomeTitleInput" data-welcome-title placeholder="Welcome to server">
-                        </div>
-                        <div class="form-field welcome-color-row">
-                            <div>
-                                <label for="welcomeTitleColor">Heading colour</label>
-                                <input type="color" id="welcomeTitleColor" value="#FFFFFF" data-welcome-title-color>
-                            </div>
-                            <div>
-                                <label for="welcomeUsernameColor">Username colour</label>
-                                <input type="color" id="welcomeUsernameColor" value="#FFFFFF" data-welcome-username-color>
-                            </div>
-                        </div>
                     </section>
                 </div>
                 <div class="welcome-message-card">
@@ -260,8 +262,12 @@
                         <li>Server name <span class="placeholder-token">[servername]</span></li>
                         <li>Inviter mention <span class="placeholder-token">[inviter]</span></li>
                         <li>Inviter name without mention <span class="placeholder-token">[invitername]</span></li>
+                        <li>Server icon URL <span class="placeholder-token">[guildicon]</span></li>
+                        <li>Server banner URL <span class="placeholder-token">[guildbanner]</span></li>
+                        <li>Member avatar URL <span class="placeholder-token">[useravatar]</span></li>
                     </ul>
                 </div>
+                <section class="welcome-embed-designer" data-welcome-embed-editor hidden></section>
                 <div class="new-accounts-card" data-new-accounts>
                     <div class="empty-state">New account settings will appear here once loaded.</div>
                 </div>
@@ -405,6 +411,28 @@
                     </div>
                     <div class="embed-builder-send__feedback" data-embed-send-feedback></div>
                 </div>
+            </div>
+            <div id="panel-application-forms" class="guild-panel" style="display:none;">
+                <div class="panel-header">
+                    <div><h2 style="margin-bottom:0.35rem;">Application Forms</h2><p style="color:var(--text-secondary);margin:0;max-width:760px;">Build Discord applications with role gates, typed questions, close dates, and review buttons. Changes sync directly to system-worker.</p></div>
+                    <button type="button" class="command-button primary" data-form-action="new">New form</button>
+                </div>
+                <div class="application-tabbar" role="tablist" aria-label="Application workspace">
+                    <button type="button" class="application-tab is-active" role="tab" aria-selected="true" data-application-tab="forms">▣ <span>Forms</span></button>
+                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="panels">▤ <span>Panels</span></button>
+                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="submissions">▥ <span>Submissions</span></button>
+                </div>
+                <div class="application-forms-layout">
+                    <aside class="application-forms-list" data-forms-list><div class="empty-state">No forms yet.</div></aside>
+                    <section class="application-form-editor" data-form-editor><div class="empty-state"></div></section>
+                </div>
+                <section class="application-tab-content" data-application-tab-content="panels" hidden>
+                    <div class="application-zmn-card"><div class="application-zmn-card__header"><div><span class="embed-panel__eyebrow">MESSAGE PANELS</span><h3>Application panels</h3><p>Configure the panel members see in Discord, choose its application, edit the message above the embed, and publish it when ready.</p></div><button type="button" class="command-button primary" data-panel-action="new">Create panel</button></div><div class="application-panels-grid" data-application-panels-list><div class="empty-state">Create a form to configure your first application panel.</div></div><div class="application-panel-editor" data-application-panel-editor><div class="empty-state">Select an application panel to configure it.</div></div></div>
+                </section>
+                <section class="application-submissions" data-submissions-panel hidden>
+                    <div class="panel-header"><div><h3>Submissions</h3><p style="color:var(--text-secondary);margin:0;">Filter pending, accepted, or rejected applications. Review staff can also act from Discord.</p></div><div class="application-submission-filters"><select data-submission-form><option value="">All forms</option></select><select data-submission-status><option value="">All statuses</option><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option></select><button type="button" class="command-button" data-submissions-refresh>Refresh</button></div></div>
+                    <div data-submissions-list><div class="empty-state">No submissions yet.</div></div>
+                </section>
             </div>
             <div id="panel-protection" class="guild-panel" style="display:none;">
                 <div class="panel-header">

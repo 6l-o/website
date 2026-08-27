@@ -9,7 +9,7 @@ const {
     executeWebhook,
     editWebhookMessage
 } = require('../lib/discordApi');
-const { getAssignmentForGuild } = require('./botTokenService');
+const { getSystemAssignmentForGuild } = require('./botTokenService');
 
 const MAX_EMBED_BUILDERS = 16;
 const MAX_BUTTONS = 5;
@@ -17,6 +17,7 @@ const MAX_SELECT_MENUS = 3;
 const MAX_SELECT_OPTIONS = 25;
 const MAX_CONTENT_LENGTH = 2000;
 const MAX_EMBED_FIELDS = 25;
+const REPLY_EMBED_FALLBACK_COLOR = '#2f3136';
 
 const BUTTON_STYLE_TO_INT = {
     primary: 1,
@@ -61,6 +62,47 @@ function coerceInlineFlag(value) {
 function coerceString(value, fallback = '') {
     if (value === null || value === undefined) return fallback;
     return String(value).trim();
+}
+
+function sanitizeReplyEmbed(embed, label) {
+    if (!embed || typeof embed !== 'object') return null;
+
+    const result = {
+        title: coerceString(embed.title).slice(0, 256),
+        description: coerceString(embed.description).slice(0, 4096),
+        color: /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
+            ? (embed.color.startsWith('#') ? embed.color : `#${embed.color}`)
+            : REPLY_EMBED_FALLBACK_COLOR,
+        footerText: coerceString(embed.footerText).slice(0, 2048),
+        footerIcon: coerceString(embed.footerIcon),
+        authorName: coerceString(embed.authorName).slice(0, 256),
+        authorIcon: coerceString(embed.authorIcon),
+        thumbnail: coerceString(embed.thumbnail),
+        image: coerceString(embed.image),
+        fields: []
+    };
+
+    const fieldsRaw = Array.isArray(embed.fields) ? embed.fields.filter((field) => field && (field.name || field.value)) : [];
+    if (fieldsRaw.length > MAX_EMBED_FIELDS) {
+        throw new Error(`${label} reply embed can include at most ${MAX_EMBED_FIELDS} fields.`);
+    }
+    result.fields = fieldsRaw.map((field, index) => sanitizeEmbedField(field, index));
+
+    const hasContent = Boolean(
+        result.title
+        || result.description
+        || result.footerText
+        || result.footerIcon
+        || result.authorName
+        || result.authorIcon
+        || result.thumbnail
+        || result.image
+        || result.fields.length
+    );
+
+    if (!hasContent) return null;
+
+    return result;
 }
 
 function normalizeEmoji(input) {
@@ -166,6 +208,7 @@ function sanitizeButton(button, index) {
         targetId: null,
         url: null,
         replyMessage: '',
+        replyEmbed: null,
         emoji: null
     };
 
@@ -192,14 +235,17 @@ function sanitizeButton(button, index) {
         sanitized.emoji = normalizeEmoji(button.emoji);
     }
 
-    const replyMessage = coerceString(button.replyMessage);
     if (action === 'reply') {
-        if (!replyMessage) {
-            throw new Error(`Button #${index + 1} requires a reply message.`);
+        const replyMessage = coerceString(button.replyMessage);
+        const replyEmbed = sanitizeReplyEmbed(button.replyEmbed, `Button #${index + 1}`);
+        if (!replyMessage && !replyEmbed) {
+            throw new Error(`Button #${index + 1} requires a reply message or reply embed.`);
         }
-        sanitized.replyMessage = replyMessage.slice(0, 2000);
+        sanitized.replyMessage = replyMessage ? replyMessage.slice(0, 2000) : '';
+        sanitized.replyEmbed = replyEmbed;
     } else {
         sanitized.replyMessage = '';
+        sanitized.replyEmbed = null;
     }
 
     return sanitized;
@@ -244,14 +290,17 @@ function sanitizeSelectOption(option, optionIndex) {
         };
     }
 
-    if (!replyMessage) {
-        throw new Error(`Select option #${optionIndex + 1} requires a reply message.`);
+    const replyEmbed = sanitizeReplyEmbed(option.replyEmbed, `Select option #${optionIndex + 1}`);
+
+    if (!replyMessage && !replyEmbed) {
+        throw new Error(`Select option #${optionIndex + 1} requires a reply message or reply embed.`);
     }
 
     return {
         id: option.id || new mongoose.Types.ObjectId().toHexString(),
         label,
-        replyMessage: replyMessage.slice(0, 2000),
+        replyMessage: replyMessage ? replyMessage.slice(0, 2000) : '',
+        replyEmbed,
         action,
         targetId: null,
         emoji: normalizeEmoji(option.emoji)
@@ -551,7 +600,7 @@ async function sendEmbedBuilderToChannel(guildId, builderId, channelId) {
         throw new Error('This embed builder has no content to send.');
     }
 
-    const botAssignment = await getAssignmentForGuild(guildId);
+    const botAssignment = await getSystemAssignmentForGuild(guildId);
     const botToken = botAssignment?.token;
 
     if (!botToken) {

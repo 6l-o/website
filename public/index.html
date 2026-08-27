@@ -1,178 +1,41 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vice Store</title>
+    <title>Vice Store — The operating system for your Discord community</title>
+    <meta name="description" content="Build a calmer, smarter Discord community with Vice Store's ticketing, automation, music and dashboard tools.">
     <link rel="icon" type="image/png" href="/assets/vicelogo.png">
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
-<body data-route="home">
-    <div id="globalLoader" class="loading-overlay" aria-hidden="true">
-        <div class="spinner" role="status" aria-label="Loading"></div>
-        <span data-loader-message>Loading...</span>
-    </div>
-    <header class="topbar">
-        <div class="topbar-left">
-            <a href="/" class="brand-link" aria-label="Vice Store home">
-                <span class="brand-mark"></span>
-                <div class="brand-copy">
-                    <span class="brand-name">Vice Store</span>
-                </div>
-            </a>
-            
-        </div>
-        <div class="topbar-right">
-            <button type="button" class="login-button" data-action="login">Login with Discord</button>
-            <div class="user-menu hidden" data-user-menu>
-                <button class="user-trigger" type="button">
-                    <img data-user-avatar src="https://cdn.discordapp.com/embed/avatars/0.png" alt="User avatar" loading="lazy">
-                    <span data-user-name>Loading...</span>
-                    <span class="chevron"></span>
-                </button>
-                <div class="user-dropdown">
-                    <button type="button" data-action="logout">Logout</button>
-                </div>
-            </div>
-        </div>
+<body data-route="home" class="home-page">
+    <div id="globalLoader" class="loading-overlay" aria-hidden="true"><div class="spinner" role="status" aria-label="Loading"></div><span data-loader-message>Loading...</span></div>
+    <header class="home-nav" id="homeNav">
+        <a href="/" class="home-brand" aria-label="Vice Store home"><span class="home-brand__mark"><img src="/assets/vicelogo.png" alt=""></span><span>VICE<span class="home-brand__dot">.</span></span></a>
+        <nav class="home-nav__links" aria-label="Main navigation"><a href="#suite">The suite</a><a href="#workflow">How it works</a><a href="/store">Pricing</a></nav>
+        <div class="home-nav__actions"><a class="home-nav__login" data-auth-cta href="/auth/discord">Login <span>↗</span></a><button class="home-menu" type="button" aria-label="Toggle navigation" aria-expanded="false"><i></i><i></i></button><div class="user-menu hidden" data-user-menu><button class="user-trigger" type="button"><img data-user-avatar src="https://cdn.discordapp.com/embed/avatars/0.png" alt="User avatar"><span data-user-name>Loading...</span><span class="chevron"></span></button><div class="user-dropdown"><button type="button" data-action="dashboard">Dashboard</button><button type="button" data-action="logout">Logout</button></div></div></div>
     </header>
-
     <main>
-        <section class="hero">
-            <div class="hero-pill" aria-label="Fresh ticket release">
-                <span class="hero-pill__label">New</span>
-                Ticket 2.0
-            </div>
-            <h1>All-in-one<br>Vice Store</h1>
-            <p>Manage system modules, automate moderation, and deliver unforgettable community experiences with our modern Discord toolkit.</p>
-            <ul class="hero-highlights">
-                <li>Per-option log & feedback toggles so every workflow behaves the way you expect.</li>
-                <li>Role-aware log vault that only ticket owners or trusted staff can open.</li>
-                <li>Real-time dashboard editors that mirror Discord with zero guesswork.</li>
-            </ul>
-            <a class="button-link" href="https://discord.gg/GhaMtP9YaK">
-                <span class="button-link__icon" aria-hidden="true">
-                    <svg fill="#ffffff" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg" stroke="#ffffff"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <title>discord</title> <path d="M20.992 20.163c-1.511-0.099-2.699-1.349-2.699-2.877 0-0.051 0.001-0.102 0.004-0.153l-0 0.007c-0.003-0.048-0.005-0.104-0.005-0.161 0-1.525 1.19-2.771 2.692-2.862l0.008-0c1.509 0.082 2.701 1.325 2.701 2.847 0 0.062-0.002 0.123-0.006 0.184l0-0.008c0.003 0.050 0.005 0.109 0.005 0.168 0 1.523-1.191 2.768-2.693 2.854l-0.008 0zM11.026 20.163c-1.511-0.099-2.699-1.349-2.699-2.877 0-0.051 0.001-0.102 0.004-0.153l-0 0.007c-0.003-0.048-0.005-0.104-0.005-0.161 0-1.525 1.19-2.771 2.692-2.862l0.008-0c1.509 0.082 2.701 1.325 2.701 2.847 0 0.062-0.002 0.123-0.006 0.184l0-0.008c0.003 0.048 0.005 0.104 0.005 0.161 0 1.525-1.19 2.771-2.692 2.862l-0.008 0zM26.393 6.465c-1.763-0.832-3.811-1.49-5.955-1.871l-0.149-0.022c-0.005-0.001-0.011-0.002-0.017-0.002-0.035 0-0.065 0.019-0.081 0.047l-0 0c-0.234 0.411-0.488 0.924-0.717 1.45l-0.043 0.111c-1.030-0.165-2.218-0.259-3.428-0.259s-2.398 0.094-3.557 0.275l0.129-0.017c-0.27-0.63-0.528-1.142-0.813-1.638l0.041 0.077c-0.017-0.029-0.048-0.047-0.083-0.047-0.005 0-0.011 0-0.016 0.001l0.001-0c-2.293 0.403-4.342 1.060-6.256 1.957l0.151-0.064c-0.017 0.007-0.031 0.019-0.040 0.034l-0 0c-2.854 4.041-4.562 9.069-4.562 14.496 0 0.907 0.048 1.802 0.141 2.684l-0.009-0.11c0.003 0.029 0.018 0.053 0.039 0.070l0 0c2.14 1.601 4.628 2.891 7.313 3.738l0.176 0.048c0.008 0.003 0.018 0.004 0.028 0.004 0.032 0 0.060-0.015 0.077-0.038l0-0c0.535-0.72 1.044-1.536 1.485-2.392l0.047-0.1c0.006-0.012 0.010-0.027 0.010-0.043 0-0.041-0.026-0.075-0.062-0.089l-0.001-0c-0.912-0.352-1.683-0.727-2.417-1.157l0.077 0.042c-0.029-0.017-0.048-0.048-0.048-0.083 0-0.031 0.015-0.059 0.038-0.076l0-0c0.157-0.118 0.315-0.24 0.465-0.364 0.016-0.013 0.037-0.021 0.059-0.021 0.014 0 0.027 0.003 0.038 0.008l-0.001-0c2.208 1.061 4.8 1.681 7.536 1.681s5.329-0.62 7.643-1.727l-0.107 0.046c0.012-0.006 0.025-0.009 0.040-0.009 0.022 0 0.043 0.008 0.059 0.021l-0-0c0.15 0.124 0.307 0.248 0.466 0.365 0.023 0.018 0.038 0.046 0.038 0.077 0 0.035-0.019 0.065-0.046 0.082l-0 0c-0.661 0.395-1.432 0.769-2.235 1.078l-0.105 0.036c-0.036 0.014-0.062 0.049-0.062 0.089 0 0.016 0.004 0.031 0.011 0.044l-0-0.001c0.501 0.96 1.009 1.775 1.571 2.548l-0.040-0.057c0.017 0.024 0.046 0.040 0.077 0.040 0.010 0 0.020-0.002 0.029-0.004l-0.001 0c2.865-0.892 5.358-2.182 7.566-3.832l-0.065 0.047c0.022-0.016 0.036-0.041 0.039-0.069l0-0c0.087-0.784 0.136-1.694 0.136-2.615 0-5.415-1.712-10.43-4.623-14.534l0.052 0.078c-0.008-0.016-0.022-0.029-0.038-0.036l-0-0z"></path> </g></svg>
-                </span>
-                <span>Our Server</span>
-            </a>
-            <a class="button-link" href="/dashboard">
-                <span class="button-link__icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M3 5.6A2.6 2.6 0 0 1 5.6 3h2.8A2.6 2.6 0 0 1 11 5.6v2.8A2.6 2.6 0 0 1 8.4 11H5.6A2.6 2.6 0 0 1 3 8.4V5.6ZM3 15.6A2.6 2.6 0 0 1 5.6 13h2.8a2.6 2.6 0 0 1 2.6 2.6v2.8A2.6 2.6 0 0 1 8.4 21H5.6A2.6 2.6 0 0 1 3 18.4v-2.8ZM13 5.6A2.6 2.6 0 0 1 15.6 3h2.8A2.6 2.6 0 0 1 21 5.6v2.8a2.6 2.6 0 0 1-2.6 2.6h-2.8A2.6 2.6 0 0 1 13 8.4V5.6ZM17 13a1 1 0 0 1 1 1v2h2a1 1 0 1 1 0 2h-2v2a1 1 0 1 1-2 0v-2h-2a1 1 0 1 1 0-2h2v-2a1 1 0 0 1 1-1Z" fill="#ffffff"></path></g></svg>
-                </span>
-                <span>Access Dashboard</span>
-            </a>
+        <section class="home-hero" aria-labelledby="hero-title"><div class="home-hero__noise"></div><div class="home-hero__halo home-hero__halo--one"></div><div class="home-hero__halo home-hero__halo--two"></div>
+            <div class="home-hero__copy"><h1 style="letter-spacing:-0.03em" class="hero-title" id="hero-title" aria-live="polite"><em class="text-accent">Vice </em> Store</h1><p class="home-hero__lede">One focused workspace for the systems that keep your server moving — support, automation, music and control.</p><div class="home-hero__buttons"><a class="home-button home-button--bright" data-auth-cta href="/auth/discord">Login <span>↗</span></a><a class="home-button home-button--quiet" href="/store">Visit the store</a></div><div class="home-hero__meta"><span class="home-live-dot"></span><span>Systems online</span><b>•</b><span>Built for growing servers</span></div></div>
+            <div class="home-stage" aria-label="Vice Store product preview"><div class="scene-card scene-card--ticket tilt-card" data-tilt="-5"><div class="scene-card__bar"><span class="scene-icon scene-icon--violet">✦</span><span>Ticket command center</span><b>•••</b></div><div class="scene-card__body"><div class="scene-card__eyebrow">OPEN QUEUE <strong>04</strong></div><div class="ticket-line"><span class="ticket-avatar">JD</span><span><b>Billing question</b><small>Jade • 2 min ago</small></span><i>›</i></div><div class="ticket-line"><span class="ticket-avatar ticket-avatar--blue">A</span><span><b>Role access request</b><small>Alex • 8 min ago</small></span><i>›</i></div><div class="ticket-line ticket-line--muted"><span class="ticket-avatar ticket-avatar--green">M</span><span><b>Partner application</b><small>Marcus • 14 min ago</small></span><i>›</i></div></div><div class="scene-card__foot"><span class="scene-pulse"></span> Live sync <b>99.9%</b></div></div><div class="scene-card scene-card--music tilt-card" data-tilt="6"><div class="music-art"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi bi-music-note-beamed" viewBox="0 0 16 16"><path d="M6 13c0 1.105-1.12 2-2.5 2S1 14.105 1 13s1.12-2 2.5-2 2.5.896 2.5 2m9-2c0 1.105-1.12 2-2.5 2s-2.5-.895-2.5-2 1.12-2 2.5-2 2.5.895 2.5 2"/><path fill-rule="evenodd" d="M14 11V2h1v9zM6 3v10H5V3z"/><path d="M5 2.905a1 1 0 0 1 .9-.995l8-.8a1 1 0 0 1 1.1.995V3L5 4z"/></svg></div><div class="music-copy"><small>NOW PLAYING</small><b>Vice Store</b><span>6lou</span><div class="music-progress"><i></i></div><div class="music-time"><span>4:04</span><span>9:11</span></div></div></div><div class="scene-card scene-card--stats tilt-card" data-tilt="-4"><span class="scene-card__eyebrow">SERVER HEALTH</span><strong>+28.4%</strong><small>member activity this week</small><div class="chart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="home-stage__orb"></div><div class="home-stage__line home-stage__line--one"></div><div class="home-stage__line home-stage__line--two"></div><div class="home-stage__core"><img src="/assets/vicelogo.png" alt="Vice Store"><span>VICE<br><small>CONTROL</small></span></div><p class="home-stage__caption">One place.<br>Every moving part.</p></div>
         </section>
+        <div class="home-trust"><span>POWERING THE NEXT WAVE OF COMMUNITIES</span><i></i><b>Ticketing</b><b>Automation</b><b>Music</b><b>Live dashboards</b></div>
+        <section id="suite" class="home-section home-suite"><div class="home-section__intro"><p class="home-kicker"><span></span> The Vice suite</p><h2>Less tab-switching.<br><em>More momentum.</em></h2><p>Every tool has a job. Together, they give your team a calmer way to run the server.</p></div><div class="suite-grid"><article class="suite-tile suite-tile--wide"><div class="suite-tile__number">01</div><span class="suite-tile__icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" class="bi bi-ticket-detailed-fill" viewBox="0 0 16 16"><path d="M0 4.5A1.5 1.5 0 0 1 1.5 3h13A1.5 1.5 0 0 1 16 4.5V6a.5.5 0 0 1-.5.5 1.5 1.5 0 0 0 0 3 .5.5 0 0 1 .5.5v1.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 0 11.5V10a.5.5 0 0 1 .5-.5 1.5 1.5 0 1 0 0-3A.5.5 0 0 1 0 6zm4 1a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 0-1h-7a.5.5 0 0 0-.5.5m0 5a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 0-1h-7a.5.5 0 0 0-.5.5M4 8a1 1 0 0 0 1 1h6a1 1 0 1 0 0-2H5a1 1 0 0 0-1 1"/></svg></span><h3>Ticket Bot</h3><p>Turn every question into a clear, trackable resolution with role-aware access and export-ready transcripts.</p><a href="/store">See ticketing <span>↗</span></a><div class="suite-lines"></div></article><article class="suite-tile suite-tile--blue"><div class="suite-tile__number">02</div><span class="suite-tile__icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" class="bi bi-gear-fill" viewBox="0 0 16 16"><path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"/></svg></span><h3>System Bot</h3><p>Automate the routine. Welcome flows, moderation, leveling and reaction roles stay in sync.</p><br><a href="/store">See automation <span>↗</span></a></article><article class="suite-tile suite-tile--green"><div class="suite-tile__number">03</div><span class="suite-tile__icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" class="bi bi-music-note-beamed" viewBox="0 0 16 16"><path d="M6 13c0 1.105-1.12 2-2.5 2S1 14.105 1 13s1.12-2 2.5-2 2.5.896 2.5 2m9-2c0 1.105-1.12 2-2.5 2s-2.5-.895-2.5-2 1.12-2 2.5-2 2.5.895 2.5 2"/><path fill-rule="evenodd" d="M14 11V2h1v9zM6 3v10H5V3z"/><path d="M5 2.905a1 1 0 0 1 .9-.995l8-.8a1 1 0 0 1 1.1.995V3L5 4z"/></svg></span><h3>Music Bot</h3><p>Give your lounge a soundtrack with high-quality audio and a queue that just works.</p><a href="/store">See music <span>↗</span></a></article><article class="suite-tile suite-tile--orange"><div class="suite-tile__number">04</div><span class="suite-tile__icon">▦</span><h3>Live Dashboard</h3><p>See the whole picture and make changes from one real-time control panel.</p><a href="/dashboard">Open dashboard <span>↗</span></a></article></div></section>
+        <section id="system-bot" class="home-product home-product--system"><div class="home-product__copy"><p class="home-kicker"><span></span> System Bot / Command center</p><h2>Protection that<br><em>thinks ahead.</em></h2><p>From dangerous deletes to role changes, your server gets a quiet layer of protection — with the controls to tune every response.</p><a class="home-button home-button--bright" href="/store">Explore System Bot <span>↗</span></a><div class="product-proof"><span>08</span><small>modules ready<br>to configure</small><span>24/7</span><small>automated<br>monitoring</small></div></div><div class="system-console product-console"><div class="console-top"><span class="console-window"><i></i><i></i><i></i></span><span>VICE / SYSTEM CONFIG</span><b>● LIVE</b></div><div class="console-main"><aside class="console-nav"><small>MODULES</small><b class="is-active">Overview</b><b>Protection</b><b>Commands</b><b>Embed builder</b><b>Logs</b></aside><div class="console-panel"><div class="console-heading"><div><small>SERVER OVERVIEW</small><h3>Good evening, staff.</h3></div><span class="console-chip console-chip--green">All systems normal</span></div><div class="console-stats"><div><small>COMMANDS ENABLED</small><strong>42<span>/48</span></strong><em>+6 this month</em></div><div><small>PROTECTIONS</small><strong class="green">GUARDED</strong><em>owner + admins</em></div><div><small>LOGGING CHANNELS</small><strong>09<span>/12</span></strong><em>destinations active</em></div></div><div class="console-protection"><div class="console-heading"><div><small>PROTECTION SETTINGS</small><h4>Automatic safeguards</h4></div><span class="console-chip">6 enabled</span></div><div class="protection-items"><span><i class="shield-icon">◈</i><b>Role delete protection</b><small>Restore + punish</small><em>ON</em></span><span><i class="shield-icon shield-icon--blue">◈</i><b>Channel delete protection</b><small>Restore + log</small><em>ON</em></span><span><i class="shield-icon shield-icon--orange">◈</i><b>Mass mention guard</b><small>Rate limit: 5 / 10s</small><em>ON</em></span></div></div></div></div><div class="console-bottom"><span>Last saved 2 minutes ago</span><b>Configure in dashboard ↗</b></div></div></section>
 
-        <section id="services" class="cards-grid">
-            <article class="card">
-                <div class="info-tag">System Bot</div>
-                <h3>Smart automation</h3>
-                <p>Keep your server running smoothly with auto-protections, leveling, and welcome flows that feel bespoke for your community.</p>
-            </article>
-            <article class="card">
-                <div class="info-tag">Ticketing</div>
-                <h3>Premium support</h3>
-                <p>Deliver fast, traceable customer support with structured ticket dashboards and export-ready analytics.</p>
-            </article>
-            <article class="card">
-                <div class="info-tag">Operations</div>
-                <h3>Role orchestration</h3>
-                <p>Color menus, reaction roles, and automation tools keep member onboarding frictionless and stylish.</p>
-            </article>
-            <article class="card">
-                <div class="info-tag">Security</div>
-                <h3>Zero compromise</h3>
-                <p>Guild protections, audit mirrors, and instant bot invites so you maintain absolute control over your data.</p>
-            </article>
-        </section>
+        <section id="ticket-system" class="home-product home-product--ticket"><div class="ticket-product-visual product-console"><div class="console-top"><span class="console-window"><i></i><i></i><i></i></span><span>VICE / TICKET ANALYTICS</span><b>● LIVE SYNC</b></div><div class="ticket-console-body"><div class="ticket-console-header"><div><small>LAST 30 DAYS</small><h3>Support at a glance</h3></div><span class="console-chip">Updated just now</span></div><div class="ticket-metrics"><div><small>TOTAL TICKETS</small><strong>1,284</strong><em>+18.6%</em></div><div><small>OPEN</small><strong>32</strong><em class="warm">-12.4%</em></div><div><small>CLOSED</small><strong>1,252</strong><em>+22.1%</em></div></div><div class="ticket-graph"><div class="graph-labels"><span>ACTIVITY / 30 DAYS</span><b>OPEN <i></i> CLOSED <i class="closed-dot"></i></b></div><div class="graph-bars"><i style="height:38%"></i><i style="height:52%"></i><i style="height:47%"></i><i style="height:70%"></i><i style="height:61%"></i><i style="height:84%"></i><i style="height:55%"></i><i style="height:76%"></i><i style="height:92%"></i><i style="height:64%"></i><i style="height:81%"></i><i style="height:100%"></i><span class="graph-line"></span></div></div><div class="ticket-feed"><div class="feed-title"><span>RECENT TICKETS</span><b>View all ↗</b></div><div class="feed-row"><span class="feed-avatar">S</span><span><b>Subscription question</b><small>Sarah · #billing</small></span><em class="feed-status">Closed</em><time>2m</time></div><div class="feed-row"><span class="feed-avatar feed-avatar--blue">K</span><span><b>Cannot access private channel</b><small>Kyro · #support</small></span><em class="feed-status feed-status--open">Open</em><time>8m</time></div><div class="feed-row"><span class="feed-avatar feed-avatar--green">R</span><span><b>Partner application</b><small>Rayan · #partners</small></span><em class="feed-status">Closed</em><time>14m</time></div></div></div></div><div class="home-product__copy"><p class="home-kicker"><span></span> Ticket Bot / Support intelligence</p><h2>Every request,<br><em>in focus.</em></h2><p>See the queue, the trend and the people behind the work. Admin stats and audit logs turn support into a system your team can improve.</p><a class="home-button home-button--bright" href="/store">Explore Ticket Bot <span>↗</span></a><div class="product-proof"><span>1,284</span><small>tickets tracked<br>this month</small><span>4.8/5</span><small>average member<br>feedback</small></div></div></section>
 
-        <section id="ticket-updates" class="ticket-updates">
-            <div class="ticket-updates__intro">
-                <p class="eyebrow">Ticket Feature Drop</p>
-                <h2>Precision controls for every support journey.</h2>
-                <p>We rebuilt the ticket stack so leads can separate log delivery from feedback asks, lock saved logs behind Discord roles, and ship changes from the dashboard without redeploying the bot.</p>
-                
-            </div>
-            <div class="ticket-updates__grid">
-                <article class="ticket-card">
-                    <h3>Dual delivery toggles</h3>
-                    <p>Send transcripts without forcing feedback, or collect feedback even when logs stay internal. Each button/menu option stores its own preference.</p>
-                    <ul>
-                        <li>Independent send log & send feedback flags</li>
-                        <li>Overrides honored live inside the ticket runtime</li>
-                    </ul>
-                </article>
-                <article class="ticket-card">
-                    <h3>Role-scoped log viewer</h3>
-                    <p>Saved logs now check ticket ownership plus manager/support roles before revealing anything—perfect for sensitive escalations.</p>
-                    <ul>
-                        <li>Auto-detects per-option manager roles</li>
-                        <li>Ticket owners always retain access</li>
-                    </ul>
-                </article>
-                <article class="ticket-card">
-                    <h3>Dashboard parity</h3>
-                    <p>Web editors render the exact same toggles the bot understands, so changes made in the browser sync instantly with Discord components.</p>
-                    <ul>
-                        <li>Visual switches for every option</li>
-                        <li>One-click deploy without restarts</li>
-                    </ul>
-                </article>
-                <article class="ticket-card">
-                    <h3>Secure sharing controls</h3>
-                    <p>Log links can jump to the user or stay server-only, and the system tracks every save with structured metadata for audits.</p>
-                    <ul>
-                        <li>Owner DM toggles per collection</li>
-                        <li>Metadata enriched with button/menu context</li>
-                    </ul>
-                </article>
-            </div>
-        </section>
+        <section class="home-admin-strip"><div><p class="home-kicker"><span></span> Ticket Bot / staff performance</p><h3>See who keeps<br>the queue moving.</h3></div><div class="admin-strip-card"><span class="admin-strip-avatar">6</span><div><b>6lou</b><small>Vendor · 911 tickets</small></div><strong>5.0 <i>★</i></strong><em>+18%</em></section>
+        <section class="home-embed-section"><div class="embed-copy"><p class="home-kicker"><span></span> Compose once / send anywhere</p><h2>Make every<br>message <em>feel yours.</em></h2><p>Build embeds with buttons, select menus, custom colors and live previews — then send them straight to the right channel.</p><a href="/dashboard" class="home-text-link">Open the embed builder <span>↗</span></a></div><div class="embed-stage"><div class="embed-builder-float"><div class="float-header"><span>EMBED BUILDER</span><b>Saved builders <i>3 / 8</i></b></div><div class="float-body"><div class="float-field"><small>TITLE</small><strong>Welcome to Vice</strong></div><div class="float-field float-field--large"><small>MESSAGE</small><span>Everything your community needs, in one place.</span></div><div class="float-row"><div><small>ACCENT</small><i class="color-swatch"></i></div><div><small>BUTTONS</small><strong>2 active</strong></div><div><small>STATUS</small><em>Ready</em></div></div></div><div class="float-footer"><span>Preview updates live</span><b>Save builder ↗</b></div></div><div class="discord-preview"><div class="discord-preview__head"><span class="mini-avatar">V</span><b>Vice Store <i>BOT</i></b><small>Today at 20:42</small></div><h4>Welcome to Vice</h4><p>Everything your community needs, in one place.</p><div class="discord-preview__actions"><button>View dashboard</button><button class="discord-preview__secondary">Get support</button></div></div></div></section>
 
-        <section id="why-us" class="why-us">
-           <h2 style="margin-bottom: 1.5rem;">Why us ?</h2>
-            <div class="why-us__content">
-                <div class="why-us__intro">
-                    <h2>Trusted automation built for fast-moving Discord teams.</h2>
-                    <p>Our platform blends real-time protections, granular access controls, and actionable analytics so you can focus on delivering value to your members.</p>
-                </div>
-                <div class="why-us__grid">
-                    <article class="why-us__card">
-                        <h3>Lightning-fast onboarding</h3>
-                        <p>Spin up fully configured guild dashboards in minutes with guided defaults and reusable templates tailored to your vertical.</p>
-                    </article>
-                    <article class="why-us__card">
-                        <h3>Owner-grade controls</h3>
-                        <p>Safely delegate tasks with owner-only web access, real-time audits, and granular role rules that keep every action accountable.</p>
-                    </article>
-                    <article class="why-us__card">
-                        <h3>Always-on insights</h3>
-                        <p>Track growth, ticket resolution, and protection status from one place—paired with alerts when attention is required.</p>
-                    </article>
-                </div>
-            </div>
-        </section>
-
+        <section id="workflow" class="home-section home-workflow"><div class="workflow-card"><div><p class="home-kicker"><span></span> A better operating rhythm</p><h2>Your server,<br><em>in focus.</em></h2><p>Start small, add what you need, and keep every decision close to the people who make your community feel alive.</p><a class="home-button home-button--bright" href="/dashboard">Start with your dashboard <span>↗</span></a></div><div class="workflow-steps"><div><b>01</b><span><strong>Connect</strong><small>Bring your Discord server into Vice.</small></span></div><div><b>02</b><span><strong>Compose</strong><small>Choose the tools your community needs.</small></span></div><div><b>03</b><span><strong>Grow</strong><small>Watch the important signals in real time.</small></span></div></div></div></section>
+        <section class="home-final"><p class="home-kicker"><span></span> Ready when you are</p><h2>Build the place<br>people <em>want to return to.</em></h2><a class="home-button home-button--bright" href="/store">Browse pricing <span>↗</span></a></section>
     </main>
-
-    <footer class="site-footer">
-        <p>© <span data-current-year></span> Vice Store. All rights reserved.</p>
-        <nav class="site-footer__links">
-            <a href="/terms">Terms &amp; Rules</a>
-            <a href="https://discord.gg/GhaMtP9YaK" target="_blank" rel="noopener">Support Server</a>
-        </nav>
-    </footer>
-
-        <script type="module" src="/static/index.js"></script>
-        <script>
-            const yearTargets = document.querySelectorAll('[data-current-year]');
-            yearTargets.forEach((el) => {
-                el.textContent = new Date().getFullYear();
-            });
-        </script>
-    </body>
-    </html>
+    <footer class="home-footer"><div><a href="/" class="home-brand"><span class="home-brand__mark"><img src="/assets/vicelogo.png" alt=""></span><span>VICE<span class="home-brand__dot">.</span></span></a><p>All rights reserved © 6lou - Vice</p></div><div class="home-footer__links"><a href="#suite">The suite</a><a href="#workflow">How it works</a><a href="/store">Pricing</a><a href="/terms">Terms</a><a href="https://discord.gg/GhaMtP9YaK" target="_blank" rel="noopener">Discord ↗</a></div><small>© <span data-current-year></span> Vice Store</small></footer>
+    <script type="module" src="/static/index.js"></script>
+</body>
+</html>

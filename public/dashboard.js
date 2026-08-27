@@ -1,4 +1,6 @@
 import { bootstrapGlobal, fetchJSON, buildAvatarUrl, buildGuildIconUrl, setupMobileSidebar } from './global.js';
+import { initProfileView, loadProfileView, bindRenewHandler } from './sub-profile.js';
+import { initPricingView, loadPricingView, getCartCount } from './sub-pricing.js';
 
 const profileAvatar = document.getElementById('profileAvatar');
 const profileName = document.getElementById('profileName');
@@ -8,12 +10,26 @@ const guildsCount = document.getElementById('guildsCount');
 const sidebarNav = document.querySelector('.sidebar nav');
 const navSystemButton = document.getElementById('navSystem');
 const navTicketButton = document.getElementById('navTicket');
+const navWebsiteButton = document.getElementById('navWebsite');
+const navShowcaseButton = document.getElementById('navShowcase');
+const navProfileButton = document.getElementById('navProfile');
+const navPricingButton = document.getElementById('navPricing');
 const systemView = document.getElementById('systemView');
 const ticketView = document.getElementById('ticketView');
+const websiteView = document.getElementById('websiteView');
+const showcaseView = document.getElementById('showcaseView');
+const profileView = document.getElementById('profileView');
+const pricingView = document.getElementById('pricingView');
 const ticketGuildsContainer = document.getElementById('ticketGuildsContainer');
 const ticketGuildEmpty = document.getElementById('ticketGuildEmpty');
 const ticketGuildLoading = document.getElementById('ticketGuildLoading');
 const ticketGuildRefresh = document.getElementById('ticketGuildRefresh');
+const websiteGuildsContainer = document.getElementById('websiteGuildsContainer');
+const websiteGuildEmpty = document.getElementById('websiteGuildEmpty');
+const websiteGuildLoading = document.getElementById('websiteGuildLoading');
+const showcaseGuildsContainer = document.getElementById('showcaseGuildsContainer');
+const showcaseGuildEmpty = document.getElementById('showcaseGuildEmpty');
+const showcaseGuildLoading = document.getElementById('showcaseGuildLoading');
 
 const mobileSidebarController = setupMobileSidebar({ sidebar: '#dashboardSidebar' });
 const dashboardParams = new URLSearchParams(window.location.search);
@@ -25,6 +41,12 @@ const state = {
     guildsLoaded: false,
     ticketGuilds: [],
     ticketLoaded: false,
+    websiteGuilds: [],
+    websiteLoaded: false,
+    showcaseGuilds: [],
+    showcaseLoaded: false,
+    profileLoaded: false,
+    pricingLoaded: false,
     view: 'system'
 };
 
@@ -77,6 +99,14 @@ if (inviteReturnGuildId) {
 const pendingTicketRedirectGuild = getPendingTicketRedirectGuild();
 if (initialViewParam === 'tickets') {
     state.view = 'ticket';
+} else if (initialViewParam === 'website') {
+    state.view = 'website';
+} else if (initialViewParam === 'showcase') {
+    state.view = 'showcase';
+} else if (initialViewParam === 'profile') {
+    state.view = 'profile';
+} else if (initialViewParam === 'pricing') {
+    state.view = 'pricing';
 }
 
 sidebarNav?.addEventListener('click', () => {
@@ -86,13 +116,28 @@ sidebarNav?.addEventListener('click', () => {
 async function setView(targetView = 'system') {
     if (!targetView) return;
     state.view = targetView;
-    const showSystem = targetView === 'system';
-    systemView?.classList.toggle('hidden', !showSystem);
-    ticketView?.classList.toggle('hidden', showSystem);
-    navSystemButton?.classList.toggle('active', showSystem);
-    navTicketButton?.classList.toggle('active', !showSystem);
-    if (!showSystem) {
+    systemView?.classList.toggle('hidden', targetView !== 'system');
+    ticketView?.classList.toggle('hidden', targetView !== 'ticket');
+    websiteView?.classList.toggle('hidden', targetView !== 'website');
+    showcaseView?.classList.toggle('hidden', targetView !== 'showcase');
+    profileView?.classList.toggle('hidden', targetView !== 'profile');
+    pricingView?.classList.toggle('hidden', targetView !== 'pricing');
+    navSystemButton?.classList.toggle('active', targetView === 'system');
+    navTicketButton?.classList.toggle('active', targetView === 'ticket');
+    navWebsiteButton?.classList.toggle('active', targetView === 'website');
+    navShowcaseButton?.classList.toggle('active', targetView === 'showcase');
+    navProfileButton?.classList.toggle('active', targetView === 'profile');
+    navPricingButton?.classList.toggle('active', targetView === 'pricing');
+    if (targetView === 'ticket') {
         await loadTicketGuilds();
+    } else if (targetView === 'website') {
+        await loadWebsiteGuilds();
+    } else if (targetView === 'showcase') {
+        await loadShowcaseGuilds();
+    } else if (targetView === 'profile') {
+        await loadProfileView();
+    } else if (targetView === 'pricing') {
+        await loadPricingView();
     }
 }
 
@@ -167,6 +212,22 @@ navTicketButton?.addEventListener('click', () => {
 
 navSystemButton?.addEventListener('click', () => {
     setView('system');
+});
+
+navWebsiteButton?.addEventListener('click', () => {
+    setView('website');
+});
+
+navShowcaseButton?.addEventListener('click', () => {
+    setView('showcase');
+});
+
+navProfileButton?.addEventListener('click', () => {
+    setView('profile');
+});
+
+navPricingButton?.addEventListener('click', () => {
+    setView('pricing');
 });
 
 function showTicketLoading(show) {
@@ -296,6 +357,173 @@ ticketGuildsContainer?.addEventListener('click', (event) => {
     }
 });
 
+function showWebsiteLoading(show) {
+    websiteGuildLoading?.classList.toggle('hidden', !show);
+}
+
+async function loadWebsiteGuilds({ force = false } = {}) {
+    if (!websiteGuildsContainer) return;
+    if (!force && state.websiteLoaded) {
+        renderWebsiteGuilds();
+        return;
+    }
+    showWebsiteLoading(true);
+    websiteGuildsContainer.classList.add('hidden');
+    websiteGuildEmpty?.classList.add('hidden');
+    try {
+        const data = await fetchJSON('/api/website/guilds', { loaderMessage: 'Loading website guilds...' });
+        state.websiteGuilds = data?.guilds || [];
+        state.websiteLoaded = true;
+        renderWebsiteGuilds();
+    } catch (error) {
+        console.error('[dashboard] Failed to fetch website guilds', error);
+        if (websiteGuildEmpty) {
+            websiteGuildEmpty.textContent = error.message || 'Failed to load website guilds.';
+            websiteGuildEmpty.classList.remove('hidden');
+        }
+    } finally {
+        showWebsiteLoading(false);
+    }
+}
+
+function renderWebsiteGuilds() {
+    if (!websiteGuildsContainer) return;
+    const guilds = state.websiteGuilds;
+    if (!guilds.length) {
+        websiteGuildsContainer.classList.add('hidden');
+        if (websiteGuildEmpty) {
+            websiteGuildEmpty.textContent = 'No website-enabled guilds found for your account.';
+            websiteGuildEmpty.classList.remove('hidden');
+        }
+        return;
+    }
+    websiteGuildEmpty?.classList.add('hidden');
+    websiteGuildsContainer.classList.remove('hidden');
+    websiteGuildsContainer.innerHTML = guilds.map((guild) => {
+        const published = guild.published ? '<span class="info-tag">Published</span>' : '<span class="info-tag" style="background:var(--bg-dark);color:var(--text-secondary)">Draft</span>';
+        return `
+        <article class="guild-card" data-website-guild="${guild.id}">
+            <header>
+                <img src="${buildGuildIconUrl(guild.id, guild.icon)}" alt="${escapeHtml(guild.name)} icon">
+                <div>
+                    <h3 style="margin:0;">${escapeHtml(guild.name)}</h3>
+                    <div style="color: var(--text-secondary); font-size: 0.9rem;">Website Builder</div>
+                </div>
+            </header>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                    ${published}
+                </div>
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    <button type="button" data-action="edit-website">Edit Website</button>
+                </div>
+            </div>
+        </article>
+    `;
+    }).join('');
+}
+
+websiteGuildsContainer?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const card = button.closest('[data-website-guild]');
+    const guildId = card?.getAttribute('data-website-guild');
+    if (!guildId) return;
+    const action = button.getAttribute('data-action');
+    if (action === 'edit-website') {
+        window.location.href = `/dashboard/website/${encodeURIComponent(guildId)}`;
+    }
+});
+
+/* ── Showcase tab ── */
+
+function showShowcaseLoading(show) {
+    showcaseGuildLoading?.classList.toggle('hidden', !show);
+}
+
+async function loadShowcaseGuilds({ force = false } = {}) {
+    if (!showcaseGuildsContainer) return;
+    if (!force && state.showcaseLoaded) {
+        renderShowcaseGuilds();
+        return;
+    }
+    showShowcaseLoading(true);
+    showcaseGuildsContainer.classList.add('hidden');
+    showcaseGuildEmpty?.classList.add('hidden');
+    try {
+        const data = await fetchJSON('/api/showcase/guilds', { loaderMessage: 'Loading showcase guilds...' });
+        state.showcaseGuilds = data?.guilds || [];
+        state.showcaseLoaded = true;
+        renderShowcaseGuilds();
+    } catch (error) {
+        console.error('[dashboard] Failed to fetch showcase guilds', error);
+        if (showcaseGuildEmpty) {
+            showcaseGuildEmpty.textContent = error.message || 'Failed to load showcase guilds.';
+            showcaseGuildEmpty.classList.remove('hidden');
+        }
+    } finally {
+        showShowcaseLoading(false);
+    }
+}
+
+function renderShowcaseGuilds() {
+    if (!showcaseGuildsContainer) return;
+    const guilds = state.showcaseGuilds;
+    if (!guilds.length) {
+        showcaseGuildsContainer.classList.add('hidden');
+        if (showcaseGuildEmpty) {
+            showcaseGuildEmpty.textContent = 'No showcase-enabled guilds found for your account.';
+            showcaseGuildEmpty.classList.remove('hidden');
+        }
+        return;
+    }
+    showcaseGuildEmpty?.classList.add('hidden');
+    showcaseGuildsContainer.classList.remove('hidden');
+    showcaseGuildsContainer.innerHTML = guilds.map((guild) => {
+        const botTag = guild.botInGuild
+            ? '<span class="info-tag">Active</span>'
+            : '<span class="info-tag" style="background:var(--bg-dark);color:var(--text-secondary)">Bot Not Invited</span>';
+        const publicTag = guild.accessMode === 'all'
+            ? '<span class="info-tag" style="background:#0e7490;color:#fff">Public</span>'
+            : '';
+        const openBtn = guild.botInGuild
+            ? '<button type="button" data-action="open-showcase">Open Showcase</button>'
+            : '<button type="button" disabled style="opacity:0.4;cursor:not-allowed;">Open Showcase</button>';
+        return `
+        <article class="guild-card" data-showcase-guild="${guild.id}">
+            <header>
+                <img src="${buildGuildIconUrl(guild.id, guild.icon)}" alt="${escapeHtml(guild.name)} icon">
+                <div>
+                    <h3 style="margin:0;">${escapeHtml(guild.name)}</h3>
+                    <div style="color: var(--text-secondary); font-size: 0.9rem;">Showcase Panel</div>
+                </div>
+            </header>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                    ${botTag}${publicTag}
+                </div>
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    
+                    ${openBtn}
+                </div>
+            </div>
+        </article>
+    `;
+    }).join('');
+}
+
+showcaseGuildsContainer?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const card = button.closest('[data-showcase-guild]');
+    const guildId = card?.getAttribute('data-showcase-guild');
+    if (!guildId) return;
+    const action = button.getAttribute('data-action');
+    if (action === 'open-showcase') {
+        window.location.href = `/showcase/${encodeURIComponent(guildId)}`;
+    } 
+});
+
 function updateProfile(user) {
     if (!user) return;
     if (profileAvatar) {
@@ -319,6 +547,12 @@ async function loadDashboard() {
         if (state.ticketGuilds.length) {
             renderTicketGuilds();
         }
+        if (state.websiteGuilds.length) {
+            renderWebsiteGuilds();
+        }
+        if (state.showcaseGuilds.length) {
+            renderShowcaseGuilds();
+        }
     } catch (error) {
         console.error('[dashboard] Failed to fetch guilds', error);
         if (guildsContainer) {
@@ -330,9 +564,55 @@ async function loadDashboard() {
 (async () => {
     const { user } = await bootstrapGlobal({ route: 'dashboard', requireAuth: true });
     updateProfile(user);
+
+    // Initialize subscription modules
+    initProfileView({
+        subsContainer: document.getElementById('subsContainer'),
+        subsCount: document.getElementById('subsCount'),
+        profileLoading: document.getElementById('profileLoading'),
+        profileEmpty: document.getElementById('profileEmpty')
+    });
+    bindRenewHandler(document.getElementById('subsContainer'));
+    document.getElementById('refreshSubscriptions')?.addEventListener('click', () => loadProfileView({ force: true }));
+
+    initPricingView({
+        productsContainer: document.getElementById('productsContainer'),
+        cartOverlay: document.getElementById('cartOverlay'),
+        cartItems: document.getElementById('cartItems'),
+        cartTotal: document.getElementById('cartTotal'),
+        cartBadge: document.getElementById('cartBadge'),
+        cartToggle: document.getElementById('cartToggle'),
+        cartClose: document.getElementById('cartClose'),
+        checkoutBtn: document.getElementById('checkoutBtn')
+    });
+
     await loadDashboard();
     await setView(state.view);
-    const paramsToClear = ['view', 'guildId', 'guild_id', 'permissions', 'code', 'scope'];
+
+    // Check a PayPal invoice status when a dashboard URL includes an order ID.
+    const orderIdParam = dashboardParams.get('orderId');
+    if (orderIdParam) {
+        try {
+            // Confirm the live PayPal invoice status in addition to webhook processing.
+            const orderData = await fetchJSON(`/api/subscriptions/order/${encodeURIComponent(orderIdParam)}/sync`, { skipLoader: true });
+            if (orderData?.order) {
+                const status = orderData.order.status;
+                if (status === 'completed' || status === 'paid') {
+                    showPaymentNotification('success', 'Payment successful! Your bots are being set up.');
+                    setView('profile');
+                } else if (status === 'cancelled' || status === 'expired') {
+                    showPaymentNotification('cancelled', 'Payment was cancelled. You have not been charged.');
+                } else if (status === 'failed') {
+                    showPaymentNotification('error', 'Payment failed. Please try again.');
+                } else {
+                    showPaymentNotification('info', 'Payment is being processed. Check back shortly.');
+                    setView('profile');
+                }
+            }
+        } catch { /* ignore */ }
+    }
+
+    const paramsToClear = ['view', 'guildId', 'guild_id', 'permissions', 'code', 'scope', 'orderId'];
     let modified = false;
     paramsToClear.forEach((key) => {
         if (dashboardParams.has(key)) {
@@ -346,3 +626,35 @@ async function loadDashboard() {
         window.history.replaceState(null, '', nextUrl);
     }
 })();
+
+/* ── Payment return notification ── */
+function showPaymentNotification(type, message) {
+    const existing = document.querySelector('.payment-notification');
+    if (existing) existing.remove();
+
+    const colors = {
+        success:   { bg: 'rgba(67, 209, 125, 0.15)',  border: '#43d17d', text: '#43d17d' },
+        error:     { bg: 'rgba(239, 68, 68, 0.15)',   border: '#ef4444', text: '#ef4444' },
+        cancelled: { bg: 'rgba(251, 146, 60, 0.15)',  border: '#fb923c', text: '#fb923c' },
+        info:      { bg: 'rgba(76, 139, 253, 0.15)',  border: '#4c8bfd', text: '#4c8bfd' }
+    };
+    const c = colors[type] || colors.info;
+
+    const el = document.createElement('div');
+    el.className = 'payment-notification';
+    el.style.cssText = `
+        position:fixed; top:60px; right:20px; z-index:9999;
+        background:${c.bg}; border:1px solid ${c.border}; color:${c.text};
+        padding:1rem 1.5rem; border-radius:14px; font-weight:600;
+        box-shadow:0 8px 32px rgba(0,0,0,0.3); max-width:400px;
+        animation: slideInRight 0.3s ease;
+    `;
+    el.textContent = message;
+    document.body.appendChild(el);
+
+    setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s ease';
+        setTimeout(() => el.remove(), 300);
+    }, 6000);
+}

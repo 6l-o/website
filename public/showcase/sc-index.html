@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@Showcase</title>
+    <link rel="icon" type="image/png" href="/showcase/assets/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/showcase/sc-styles.css">
+    <style>
+        /* ===== Vice showcase THEME ===== */
+        :root {
+            --ws-green: #a78bfa;
+            --ws-green-dark: #7c3aed;
+            --ws-green-light: #a78bfa;
+            --ws-green-glow: rgba(167, 139, 250, 0.5);
+            --ws-black: #1e1440;
+            --ws-black-light: #30255a;
+            --ws-black-lighter: #604d90;
+            --ws-navbar: #281e48;
+            --ws-navbar-rgb: rgba(40, 30, 72, 0.85);
+            --ws-navbar-scrolled: rgba(40, 30, 72, 0.95);
+            --ws-card: #30255a;
+            --ws-card-98: rgba(76, 61, 120, 0.98);
+            --ws-card-95: rgba(76, 61, 120, 0.95);
+            --ws-card-90: rgba(76, 61, 120, 0.9);
+            --ws-card-80: rgba(76, 61, 120, 0.8);
+            --ws-card-70: rgba(76, 61, 120, 0.7);
+            --ws-card-60: rgba(76, 61, 120, 0.6);
+            --ws-card-50: rgba(76, 61, 120, 0.5);
+            --ws-card-30: rgba(76, 61, 120, 0.3);
+            --ws-card-20: rgba(76, 61, 120, 0.2);
+            --ws-card-10: rgba(76, 61, 120, 0.1);
+            --ws-white: #ffffff;
+            --ws-white-muted: rgba(255, 255, 255, 0.7);
+            --ws-white-dim: rgba(255, 255, 255, 0.5);
+            --glow-primary: rgba(167, 139, 250, 0.3);
+            --glow-accent: rgba(167, 139, 250, 0.4);
+        }
+        
+        .page-home {
+            overflow-x: hidden;
+            background: var(--ws-black);
+            padding-bottom: 120px;
+        }
+        
+        /* ===== NAVBAR ===== */
+        .navbar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            z-index: 1000;
+            padding: 1rem 2rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--ws-navbar-rgb);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid rgba(167, 139, 250, 0.2);
+            transition: all 0.3s ease;
+        }
+        
+        .navbar.scrolled { 
+            padding: 0.75rem 2rem; 
+            background: var(--ws-navbar-scrolled);
+            border-bottom-color: rgba(167, 139, 250, 0.4);
+        }
+        
+        .navbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            text-decoration: none;
+            color: var(--ws-white);
+        }
+        
+        .brand-logo {
+            width: 45px;
+            height: 45px;
+            border-radius: 12px;
+            object-fit: cover;
+            border: 2px solid var(--ws-green);
+            box-shadow: 0 0 15px var(--ws-green-glow);
+        }
+        
+        .brand-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            color: var(--ws-white);
+            text-shadow: 0 0 20px var(--ws-green-glow);
+        }
+        
+        .navbar-center {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        
+        .nav-link {
+            color: var(--ws-white-muted);
+            text-decoration: none;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.95rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            transition: all 0.2s;
+        }
+        
+        .nav-link:hover { 
+            color: var(--ws-white); 
+            background: rgba(167, 139, 250, 0.15);
+            text-shadow: 0 0 10px var(--ws-green-glow);
+        }
+        
+        .nav-link.active { color: var(--ws-green); }
+        
+        .navbar-actions { display: flex; align-items: center; gap: 1rem; }
+        
+        /* ===== HERO SECTION ===== */
+        .hero {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8rem 2rem 4rem;
+            position: relative;
+        }
+        
+        .hero::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100%;
+            max-width: 1000px;
+            height: 600px;
+            background: radial-gradient(ellipse at center top, var(--glow-primary) 0%, transparent 70%);
+            pointer-events: none;
+        }
+        
+        .hero-container {
+            max-width: 1200px;
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: auto auto;
+            gap: 3rem 4rem;
+            align-items: center;
+        }
+        
+        .hero-content { 
+            position: relative; 
+            z-index: 1;
+            grid-column: 1;
+            grid-row: 1;
+        }
+        
+        .hero-visual {
+            position: relative;
+            grid-column: 2;
+            grid-row: 1;
+            animation: fadeInRight 0.8s ease 0.4s both;
+        }
+        
+        .hero-apply-wrapper {
+            grid-column: 1 / -1;
+            grid-row: 2;
+            display: flex;
+            justify-content: center;
+            animation: fadeInUp 0.6s ease 0.5s both;
+        }
+        
+        .hero-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            padding: 0.5rem 1rem;
+            border-radius: 100px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--ws-green);
+            margin-bottom: 1.5rem;
+            animation: fadeInUp 0.6s ease;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .badge-dot {
+            width: 8px; height: 8px;
+            background: var(--ws-green);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 10px var(--ws-green);
+        }
+        
+        .hero-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(2.5rem, 6vw, 4.5rem);
+            font-weight: 800;
+            line-height: 1.1;
+            margin-bottom: 12%;
+            animation: fadeInUp 0.6s ease 0.1s both;
+            color: var(--ws-white);
+        }
+        
+        .text-accent { 
+            color: var(--ws-green); 
+            position: relative;
+            text-shadow: 0 0 30px var(--ws-green-glow);
+        }
+        
+        .text-accent::after {
+            content: '';
+            position: absolute;
+            bottom: -5px; left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, var(--ws-green), transparent);
+            border-radius: 2px;
+            box-shadow: 0 0 15px var(--ws-green);
+        }
+        
+        .hero-description {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 1.2rem;
+            color: var(--ws-white-muted);
+            line-height: 1.7;
+            max-width: 500px;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.6s ease 0.2s both;
+        }
+        
+        .hero-actions {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+            animation: fadeInUp 0.6s ease 0.3s both;
+        }
+        
+        .btn-lg { padding: 1rem 2rem; font-size: 1rem; }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, var(--ws-green) 0%, var(--ws-green-dark) 100%);
+            color: var(--ws-white);
+            font-family: 'Rajdhani', sans-serif;
+            font-weight: 700;
+            border: none;
+            border-radius: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            box-shadow: 0 4px 20px var(--ws-green-glow);
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .btn-primary:hover { 
+            transform: translateY(-2px); 
+            box-shadow: 0 8px 30px var(--ws-green-glow);
+        }
+        
+        .btn-ghost {
+            background: transparent;
+            color: var(--ws-white);
+            font-family: 'Rajdhani', sans-serif;
+            font-weight: 600;
+            border: 2px solid rgba(167, 139, 250, 0.5);
+            border-radius: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem 2rem;
+            transition: all 0.3s ease;
+        }
+        
+        .btn-ghost:hover { 
+            background: rgba(167, 139, 250, 0.15); 
+            border-color: var(--ws-green);
+            box-shadow: 0 0 20px var(--ws-green-glow);
+        }
+        
+        /* ===== 3D HERO VISUAL - Dashboard Preview ===== */
+        .dashboard-preview {
+            position: relative;
+            background: var(--ws-card-90);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            border-radius: 20px;
+            padding: 1.5rem;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 40px rgba(167, 139, 250, 0.1);
+            transform: perspective(1000px) rotateY(-5deg) rotateX(2deg);
+            transform-style: preserve-3d;
+            transition: all 0.5s ease;
+        }
+        
+        .dashboard-preview:hover {
+            transform: perspective(1000px) rotateY(0deg) rotateX(0deg) scale(1.02);
+            box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.8), 0 0 50px rgba(167, 139, 250, 0.2);
+        }
+        
+        .preview-header {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid rgba(167, 139, 250, 0.2);
+        }
+        
+        .preview-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .preview-dot.red { background: #a78bfa; }
+        .preview-dot.yellow { background: #f59e0b; }
+        .preview-dot.green { background: #10b981; }
+        .preview-title { 
+            margin-left: auto; 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.85rem; 
+            color: var(--ws-white-muted);
+            letter-spacing: 0.05em;
+        }
+        
+        .preview-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        
+        .preview-stat {
+            background: rgba(167, 139, 250, 0.08);
+            border: 1px solid rgba(167, 139, 250, 0.2);
+            border-radius: 12px;
+            padding: 1rem;
+            text-align: center;
+            transition: all 0.3s ease;
+            transform: translateZ(20px);
+        }
+        
+        .preview-stat:hover {
+            border-color: var(--ws-green);
+            box-shadow: 0 0 15px rgba(167, 139, 250, 0.2);
+        }
+        
+        .preview-stat-value {
+            display: block;
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: var(--ws-green);
+            font-family: 'Orbitron', sans-serif;
+        }
+        
+        .preview-stat-label {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.8rem;
+            color: var(--ws-white-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-weight: 600;
+        }
+        
+        .preview-users-header {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.9rem;
+            color: var(--ws-white-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 0.75rem;
+            font-weight: 600;
+        }
+        
+        .preview-users { display: flex; flex-direction: column; gap: 0.75rem; }
+        
+        .preview-user {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            background: rgba(167, 139, 250, 0.05);
+            border: 1px solid rgba(167, 139, 250, 0.1);
+            border-radius: 10px;
+            transition: all 0.3s ease;
+            transform: translateZ(10px);
+        }
+        
+        .preview-user:hover {
+            background: rgba(167, 139, 250, 0.1);
+            border-color: rgba(167, 139, 250, 0.3);
+        }
+        
+        .preview-avatar {
+            width: 40px; height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid rgba(167, 139, 250, 0.3);
+            background: linear-gradient(135deg, var(--ws-green), var(--ws-green-dark));
+        }
+        
+        .preview-user-info { flex: 1; }
+        .preview-user-name { 
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.95rem; 
+            font-weight: 600;
+            color: var(--ws-white);
+        }
+        .preview-user-role { 
+            font-size: 0.75rem; 
+            color: var(--ws-white-dim);
+        }
+        .preview-user-hours { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.9rem; 
+            color: var(--ws-green); 
+            font-weight: 600;
+        }
+        
+        /* Floating Cards for 3D effect */
+        .floating-card {
+            position: absolute;
+            background: var(--ws-card-95);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            border-radius: 12px;
+            padding: 1rem;
+            backdrop-filter: blur(10px);
+            animation: float 6s ease-in-out infinite;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+        
+        .floating-card-1 { top: -20px; right: -30px; animation-delay: 0s; }
+        .floating-card-2 { bottom: 40px; left: -40px; animation-delay: 2s; }
+        
+        .floating-card-content { 
+            display: flex; 
+            align-items: center; 
+            gap: 0.5rem; 
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.85rem;
+            color: var(--ws-white);
+        }
+        
+        .floating-card-icon {
+            width: 32px; height: 32px;
+            background: linear-gradient(135deg, var(--ws-green), var(--ws-green-dark));
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 15px var(--ws-green-glow);
+        }
+        
+        /* ===== SHOWCASE SECTION ===== */
+        .showcase-section {
+            padding: 5rem 2rem;
+            background: linear-gradient(180deg, var(--ws-card-50) 0%, var(--ws-navbar-scrolled) 100%);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .showcase-section::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.3), transparent);
+        }
+        
+        .showcase-container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        .showcase-header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+        
+        .showcase-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            padding: 0.5rem 1.25rem;
+            border-radius: 100px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--ws-green);
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .showcase-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--ws-white);
+            text-shadow: 0 0 30px var(--ws-green-glow);
+        }
+        
+        .showcase-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 2rem;
+        }
+        
+        .showcase-card {
+            background: var(--ws-card-80);
+            border: 1px solid rgba(167, 139, 250, 0.2);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: all 0.4s ease;
+            transform: translateY(0);
+            cursor: pointer;
+        }
+        
+        .showcase-card:hover {
+            transform: translateY(-10px);
+            border-color: var(--ws-green);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4), 0 0 30px rgba(167, 139, 250, 0.2);
+        }
+        
+        .showcase-card-image {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            border-bottom: 2px solid rgba(167, 139, 250, 0.2);
+            transition: all 0.4s ease;
+        }
+        
+        .showcase-card:hover .showcase-card-image {
+            border-bottom-color: var(--ws-green);
+        }
+        
+        .showcase-card-content {
+            padding: 1.25rem;
+        }
+        
+        .showcase-card-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--ws-white);
+            margin-bottom: 0.5rem;
+        }
+        
+        .showcase-card-desc {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.9rem;
+            color: var(--ws-white-muted);
+            line-height: 1.5;
+        }
+        
+        /* Image Expand Modal */
+        .image-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+        
+        .image-modal.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        
+        .image-modal-content {
+            position: relative;
+            max-width: 90vw;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        .image-modal-img {
+            max-width: 100%;
+            max-height: 80vh;
+            border-radius: 12px;
+            border: 2px solid rgba(167, 139, 250, 0.3);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 40px rgba(167, 139, 250, 0.2);
+        }
+        
+        .image-modal-info {
+            margin-top: 1.5rem;
+            text-align: center;
+        }
+        
+        .image-modal-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--ws-white);
+            margin-bottom: 0.5rem;
+        }
+        
+        .image-modal-desc {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 1.1rem;
+            color: var(--ws-white-muted);
+        }
+        
+        .image-modal-close {
+            position: absolute;
+            top: -50px;
+            right: 0;
+            width: 40px;
+            height: 40px;
+            background: rgba(167, 139, 250, 0.2);
+            border: 1px solid rgba(167, 139, 250, 0.4);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            color: var(--ws-white);
+        }
+        
+        .image-modal-close:hover {
+            background: var(--ws-green);
+            border-color: var(--ws-green);
+            transform: scale(1.1);
+        }
+        
+        .showcase-empty {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 4rem 2rem;
+            background: rgba(167, 139, 250, 0.05);
+            border: 2px dashed rgba(167, 139, 250, 0.2);
+            border-radius: 16px;
+        }
+        
+        .showcase-empty-icon {
+            width: 80px; height: 80px;
+            margin: 0 auto 1.5rem;
+            background: rgba(167, 139, 250, 0.1);
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .showcase-empty-icon svg {
+            width: 40px; height: 40px;
+            stroke: var(--ws-green);
+            opacity: 0.6;
+        }
+        
+        .showcase-empty h3 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.3rem;
+            color: var(--ws-white);
+            margin-bottom: 0.5rem;
+        }
+        
+        .showcase-empty p {
+            font-family: 'Rajdhani', sans-serif;
+            color: var(--ws-white-muted);
+        }
+        
+        @keyframes glowPulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 0.8; }
+        }
+        
+        /* ===== ANIMATIONS ===== */
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeInRight { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        
+        /* ===== STAFF SECTIONS ===== */
+        .staff-section { padding: 5rem 2rem; position: relative; }
+        .staff-section:nth-child(even) { background: var(--ws-card-50); }
+        .staff-container { max-width: 1200px; margin: 0 auto; }
+        .staff-header { text-align: center; margin-bottom: 3rem; }
+        
+        .staff-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            padding: 0.5rem 1.25rem;
+            border-radius: 100px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--ws-green);
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .staff-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--ws-white);
+            margin-bottom: 0.5rem;
+            text-shadow: 0 0 30px var(--ws-green-glow);
+        }
+        
+        .staff-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 2rem;
+            justify-items: center;
+        }
+        
+        .staff-card {
+            background: var(--ws-card-80);
+            border: 1px solid rgba(167, 139, 250, 0.2);
+            border-radius: 20px;
+            padding: 2rem;
+            text-align: center;
+            width: 100%;
+            max-width: 320px;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+        
+        .staff-card:hover {
+            transform: translateY(-8px);
+            border-color: var(--ws-green);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4), 0 0 30px rgba(167, 139, 250, 0.2);
+        }
+        
+        .staff-avatar {
+            width: 120px; height: 120px;
+            border-radius: 50%;
+            margin: 0 auto 1.5rem;
+            border: 4px solid rgba(167, 139, 250, 0.3);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3), 0 0 20px var(--ws-green-glow);
+            object-fit: cover;
+            background: linear-gradient(135deg, var(--ws-green), var(--ws-green-dark));
+            transition: all 0.3s ease;
+        }
+        
+        .staff-card:hover .staff-avatar {
+            border-color: var(--ws-green);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3), 0 0 30px var(--ws-green-glow);
+        }
+        
+        .staff-name {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: var(--ws-white);
+            margin-bottom: 0.5rem;
+        }
+        
+        .staff-role-badge {
+            display: inline-block;
+            padding: 0.35rem 1rem;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            border-radius: 100px;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--ws-green);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        .staff-empty { 
+            text-align: center; 
+            padding: 3rem; 
+            color: var(--ws-white-muted);
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 1.1rem;
+        }
+        
+        /* ===== APPLY SECTION ===== */
+        .apply-section {
+            width: 100%;
+            max-width: 500px;
+            padding: 1.5rem 2rem;
+            background: rgba(167, 139, 250, 0.05);
+            border: 1px solid rgba(167, 139, 250, 0.2);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            text-align: center;
+        }
+        
+        .apply-status {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .apply-status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #10b981;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.5);
+        }
+        
+        .apply-section.closed .apply-status-dot {
+            background: var(--ws-green);
+            animation: none;
+            box-shadow: 0 0 10px var(--ws-green-glow);
+        }
+        
+        .apply-status span {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.95rem;
+            color: var(--ws-white-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        .btn-apply {
+            width: 100%;
+            padding: 1rem 2rem;
+            background: linear-gradient(135deg, var(--ws-green), var(--ws-green-dark));
+            color: var(--ws-white);
+            font-family: 'Rajdhani', sans-serif;
+            font-weight: 700;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border: none;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 20px var(--ws-green-glow);
+        }
+        
+        .btn-apply:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px var(--ws-green-glow);
+        }
+        
+        .btn-apply:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .apply-template-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        
+        /* ===== FOOTER ===== */
+        .footer {
+            background: var(--ws-navbar-scrolled);
+            border-top: 1px solid rgba(167, 139, 250, 0.2);
+            padding: 1.25rem 2rem 0.75rem;
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 950;
+        }
+        
+        .footer-glow {
+            position: absolute;
+            top: 0; left: 50%;
+            transform: translateX(-50%);
+            width: 50%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--ws-green), transparent);
+            box-shadow: 0 0 20px var(--ws-green);
+        }
+        
+        .footer-content { max-width: 1200px; margin: 0 auto; }
+        
+        .footer-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .footer .brand-logo {
+            width: 34px;
+            height: 34px;
+        }
+
+        .footer .brand-text {
+            font-size: 1.1rem;
+        }
+        
+        .footer-brand { display: flex; flex-direction: column; gap: 0.5rem; }
+        
+        .footer-tagline {
+            font-family: 'Rajdhani', sans-serif;
+            color: var(--ws-white-muted);
+            font-size: 0.8rem;
+        }
+        
+        .footer-nav-title {
+            font-family: 'Orbitron', sans-serif;
+            color: var(--ws-white);
+            font-size: 0.8rem;
+            margin-bottom: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        
+        .footer-links {
+            display: flex;
+            gap: 1rem;
+        }
+        
+        .footer-link {
+            color: var(--ws-white-muted);
+            text-decoration: none;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        
+        .footer-link:hover {
+            color: var(--ws-green);
+            text-shadow: 0 0 10px var(--ws-green-glow);
+        }
+        
+        .footer-divider {
+            height: 1px;
+            background: rgba(167, 139, 250, 0.2);
+            margin-bottom: 0.6rem;
+        }
+        
+        .footer-bottom {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .footer-copyright {
+            font-family: 'Rajdhani', sans-serif;
+            color: var(--ws-white-dim);
+            font-size: 0.8rem;
+        }
+        
+        .footer-powered {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: var(--ws-white-muted);
+            text-decoration: none;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+        
+        .footer-powered:hover { color: var(--ws-green); }
+        
+        .powered-brand {
+            color: var(--ws-green);
+            font-weight: 700;
+        }
+        
+        /* ===== RESPONSIVE ===== */
+        @media (max-width: 968px) {
+            .hero-container { 
+                grid-template-columns: 1fr; 
+                text-align: center; 
+            }
+            .hero-content {
+                grid-column: 1;
+                grid-row: 1;
+            }
+            .hero-visual { 
+                grid-column: 1;
+                grid-row: 2;
+                max-width: 500px; 
+                margin: 40px auto 0; 
+            }
+            .hero-apply-wrapper {
+                grid-column: 1;
+                grid-row: 3;
+            }
+            .hero-description { margin-left: auto; margin-right: auto; }
+            .hero-actions { justify-content: center; }
+            .navbar-center { display: none; }
+            .staff-title { font-size: 2rem; }
+            .apply-section { max-width: 100%; }
+            .footer-top { flex-direction: column; align-items: center; text-align: center; }
+            .footer-bottom { flex-direction: column; gap: 1rem; text-align: center; }
+            .dashboard-preview {
+                transform: none;
+            }
+            .dashboard-preview:hover {
+                transform: none;
+            }
+            .floating-card { display: none; }
+            .showcase-title { font-size: 2rem; }
+            .showcase-grid { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+        }
+        
+        @media (max-width: 480px) {
+            .preview-stats { grid-template-columns: 1fr; }
+            .staff-grid { grid-template-columns: 1fr; }
+            .showcase-grid { grid-template-columns: 1fr; }
+        }
+        
+        /* ===== USER MENU ===== */
+        .user-menu { position: relative; }
+        .user-menu.hidden { display: none; }
+        
+        .user-trigger {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(167, 139, 250, 0.1);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            padding: 0.5rem 1rem;
+            border-radius: 100px;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: var(--ws-white);
+            font-family: 'Rajdhani', sans-serif;
+            font-weight: 600;
+        }
+        
+        .user-trigger:hover {
+            background: rgba(167, 139, 250, 0.2);
+            border-color: var(--ws-green);
+        }
+        
+        .user-avatar {
+            width: 32px; height: 32px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid rgba(167, 139, 250, 0.3);
+        }
+        
+        .chevron {
+            transition: transform 0.2s;
+        }
+        
+        .user-dropdown {
+            position: absolute;
+            top: 100%;
+            right: 0;
+            margin-top: 0.5rem;
+            background: var(--ws-card-95);
+            border: 1px solid rgba(167, 139, 250, 0.3);
+            border-radius: 12px;
+            padding: 0.5rem;
+            min-width: 180px;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(-10px);
+            transition: all 0.2s;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+        
+        .user-menu:hover .user-dropdown {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
+        }
+        
+        .user-menu:hover .chevron {
+            transform: rotate(180deg);
+        }
+        
+        .dropdown-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--ws-white-muted);
+            text-decoration: none;
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 0.95rem;
+            font-weight: 600;
+            border-radius: 8px;
+            transition: all 0.2s;
+            background: none;
+            border: none;
+            width: 100%;
+            text-align: left;
+            cursor: pointer;
+        }
+        
+        .dropdown-item:hover {
+            background: rgba(167, 139, 250, 0.15);
+            color: var(--ws-white);
+        }
+        
+        .dropdown-item.danger { color: var(--ws-green); }
+        .dropdown-item.danger:hover { background: rgba(167, 139, 250, 0.2); }
+        
+        .dropdown-divider {
+            height: 1px;
+            background: rgba(167, 139, 250, 0.2);
+            margin: 0.5rem 0;
+        }
+        
+        [data-admin-only] { display: none; }
+        
+        .btn-icon { margin-right: 0.25rem; }
+    </style>
+</head>
+<body class="page-home">
+    <!-- Loading Overlay -->
+    <div id="loader" class="loader-overlay">
+        <div class="loader-spinner"></div>
+    </div>
+
+    <!-- Pending Approval Banner -->
+    <div id="pendingBanner" class="pending-banner hidden">
+        <div class="pending-banner-content">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <span>Your account is pending approval. You cannot access the dashboard until an admin approves you.</span>
+            <button class="pending-banner-close" onclick="document.getElementById('pendingBanner').classList.add('hidden')">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+    <style>
+        .pending-banner {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 10000;
+            background: linear-gradient(135deg, rgba(255, 183, 77, 0.95), rgba(249, 115, 22, 0.95));
+            backdrop-filter: blur(10px);
+        }
+        .pending-banner.hidden { display: none; }
+        .pending-banner-content {
+            max-width: 1200px; margin: 0 auto;
+            padding: 0.75rem 1.5rem;
+            display: flex; align-items: center; gap: 0.75rem;
+            font-family: 'Rajdhani', sans-serif; font-size: 0.95rem; font-weight: 600;
+            color: #1a1a2e;
+        }
+        .pending-banner-close {
+            margin-left: auto; background: none; border: none;
+            color: #1a1a2e; cursor: pointer; padding: 4px;
+            opacity: 0.7; transition: opacity 0.2s;
+        }
+        .pending-banner-close:hover { opacity: 1; }
+        .pending-banner + .bg-gradient { margin-top: 0; }
+    </style>
+    <script>
+        if (new URLSearchParams(window.location.search).get('pending') === '1') {
+            document.getElementById('pendingBanner').classList.remove('hidden');
+        }
+    </script>
+
+    <!-- Background Effects -->
+    <div class="bg-gradient" aria-hidden="true"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <!-- Navigation -->
+    <nav class="navbar" id="navbar">
+        <a href="#" onclick="scNavigate('');return false;" class="navbar-brand">
+            <img src="/showcase/assets/logo.png" alt="Showcase" class="brand-logo">
+            <span class="brand-text">Showcase</span>
+        </a>
+        
+        <div class="navbar-center" id="navStaffLinks">
+            <!-- Dynamic staff category links populated by JS -->
+            <a href="#" class="nav-link" id="applyBtnNav" style="display:none;">Apply</a>
+        </div>
+        
+        <div class="navbar-actions">
+            <button id="loginBtn" class="btn btn-primary" onclick="scNavigate('dashboard')">
+                <svg class="btn-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7"/>
+                    <rect x="14" y="3" width="7" height="7"/>
+                    <rect x="3" y="14" width="7" height="7"/>
+                    <rect x="14" y="14" width="7" height="7"/>
+                </svg>
+                Dashboard
+            </button>
+            <div id="userMenu" class="user-menu hidden">
+                <button class="user-trigger">
+                    <img id="userAvatar" src="" alt="Avatar" class="user-avatar">
+                    <span id="userName">Loading...</span>
+                    <svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M6 9l6 6 6-6"/>
+                    </svg>
+                </button>
+                <div class="user-dropdown">
+                    <a href="#" onclick="scNavigate('dashboard');return false;" class="dropdown-item">Dashboard</a>
+                    <a href="#" onclick="scNavigate('profile');return false;" class="dropdown-item">Profile</a>
+                    <a href="#" onclick="scNavigate('admin');return false;" class="dropdown-item" data-admin-only>Admin Panel</a>
+                    <div class="dropdown-divider"></div>
+                    <button id="logoutBtn" class="dropdown-item danger" onclick="window.location.href='/dashboard'">Back to Dashboard</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <main>
+        <section class="hero">
+            <div class="hero-container">
+                <div class="hero-content">
+                    
+                    
+                    <h1 class="hero-title">
+                        <span class="text-accent">Showcase</span>
+                    </h1>
+                    
+                    <div class="hero-actions">
+                        <button id="heroLoginBtn" class="btn btn-primary btn-lg" onclick="scNavigate('dashboard')">
+                            <svg class="btn-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="7" height="7"/>
+                                <rect x="14" y="3" width="7" height="7"/>
+                                <rect x="3" y="14" width="7" height="7"/>
+                                <rect x="14" y="14" width="7" height="7"/>
+                            </svg>
+                            Go to Dashboard
+                        </button>
+                        <a href="#" id="meetTeamBtn" class="btn btn-ghost btn-lg" style="display:none;">
+                            Meet Our Team
+                        </a>
+                    </div>
+                </div>
+                
+                <!-- Hero Visual - 3D Dashboard Preview with Top 4 Users -->
+                <div class="hero-visual">
+                    <div class="dashboard-preview">
+                        <div class="preview-header">
+                            <span class="preview-dot red"></span>
+                            <span class="preview-dot yellow"></span>
+                            <span class="preview-dot green"></span>
+                            <span class="preview-title">Showcase</span>
+                        </div>
+                        <div class="preview-stats">
+                            <div class="preview-stat">
+                                <span class="preview-stat-value" id="statMembers">--</span>
+                                <span class="preview-stat-label">Members</span>
+                            </div>
+                            <div class="preview-stat">
+                                <span class="preview-stat-value" id="statRoles">--</span>
+                                <span class="preview-stat-label">Roles</span>
+                            </div>
+                            <div class="preview-stat">
+                                <span class="preview-stat-value" id="statHours">--</span>
+                                <span class="preview-stat-label">Hours</span>
+                            </div>
+                        </div>
+                        <div class="preview-users-header">Top 3 Points This Month</div>
+                        <div class="preview-users" id="previewUsers">
+                            <div class="preview-user">
+                                <div class="preview-avatar"></div>
+                                <div class="preview-user-info">
+                                    <div class="preview-user-name">Loading...</div>
+                                    <div class="preview-user-role">Staff Member</div>
+                                </div>
+                                <div class="preview-user-hours">--pts</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Floating Cards -->
+                    <div class="floating-card floating-card-1">
+                        <div class="floating-card-content">
+                            <div class="floating-card-icon">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                                    <polyline points="20,6 9,17 4,12"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <div style="font-weight: 700;">Active Team</div>
+                                <div style="font-size: 0.75rem; color: var(--ws-white-dim);">Online Now</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="floating-card floating-card-2">
+                        <div class="floating-card-content">
+                            <div class="floating-card-icon" style="background: linear-gradient(135deg, #10b981, #059669);">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <polyline points="12,6 12,12 16,14"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <div style="font-weight: 700;">On Duty</div>
+                                <div style="font-size: 0.75rem; color: var(--ws-white-dim);" id="onDutyCount">0 Active</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Apply Section - Centered Below -->
+                <div class="hero-apply-wrapper">
+                    <div id="applySection" class="apply-section hidden">
+                        <div class="apply-status">
+                            <span class="apply-status-dot"></span>
+                            <span id="applyStatusText">Applications Open</span>
+                        </div>
+                        <div id="applyTemplateButtons" class="apply-template-buttons">
+                            <!-- Template buttons loaded dynamically -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <!-- Showcase Section -->
+        <section class="showcase-section">
+            <div class="showcase-container">
+                <div class="showcase-header">
+                    <span class="showcase-badge">Featured</span>
+                    <h2 class="showcase-title">Our Showcase</h2>
+                </div>
+                <div class="showcase-grid" id="showcaseGrid">
+                    <!-- Showcase items loaded dynamically -->
+                </div>
+            </div>
+        </section>
+        
+        <!-- Dynamic Staff Sections -->
+        <div id="staffSections">
+            <div class="staff-section"><div class="staff-container"><div class="staff-empty">Loading staff...</div></div></div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="footer-glow"></div>
+        <div class="footer-content">
+            <div class="footer-top">
+                <div class="footer-brand">
+                    <a href="#" onclick="scNavigate('');return false;" class="navbar-brand">
+                        <img src="/showcase/assets/logo.png" alt="Showcase" class="brand-logo">
+                        <span class="brand-text">Showcase</span>
+                    </a>
+                   
+                </div>
+                <div class="footer-nav">
+                    <h4 class="footer-nav-title">Quick Links</h4>
+                    <div class="footer-links" id="footerStaffLinks">
+                        <!-- Dynamic staff footer links -->
+                    </div>
+                </div>
+            </div>
+            <div class="footer-divider"></div>
+            <div class="footer-bottom">
+                <p class="footer-copyright">&copy; <span id="year">2026</span> Vice Store. All rights reserved.</p>
+                <a href="https://discord.gg/vicee" target="_blank" rel="noopener noreferrer" class="footer-powered">
+                    <span class="powered-text">Powered by</span>
+                    <span class="powered-brand">Vice Store</span>
+                    <svg class="powered-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M7 17L17 7"/>
+                        <path d="M7 7h10v10"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Apply Modal -->
+    <div id="applyModal" class="modal hidden">
+        <div class="modal-backdrop"></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Apply to Join</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="applyForm">
+                        <div class="form-group">
+                            <label class="form-label">Application Type</label>
+                            <select class="form-select" id="applyTemplateSelect" onchange="loadApplyQuestions()">
+                                <option value="">-- Select Application --</option>
+                            </select>
+                        </div>
+                        <div id="applyQuestions" class="form-questions"></div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary" id="applySubmitBtn" disabled>Submit Application</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/showcase/guild-context.js"></script>
+    <script src="/showcase/sc-app.js"></script>
+    <script>
+        // Navbar scroll effect
+        window.addEventListener('scroll', () => {
+            const navbar = document.getElementById('navbar');
+            if (window.scrollY > 50) {
+                navbar.classList.add('scrolled');
+            } else {
+                navbar.classList.remove('scrolled');
+            }
+        });
+        
+        // Set current year
+        document.getElementById('year').textContent = new Date().getFullYear();
+
+        // Wait for sc-app.js to load settings, then start animations with customized data
+        function startAnimations() {
+            const s = window.app?.publicSettings || {};
+            const brandName = s.siteName || 'Showcase';
+
+            // Update the <title> and hero accent with brand name
+            document.title = '@' + brandName;
+            const heroAccent = document.querySelector('.hero-title .text-accent');
+            if (heroAccent) heroAccent.textContent = brandName;
+
+            // Title animation: use custom titleSequence or defaults
+            const titleSeq = (s.titleSequence && s.titleSequence.length > 0)
+                ? s.titleSequence
+                : ['@' + brandName, '@6lou'];
+            animateDocumentTitle(titleSeq);
+
+            // Hero typing: use custom heroTexts or defaults
+            const heroTexts = (s.heroTexts && s.heroTexts.length > 0)
+                ? s.heroTexts
+                : [brandName, 'Guild Showcase', 'By @6lou'];
+            animateHeroTitleTyping(heroTexts);
+        }
+
+        // Keyboard-like title animation (continuous)
+        function animateDocumentTitle(sequence) {
+            let sequenceIndex = 0;
+            let charIndex = 0;
+            let deleting = false;
+            let cursorVisible = true;
+
+            function render() {
+                const text = sequence[sequenceIndex].slice(0, charIndex);
+                document.title = text + (cursorVisible ? '|' : '');
+            }
+
+            setInterval(() => {
+                cursorVisible = !cursorVisible;
+                render();
+            }, 450);
+
+            function tick() {
+                const current = sequence[sequenceIndex];
+
+                if (!deleting) {
+                    if (charIndex < current.length) {
+                        charIndex++;
+                        render();
+                        return setTimeout(tick, 80 + Math.floor(Math.random() * 70));
+                    }
+                    deleting = true;
+                    return setTimeout(tick, 900);
+                }
+
+                if (charIndex > 0) {
+                    charIndex--;
+                    render();
+                    return setTimeout(tick, 45 + Math.floor(Math.random() * 45));
+                }
+
+                deleting = false;
+                sequenceIndex = (sequenceIndex + 1) % sequence.length;
+                return setTimeout(tick, 300);
+            }
+
+            render();
+            tick();
+        }
+
+        // Hero title typing animation
+        function animateHeroTitleTyping(targetTexts) {
+            const elements = document.querySelectorAll('.hero-title .text-accent');
+
+            elements.forEach((el, idx) => {
+                let textIndex = 0;
+                let charIndex = 0;
+                let deleting = false;
+
+                const tick = () => {
+                    const currentText = targetTexts[textIndex] || '';
+
+                    if (!deleting) {
+                        if (charIndex < currentText.length) {
+                            charIndex++;
+                            el.textContent = currentText.slice(0, charIndex);
+                            return setTimeout(tick, 115 + Math.floor(Math.random() * 60));
+                        }
+                        deleting = true;
+                        return setTimeout(tick, 1200);
+                    }
+
+                    if (charIndex > 0) {
+                        charIndex--;
+                        el.textContent = currentText.slice(0, charIndex);
+                        return setTimeout(tick, 45 + Math.floor(Math.random() * 35));
+                    }
+
+                    deleting = false;
+                    textIndex = (textIndex + 1) % targetTexts.length;
+                    return setTimeout(tick, 800);
+                };
+
+                // Slight stagger if there are multiple hero title accents
+                setTimeout(tick, idx * 400);
+            });
+        }
+
+        // Start animations after sc-app.js finishes loading settings
+        if (window.scSettingsReady) {
+            window.scSettingsReady.then(() => startAnimations());
+        } else {
+            // Fallback: listen for the custom event
+            window.addEventListener('scSettingsReady', () => startAnimations(), { once: true });
+        }
+        
+        // Load staff sections (dynamic categories)
+        async function loadStaffSections() {
+            try {
+                const data = await scFetchJSON('/staff');
+                const categories = data.categories || [];
+                const staff = data.staff || {};
+
+                // Build nav links
+                const navContainer = document.getElementById('navStaffLinks');
+                const applyBtn = document.getElementById('applyBtnNav');
+                const navLinks = categories.map(c => `<a href="#${c.key}" class="nav-link">${c.label}</a>`).join('');
+                navContainer.innerHTML = navLinks;
+                navContainer.appendChild(applyBtn);
+
+                // Update Meet Our Team button to scroll to first staff category
+                const meetTeamBtn = document.getElementById('meetTeamBtn');
+                if (meetTeamBtn) {
+                    if (categories.length > 0) {
+                        meetTeamBtn.href = '#' + categories[0].key;
+                        meetTeamBtn.style.display = '';
+                    } else {
+                        meetTeamBtn.style.display = 'none';
+                    }
+                }
+
+                // Build footer links
+                const footerContainer = document.getElementById('footerStaffLinks');
+                footerContainer.innerHTML = categories.map(c => `<a href="#${c.key}" class="footer-link">${c.label}</a>`).join('');
+
+                // Build staff sections
+                const sectionsContainer = document.getElementById('staffSections');
+                if (categories.length === 0) {
+                    sectionsContainer.innerHTML = '';
+                    return;
+                }
+                sectionsContainer.innerHTML = categories.map(cat => {
+                    const members = staff[cat.key] || [];
+                    const gridHtml = members.length === 0
+                        ? '<div class="staff-empty">No members assigned</div>'
+                        : members.map(m => `
+                            <div class="staff-card">
+                                <img src="${m.avatar || '/showcase/assets/default-avatar.png'}" alt="${m.username || 'Staff'}" class="staff-avatar">
+                                <h3 class="staff-name">${m.username || 'Unknown'}</h3>
+                                <span class="staff-role-badge">${m.roleName || cat.label || 'Staff'}</span>
+                            </div>`).join('');
+                    return `
+                    <section id="${cat.key}" class="staff-section">
+                        <div class="staff-container">
+                            <div class="staff-header">
+                                <h2 class="staff-title">${cat.label}</h2>
+                            </div>
+                            <div class="staff-grid">${gridHtml}</div>
+                        </div>
+                    </section>`;
+                }).join('');
+            } catch (err) {
+                console.error('Failed to load staff:', err);
+                document.getElementById('staffSections').innerHTML = '<div class="staff-section"><div class="staff-container"><div class="staff-empty">Failed to load staff</div></div></div>';
+            }
+        }
+        
+        // Load preview stats with Top 3 Users by Monthly Points
+        async function loadPreviewStats() {
+            try {
+                const data = await scFetchJSON('/stats/public');
+                document.getElementById('statMembers').textContent = data.members || '0';
+                document.getElementById('statRoles').textContent = data.roles || '0';
+                document.getElementById('statHours').textContent = Math.round(data.hours || 0) + 'h';
+                document.getElementById('onDutyCount').textContent = (data.onDuty || 0) + ' Active';
+                
+                // Top 3 Users by Monthly Points
+                if (data.topUsers && data.topUsers.length > 0) {
+                    const top3 = data.topUsers.slice(0, 3);
+                    document.getElementById('previewUsers').innerHTML = top3.map((user, index) => `
+                        <div class="preview-user">
+                            <img src="${user.avatar || '/showcase/assets/default-avatar.png'}" class="preview-avatar" style="background: none;">
+                            <div class="preview-user-info">
+                                <div class="preview-user-name">${index === 0 ? '🥇 ' : index === 1 ? '🥈 ' : '🥉 '}${user.username}</div>
+                                <div class="preview-user-role">${user.role || 'Member'}</div>
+                            </div>
+                            <div class="preview-user-hours">${user.totalPoints} pts</div>
+                        </div>
+                    `).join('');
+                } else {
+                    document.getElementById('previewUsers').innerHTML = '<div class="preview-user"><div class="preview-user-info"><div class="preview-user-name">No data yet</div></div></div>';
+                }
+            } catch (err) {
+                console.error('Failed to load stats:', err);
+            }
+        }
+        
+        // Load Showcase Section
+        async function loadShowcase() {
+            try {
+                const data = await scFetchJSON('/showcase');
+                const grid = document.getElementById('showcaseGrid');
+                const items = data.showcase || [];
+                
+                if (items.length === 0) {
+                    grid.innerHTML = `
+                        <div class="showcase-empty">
+                            <div class="showcase-empty-icon">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                    <polyline points="21 15 16 10 5 21"/>
+                                </svg>
+                            </div>
+                            <h3>Showcase Coming Soon</h3>
+                            <p>Amazing weapons will be displayed here</p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                grid.innerHTML = items.map(item => `
+                    <div class="showcase-card" onclick="openShowcaseImage('${item.imageUrl}', '${(item.title || 'Untitled').replace(/'/g, "\\'").replace(/"/g, '&quot;')}', '${(item.description || '').replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">
+                        <img src="${item.imageUrl}" alt="${item.title}" class="showcase-card-image" onerror="this.style.background='linear-gradient(135deg, #7c3aed, #a78bfa)';">
+                        <div class="showcase-card-content">
+                            <h3 class="showcase-card-title">${item.title || 'Untitled'}</h3>
+                            <p class="showcase-card-desc">${item.description || ''}</p>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                console.error('Failed to load showcase:', err);
+                const grid = document.getElementById('showcaseGrid');
+                grid.innerHTML = `
+                    <div class="showcase-empty">
+                        <div class="showcase-empty-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                <circle cx="8.5" cy="8.5" r="1.5"/>
+                                <polyline points="21 15 16 10 5 21"/>
+                            </svg>
+                        </div>
+                        <h3>Showcase Coming Soon</h3>
+                        <p>Amazing weapons will be displayed here</p>
+                    </div>
+                `;
+            }
+        }
+        
+        // Initialize
+        loadStaffSections();
+        loadPreviewStats();
+        loadShowcase();
+        loadApplyStatus();
+        
+        // Load apply status
+        async function loadApplyStatus() {
+            try {
+                const data = await scFetchJSON('/app-templates/open');
+                const templates = data.templates || [];
+                const applySection = document.getElementById('applySection');
+                const applyStatusText = document.getElementById('applyStatusText');
+                const applyBtnNav = document.getElementById('applyBtnNav');
+                const buttonsContainer = document.getElementById('applyTemplateButtons');
+                
+                applySection.classList.remove('hidden');
+                
+                if (templates && templates.length > 0) {
+                    applySection.classList.remove('closed');
+                    applyStatusText.textContent = templates.length === 1 ? 'Application Open' : `${templates.length} Applications Open`;
+                    if (applyBtnNav) applyBtnNav.style.display = 'block';
+                    
+                    buttonsContainer.innerHTML = templates.map(t => `
+                        <button class="btn btn-apply" onclick="openApplyWithTemplate('${t._id}')">
+                            <svg class="btn-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                <polyline points="14 2 14 8 20 8"/>
+                                <line x1="12" y1="18" x2="12" y2="12"/>
+                                <line x1="9" y1="15" x2="15" y2="15"/>
+                            </svg>
+                            ${t.name}
+                        </button>
+                    `).join('');
+                } else {
+                    applySection.classList.add('closed');
+                    applyStatusText.textContent = 'Applications Closed';
+                    buttonsContainer.innerHTML = `
+                        <button class="btn btn-apply" disabled>
+                            <svg class="btn-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="10"/>
+                                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
+                            </svg>
+                            Applications Closed
+                        </button>
+                    `;
+                    if (applyBtnNav) applyBtnNav.style.display = 'none';
+                }
+            } catch (err) {
+                console.error('Failed to load apply status:', err);
+            }
+        }
+        
+        // Open apply modal with a specific template pre-selected
+        function openApplyWithTemplate(templateId) {
+            if (!window.app?.currentUser) {
+                window.showNotification && window.showNotification('Please login with Discord to apply', 'warning');
+                return;
+            }
+            const modal = document.getElementById('applyModal');
+            if (window.loadOpenTemplatesForSelect) {
+                window.loadOpenTemplatesForSelect().then(() => {
+                    const select = document.getElementById('applyTemplateSelect');
+                    if (select && templateId) {
+                        select.value = templateId;
+                        window.loadApplyQuestions && window.loadApplyQuestions();
+                    }
+                    window.openModal && window.openModal(modal);
+                });
+            }
+        }
+        
+        // Apply nav button click
+        document.getElementById('applyBtnNav')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.openApplyModal && window.openApplyModal();
+        });
+        
+        // Showcase Image Modal
+        function openShowcaseImage(imageUrl, title, description) {
+            const modal = document.getElementById('imageModal');
+            const img = document.getElementById('imageModalImg');
+            const titleEl = document.getElementById('imageModalTitle');
+            const descEl = document.getElementById('imageModalDesc');
+            
+            img.src = imageUrl;
+            titleEl.textContent = title;
+            descEl.textContent = description;
+            
+            modal.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+        
+        function closeShowcaseImage() {
+            const modal = document.getElementById('imageModal');
+            modal.classList.remove('active');
+            document.body.style.overflow = '';
+        }
+        
+        // Close on backdrop click
+        document.getElementById('imageModal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'imageModal') {
+                closeShowcaseImage();
+            }
+        });
+        
+        // Close on ESC key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeShowcaseImage();
+            }
+        });
+    </script>
+    
+    <!-- Image Expand Modal -->
+    <div class="image-modal" id="imageModal">
+        <div class="image-modal-content">
+            <button class="image-modal-close" onclick="closeShowcaseImage()">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+            <img src="" alt="" class="image-modal-img" id="imageModalImg">
+            <div class="image-modal-info">
+                <h3 class="image-modal-title" id="imageModalTitle"></h3>
+                <p class="image-modal-desc" id="imageModalDesc"></p>
+            </div>
+        </div>
+    </div>
+    <script src="./no-devtools.js"></script>
+</body>
+</html>

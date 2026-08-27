@@ -8,6 +8,7 @@ const { findLogsForChannels } = require('./logLookupService');
 const OPEN_STATUSES = ['opened', 'processing', 'accepted', 'req', 'claimed'];
 const PENDING_STATUSES = ['req', 'processing'];
 const CLOSED_STATUSES = ['closed', 'saved', 'deleted', 'resolved'];
+const TICKET_TABLE_PAGE_SIZE = 15;
 
 function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,6 +51,12 @@ function buildAvatarUrl(user) {
     return `https://cdn.discordapp.com/embed/avatars/${fallbackIndex}.png`;
 }
 
+function extractSnowflake(value) {
+    if (!value) return null;
+    const match = String(value).match(/\d{15,22}/);
+    return match ? match[0] : null;
+}
+
 async function fetchDiscordProfiles(tickets) {
     if (!hasBotToken || !tickets.length) {
         return { userMap: new Map(), guildMap: new Map() };
@@ -67,43 +74,127 @@ async function fetchDiscordProfiles(tickets) {
     const userMap = new Map();
     const guildMap = new Map();
 
-    for (const id of uniqueUserIds) {
-        try {
-            const data = await getUser(id);
-            if (data) {
-                userMap.set(id, {
-                    id: data.id,
-                    username: data.username,
-                    globalName: data.global_name,
-                    discriminator: data.discriminator,
-                    avatar: buildAvatarUrl(data)
-                });
-            } else if (!userMap.has(id)) {
+    await Promise.all([
+        Promise.all(Array.from(uniqueUserIds).map(async (id) => {
+            try {
+                const data = await getUser(id);
+                if (data) {
+                    userMap.set(id, {
+                        id: data.id,
+                        username: data.username,
+                        globalName: data.global_name,
+                        discriminator: data.discriminator,
+                        avatar: buildAvatarUrl(data)
+                    });
+                } else if (!userMap.has(id)) {
+                    userMap.set(id, null);
+                }
+            } catch (err) {
                 userMap.set(id, null);
             }
-        } catch (err) {
-            userMap.set(id, null);
-        }
-    }
-
-    for (const id of uniqueGuildIds) {
-        try {
-            const data = await getGuild(id);
-            if (data) {
-                guildMap.set(id, {
-                    id: data.id,
-                    name: data.name,
-                    icon: data.icon
-                });
-            } else if (!guildMap.has(id)) {
+        })),
+        Promise.all(Array.from(uniqueGuildIds).map(async (id) => {
+            try {
+                const data = await getGuild(id);
+                if (data) {
+                    guildMap.set(id, {
+                        id: data.id,
+                        name: data.name,
+                        icon: data.icon
+                    });
+                } else if (!guildMap.has(id)) {
+                    guildMap.set(id, null);
+                }
+            } catch (err) {
                 guildMap.set(id, null);
             }
+        }))
+    ]);
+
+    return { userMap, guildMap };
+}
+
+async function buildSearchStats({ guildId, search }) {
+    const targetId = extractSnowflake(search);
+    if (!guildId || !targetId) return null;
+
+    const now = Date.now();
+    const dayAgo = new Date(now - 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(now - 7 * 24 * 60 * 60 * 1000);
+    const monthAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
+
+    const baseMatch = {
+        guild_id: guildId,
+        $or: [
+            { user_id: targetId },
+            { admin_id: targetId }
+        ]
+    };
+
+    const countStage = {
+        _id: null,
+        all: { $sum: 1 },
+        asUser: { $sum: { $cond: [{ $eq: ['$user_id', targetId] }, 1, 0] } },
+        asAdmin: { $sum: { $cond: [{ $eq: ['$admin_id', targetId] }, 1, 0] } }
+    };
+
+    const facet = await TicketsData.aggregate([
+        { $match: baseMatch },
+        {
+            $facet: {
+                total: [ { $group: countStage } ],
+                day: [ { $match: { createdAt: { $gte: dayAgo } } }, { $group: countStage } ],
+                week: [ { $match: { createdAt: { $gte: weekAgo } } }, { $group: countStage } ],
+                month: [ { $match: { createdAt: { $gte: monthAgo } } }, { $group: countStage } ],
+                latest: [ { $sort: { createdAt: -1 } }, { $limit: 1 }, { $project: { createdAt: 1, status: 1, channel_id: 1 } } ]
+            }
+        }
+    ]);
+
+    const first = Array.isArray(facet) ? facet[0] || {} : {};
+    const pickCounts = (arr) => {
+        if (!Array.isArray(arr) || !arr[0]) return { all: 0, asUser: 0, asAdmin: 0 };
+        return {
+            all: Number(arr[0].all) || 0,
+            asUser: Number(arr[0].asUser) || 0,
+            asAdmin: Number(arr[0].asAdmin) || 0
+        };
+    };
+
+    let profile = null;
+    if (hasBotToken) {
+        try {
+            const user = await getUser(targetId);
+            if (user) {
+                profile = {
+                    id: user.id,
+                    username: user.username,
+                    globalName: user.global_name,
+                    avatar: buildAvatarUrl(user)
+                };
+            }
         } catch (err) {
-            guildMap.set(id, null);
+            // ignore profile failures
         }
     }
 
-    return { userMap, guildMap };
+    return {
+        targetId,
+        profile,
+        counts: {
+            total: pickCounts(first.total),
+            day: pickCounts(first.day),
+            week: pickCounts(first.week),
+            month: pickCounts(first.month)
+        },
+        latest: Array.isArray(first.latest) && first.latest[0]
+            ? {
+                createdAt: first.latest[0].createdAt || null,
+                status: first.latest[0].status || null,
+                channelId: first.latest[0].channel_id || null
+            }
+            : null
+    };
 }
 
 function resolveRangeStart(range) {
@@ -160,15 +251,16 @@ async function listTickets(options = {}) {
         end
     } = options;
 
-    if (!guildId) {
+    const normalizedGuildId = typeof guildId === 'string' ? guildId.trim() : String(guildId || '').trim();
+    if (!normalizedGuildId) {
         throw new Error('guildId is required');
     }
 
-    const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
+    const numericLimit = TICKET_TABLE_PAGE_SIZE;
     const numericPage = Math.max(parseInt(page, 10) || 1, 1);
     const skip = (numericPage - 1) * numericLimit;
 
-    const query = { guild_id: guildId };
+    const query = { guild_id: normalizedGuildId };
     const statusFilter = buildStatusFilter(status);
     if (statusFilter) {
         query.status = statusFilter;
@@ -199,7 +291,7 @@ async function listTickets(options = {}) {
             { reason: regex }
         ];
     }
-
+ 
     const createdStart = coerceDate(start);
     const createdEnd = coerceDate(end);
     if (createdStart || createdEnd) {
@@ -207,22 +299,25 @@ async function listTickets(options = {}) {
         if (createdStart) query.createdAt.$gte = createdStart;
         if (createdEnd) query.createdAt.$lte = createdEnd;
     }
-
+ 
     const sortSpec = sort === 'updatedAt' ? { updatedAt: -1 } : { createdAt: -1 };
 
-    const [tickets, total, guildConfig] = await Promise.all([
+    const [tickets, total, guildConfig, searchStats] = await Promise.all([
         TicketsData.find(query)
             .sort(sortSpec)
             .skip(skip)
             .limit(numericLimit)
             .lean(),
         TicketsData.countDocuments(query),
-        TicketModel.findOne({ guild_id: guildId })
+        TicketModel.findOne({ guild_id: normalizedGuildId })
             .select({ guild_id: 1, prefix: 1, ticket_system: 1, ticket_name: 1 })
-            .lean()
+            .lean(),
+        buildSearchStats({ guildId: normalizedGuildId, search })
     ]);
 
-    const logLookupCandidates = tickets
+    const scopedTickets = tickets.filter((ticket) => String(ticket?.guild_id || '').trim() === normalizedGuildId);
+
+    const logLookupCandidates = scopedTickets
         .filter((ticket) => CLOSED_STATUSES.includes(ticket.status) || ticket.delete_status)
         .map((ticket) => ticket.channel_id)
         .filter(Boolean);
@@ -231,10 +326,10 @@ async function listTickets(options = {}) {
         ? await findLogsForChannels(logLookupCandidates)
         : new Map();
 
-    const { userMap, guildMap } = await fetchDiscordProfiles(tickets);
+    const { userMap, guildMap } = await fetchDiscordProfiles(scopedTickets);
     const configMap = guildConfig ? new Map([[guildConfig.guild_id, guildConfig]]) : new Map();
 
-    const payload = tickets.map((ticket) => {
+    const payload = scopedTickets.map((ticket) => {
         const requester = userMap.get(ticket.user_id) || { id: ticket.user_id };
         const admin = ticket.admin_id ? (userMap.get(ticket.admin_id) || { id: ticket.admin_id }) : null;
         const guild = guildMap.get(ticket.guild_id) || { id: ticket.guild_id };
@@ -291,7 +386,8 @@ async function listTickets(options = {}) {
             limit: numericLimit,
             total,
             pages: Math.max(Math.ceil(total / numericLimit), 1)
-        }
+        },
+        searchStats: search ? searchStats : null
     };
 }
 

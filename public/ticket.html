@@ -71,6 +71,10 @@
                     <button data-ticket-panel="menus">Menu Collections</button>
                     <button data-ticket-panel="buttons">Button Collections</button>
                 </div>
+                <div class="category">
+                    <h4>Audit Logger</h4>
+                    <button data-ticket-panel="audit">Event Logger</button>
+                </div>
                 <button id="ticketBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
             </nav>
         </aside>
@@ -281,6 +285,7 @@
                         </div>
                     </div>
                     <div class="table-wrapper">
+                        <div class="ticket-search-insight hidden" id="ticketSearchInsight"></div>
                         <table class="ticket-table" id="ticketAnalyticsTable">
                             <thead>
                                 <tr>
@@ -735,6 +740,132 @@
                                 </ul>
                             </article>
                         </div>
+                    </section>
+                    <section class="settings-section settings-feedback-designer">
+                        <header>
+                            <h3>Feedback Section</h3>
+                            <p>Configure where feedback is sent and design the feedback card layout.</p>
+                        </header>
+                        <div class="settings-card-grid settings-card-grid--feedback">
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Feedback Delivery</span>
+                                    <h4>Submit Channel</h4>
+                                    <p>Choose the channel where feedback submissions will be sent.</p>
+                                </div>
+                                <div class="settings-card__control">
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="settings" data-selector-field="feedback_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select a feedback channel">
+                                        <input type="hidden" name="feedback_channel_id">
+                                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a feedback channel</div>
+                                        <div class="ticket-selector__header">
+                                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
+                                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                        </div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                            <div class="command-hint">Choose where feedback embeds are posted.</div>
+                                        </div>
+                                    </div>
+                                    <label class="toggle-control">
+                                        <span>Enable feedback requests</span>
+                                        <input type="checkbox" name="feedback_enabled" checked>
+                                    </label>
+                                </div>
+                            </article>
+                            <article class="settings-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Assets</span>
+                                    <h4>Feedback card images</h4>
+                                    <p>Upload separate images for background, empty star, and full star.</p>
+                                </div>
+                                <div class="settings-card__control feedback-assets-grid">
+                                    <div class="feedback-asset" data-feedback-asset="backgroundImage">
+                                        <strong>1) Background image</strong>
+                                        <div class="feedback-asset__actions">
+                                            <button type="button" class="ghost" data-feedback-upload-trigger="backgroundImage">Upload background</button>
+                                            <button type="button" class="ghost" data-feedback-clear-image="backgroundImage">Clear</button>
+                                        </div>
+                                        <input type="hidden" name="feedback_background_image" data-feedback-image-input="backgroundImage">
+                                        <input type="file" accept="image/*" hidden data-feedback-file-input="backgroundImage">
+                                        <small class="settings-card__hint" data-feedback-image-status="backgroundImage">No image selected.</small>
+                                    </div>
+                                    <div class="feedback-asset" data-feedback-asset="emptyStarImage">
+                                        <strong>2) Empty star image</strong>
+                                        <div class="feedback-asset__actions">
+                                            <button type="button" class="ghost" data-feedback-upload-trigger="emptyStarImage">Upload empty star</button>
+                                            <button type="button" class="ghost" data-feedback-clear-image="emptyStarImage">Clear</button>
+                                        </div>
+                                        <input type="hidden" name="feedback_empty_star_image" data-feedback-image-input="emptyStarImage">
+                                        <input type="file" accept="image/*" hidden data-feedback-file-input="emptyStarImage">
+                                        <small class="settings-card__hint" data-feedback-image-status="emptyStarImage">No image selected.</small>
+                                    </div>
+                                    <div class="feedback-asset" data-feedback-asset="fullStarImage">
+                                        <strong>3) Full star image</strong>
+                                        <div class="feedback-asset__actions">
+                                            <button type="button" class="ghost" data-feedback-upload-trigger="fullStarImage">Upload full star</button>
+                                            <button type="button" class="ghost" data-feedback-clear-image="fullStarImage">Clear</button>
+                                        </div>
+                                        <input type="hidden" name="feedback_full_star_image" data-feedback-image-input="fullStarImage">
+                                        <input type="file" accept="image/*" hidden data-feedback-file-input="fullStarImage">
+                                        <small class="settings-card__hint" data-feedback-image-status="fullStarImage">No image selected.</small>
+                                    </div>
+                                    <div class="feedback-asset" data-feedback-asset="lineImage">
+                                        <strong>4) Line image (sent after feedback card)</strong>
+                                        <div class="feedback-asset__actions">
+                                            <button type="button" class="ghost" data-feedback-upload-trigger="lineImage">Upload line image</button>
+                                            <button type="button" class="ghost" data-feedback-clear-image="lineImage">Clear</button>
+                                        </div>
+                                        <input type="hidden" name="feedback_line_image" data-feedback-image-input="lineImage">
+                                        <input type="file" accept="image/*" hidden data-feedback-file-input="lineImage">
+                                        <small class="settings-card__hint" data-feedback-image-status="lineImage">No image selected.</small>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                        <div class="settings-card-grid settings-card-grid--feedback-canvas">
+                            <article class="settings-card feedback-designer-card">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Canvas editor</span>
+                                    <h4>Feedback card preview</h4>
+                                    <p>Control text, avatar and 5-star placement exactly where you want.</p>
+                                </div>
+                                <div class="feedback-designer-preview-wrap">
+                                    <canvas id="feedbackDesignerCanvas" width="900" height="460" aria-label="Feedback designer preview"></canvas>
+                                </div>
+                            </article>
+                            <article class="settings-card feedback-designer-controls">
+                                <div class="settings-card__meta">
+                                    <span class="settings-card__eyebrow">Layout controls</span>
+                                    <h4>Element positioning</h4>
+                                </div>
+                                <div class="feedback-control-grid">
+                                    <label><span>Canvas width</span><input class="surface-input" type="number" name="feedback_canvas_width" min="320" max="1800" step="1"></label>
+                                    <label><span>Canvas height</span><input class="surface-input" type="number" name="feedback_canvas_height" min="220" max="1200" step="1"></label>
+                                    <label><span>Avatar X</span><input class="surface-input" type="number" name="feedback_avatar_x" step="1"></label>
+                                    <label><span>Avatar Y</span><input class="surface-input" type="number" name="feedback_avatar_y" step="1"></label>
+                                    <label><span>Avatar size</span><input class="surface-input" type="number" name="feedback_avatar_size" min="32" max="360" step="1"></label>
+                                    <label><span>Stars X</span><input class="surface-input" type="number" name="feedback_stars_x" step="1"></label>
+                                    <label><span>Stars Y</span><input class="surface-input" type="number" name="feedback_stars_y" step="1"></label>
+                                    <label><span>Star size</span><input class="surface-input" type="number" name="feedback_stars_size" min="10" max="120" step="1"></label>
+                                    <label><span>Star gap</span><input class="surface-input" type="number" name="feedback_stars_gap" min="0" max="80" step="1"></label>
+                                    <label><span>Message X</span><input class="surface-input" type="number" name="feedback_message_x" step="1"></label>
+                                    <label><span>Message Y</span><input class="surface-input" type="number" name="feedback_message_y" step="1"></label>
+                                    <label><span>Message width</span><input class="surface-input" type="number" name="feedback_message_width" min="180" max="1400" step="1"></label>
+                                    <label><span>Message height</span><input class="surface-input" type="number" name="feedback_message_height" min="48" max="900" step="1"></label>
+                                    <label><span>Message size</span><input class="surface-input" type="number" name="feedback_message_font_size" min="12" max="72" step="1"></label>
+                                    <label><span>Message color</span><input class="surface-input" type="color" name="feedback_message_color"></label>
+                                    <label><span>Meta X</span><input class="surface-input" type="number" name="feedback_meta_x" step="1"></label>
+                                    <label><span>Meta Y</span><input class="surface-input" type="number" name="feedback_meta_y" step="1"></label>
+                                    <label><span>Meta size</span><input class="surface-input" type="number" name="feedback_meta_font_size" min="10" max="56" step="1"></label>
+                                    <label><span>Meta color</span><input class="surface-input" type="color" name="feedback_meta_color"></label>
+                                </div>
+                                <label>
+                                    <span>Feedback paragraph placeholder</span>
+                                    <textarea class="surface-textarea" rows="3" name="feedback_message_placeholder" placeholder="Optional preview text (leave empty for live feedback only)"></textarea>
+                                </label>
+                                <input type="hidden" name="feedback_settings_json" id="feedbackSettingsJson">
+                            </article>
+                        </div>
+                    </section>
                 </form>
                 <div class="changes-bar" data-settings-change-bar aria-hidden="true">
                     <span class="changes-bar__text">Apply settings changes?</span>
@@ -744,6 +875,67 @@
                     </div>
                 </div>
             </div>
+
+                <section class="ticket-table-card hidden" id="ticketAuditPanel" data-ticket-panel-content="audit">
+                    <div class="ticket-table-head">
+                        <div>
+                            <h3>Audit Logger</h3>
+                            <p>Track dashboard logins and edits scoped by time range.</p>
+                        </div>
+                        <div class="ticket-table-actions" style="flex-wrap: wrap; gap: 0.75rem;">
+                            <label class="ticket-table-filter">
+                                <span>Range</span>
+                                <select id="auditRange">
+                                    <option value="day">Last 24 hours</option>
+                                    <option value="week">Last 7 days</option>
+                                    <option value="month" selected>Last 30 days</option>
+                                    <option value="quarter">Last 90 days</option>
+                                    <option value="half">Last 180 days</option>
+                                    <option value="year">Last 365 days</option>
+                                    <option value="custom">Custom…</option>
+                                </select>
+                            </label>
+                            <label class="ticket-table-filter">
+                                <span>Event type</span>
+                                <select id="auditFilter">
+                                    <option value="all">All events</option>
+                                    <option value="login">Login</option>
+                                    <option value="edit">Edit</option>
+                                </select>
+                            </label>
+                            <span class="info-tag" id="auditStatus">Idle</span>
+                            <button class="ghost" id="auditRefresh">Refresh</button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="ticket-table" id="auditTable">
+                            <thead>
+                                <tr>
+                                    <th scope="col">User</th>
+                                    <th scope="col">Event</th>
+                                    <th scope="col">Detail</th>
+                                    <th scope="col">Timestamp</th>
+                                    <th scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="auditTableBody">
+                                <tr>
+                                    <td colspan="5">
+                                        <div class="empty-state">Loading audit events…</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="ticket-table-footer">
+                        <div class="table-info" id="auditPageInfo">Page 1 of 1</div>
+                        <div class="table-pagination">
+                            <button type="button" class="ghost" id="auditPrev" disabled>Previous</button>
+                            <button type="button" class="ghost" id="auditNext" disabled>Next</button>
+                        </div>
+                    </div>
+                </section>
 
             <div class="ticket-panel hidden" id="ticket-menus" data-ticket-panel-content="menus">
                 <section class="menu-collections-board">
@@ -1012,10 +1204,55 @@
                     </div>
                 </div>
             </div>
-            </div>
-        </main>
+                </div>
+            </main>
     </div>
 
+        <div id="ticketModal" class="modal" style="display:none;">
+            <div class="modal-content">
+                <span class="close" id="ticketClose">&times;</span>
+                <div class="modal-body">
+                    <p id="ticketModalText"></p>
+                </div>
+            </div>
+        </div>
+
+        <div id="auditModal" class="modal" style="display:none;">
+            <div class="modal-content" style="max-width: 780px; border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; overflow: hidden;">
+                <span class="close" id="auditModalClose">&times;</span>
+                <div class="modal-body" style="background: linear-gradient(140deg, rgba(17,22,34,0.96), rgba(14,17,26,0.92)); padding: 1.25rem 1.35rem 1.5rem;">
+                    <div class="audit-modal__header" style="display:flex; gap:0.9rem; align-items:center;">
+                        <div class="user-pill" style="padding:0.5rem 0.65rem; background: rgba(255,255,255,0.03); border-radius: 999px; display:flex; align-items:center; gap:0.55rem;">
+                            <span class="avatar" id="auditUserAvatar" style="width: 40px; height: 40px; background-size: cover; background-position: center; border-radius: 12px; display:inline-block; background: var(--surface-alt); box-shadow: 0 0 0 1px rgba(255,255,255,0.06);"></span>
+                            <span id="auditUserName" style="font-weight:700; color: var(--text-primary);">User</span>
+                        </div>
+                        <div class="audit-meta" style="display:flex; flex-direction:column; gap:0.15rem;">
+                            <span class="muted" style="font-size:0.9rem;">User ID</span>
+                            <span id="auditUserId" style="font-weight:600; letter-spacing:0.01em;">ID</span>
+                        </div>
+                        <span id="auditEventType" class="pill" style="margin-left:auto; background: rgba(124,95,224,0.18); color:#c8b7ff; border:1px solid rgba(124,95,224,0.35);">Event</span>
+                    </div>
+
+                    <div class="audit-modal__body" style="margin-top:1rem; display:grid; gap:0.75rem;">
+                        <div class="audit-detail-card" style="padding:0.85rem 1rem; border-radius:12px; background: rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.04);">
+                            <div class="muted" style="font-size:0.9rem; margin-bottom:0.35rem;">Event detail</div>
+                            <div id="auditDetail" style="line-height:1.5; color: var(--text-primary);">—</div>
+                        </div>
+
+                        <div id="auditChanges" class="audit-changes" style="display:none; padding:0.95rem 1rem; border-radius:12px; background: rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.05);">
+                            <div class="muted" style="font-size:0.9rem; margin-bottom:0.5rem;">Changes</div>
+                        </div>
+
+                        <div class="audit-meta-row" style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center;">
+                            <div class="muted" style="font-size:0.95rem;">Timestamp</div>
+                            <div id="auditTimestamp" style="font-weight:600; color: var(--text-primary);">—</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" integrity="sha384-Sse/HDqcypGpyTDpvZOJNnG0TT3feGQUkF9H+mnRvic+LjR+K1NhTt8f51KIQ3v3" crossorigin="anonymous" data-chartjs="true"></script>
     <script type="module" src="/static/ticket-dashboard.js"></script>
 </body>

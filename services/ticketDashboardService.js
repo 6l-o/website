@@ -1,4 +1,6 @@
 const { randomUUID } = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 const TicketModel = require('../../models/ticket');
 const TicketsDataModel = require('../../models/ticketsData');
@@ -9,7 +11,7 @@ const {
     getGuild,
     getGuildWithToken
 } = require('../lib/discordApi');
-const { getAssignmentForGuild } = require('./botTokenService');
+const { getTicketAssignmentForGuild } = require('./botTokenService');
 
 const VALID_TICKET_SYSTEMS = new Set(['default', 'accept_ticket', 'claim_ticket']);
 
@@ -54,6 +56,106 @@ const RANGE_ALIASES = new Map([
 const DEFAULT_RANGE = 'month';
 const ANALYTICS_TIMEZONE = 'Asia/Riyadh';
 const ANALYTICS_TZ_OFFSET_MS = 3 * 60 * 60 * 1000; // UTC+3
+const FEEDBACK_IMAGE_KEYS = ['backgroundImage', 'emptyStarImage', 'fullStarImage', 'lineImage'];
+const FEEDBACK_ASSETS_ROOT = process.platform === 'win32'
+    ? path.resolve(__dirname, '..', '..', 'ticketv2-worker', 'assets', 'feedbacks')
+    : '/root/ticketv2-worker/assets/feedbacks';
+
+function isHttpUrl(value) {
+    return typeof value === 'string' && /^https?:\/\//i.test(value.trim());
+}
+
+function pickImageExtension(source, contentType = '') {
+    const loweredType = String(contentType).toLowerCase();
+    if (loweredType.includes('png')) return '.png';
+    if (loweredType.includes('jpeg') || loweredType.includes('jpg')) return '.jpg';
+    if (loweredType.includes('webp')) return '.webp';
+    if (loweredType.includes('gif')) return '.gif';
+    if (loweredType.includes('avif')) return '.avif';
+
+    try {
+        const parsed = new URL(source);
+        const ext = path.extname(parsed.pathname || '').toLowerCase();
+        if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif'].includes(ext)) {
+            return ext === '.jpeg' ? '.jpg' : ext;
+        }
+    } catch (_error) {
+        // ignore parse errors and fallback below
+    }
+
+    return '.png';
+}
+
+async function downloadFeedbackAssetToLocal({ guildId, key, source }) {
+    const normalizedSource = typeof source === 'string' ? source.trim() : '';
+    if (!normalizedSource) return null;
+    if (!isHttpUrl(normalizedSource)) return normalizedSource;
+
+    const guildFolder = path.join(FEEDBACK_ASSETS_ROOT, String(guildId));
+    await fs.promises.mkdir(guildFolder, { recursive: true });
+
+    const response = await fetch(normalizedSource);
+    if (!response.ok) {
+        throw new Error(`Failed to download ${key}: HTTP ${response.status}`);
+    }
+
+    const extension = pickImageExtension(normalizedSource, response.headers.get('content-type'));
+    const targetPath = path.join(guildFolder, `${key}${extension}`);
+    const data = Buffer.from(await response.arrayBuffer());
+    await fs.promises.writeFile(targetPath, data);
+    return targetPath;
+}
+
+async function buildFeedbackLocalAssetPaths(guildId, feedbackSettings = {}) {
+    const localPaths = {};
+
+    for (const key of FEEDBACK_IMAGE_KEYS) {
+        const source = feedbackSettings?.[key];
+        if (!source) {
+            localPaths[key] = null;
+            continue;
+        }
+
+        try {
+            localPaths[key] = await downloadFeedbackAssetToLocal({ guildId, key, source });
+        } catch (_error) {
+            localPaths[key] = null;
+        }
+    }
+
+    return localPaths;
+}
+
+function sanitizeTicketEmbed(embed) {
+    if (!embed || typeof embed !== 'object') return null;
+
+    const clamp = (value, limit) => (typeof value === 'string' ? value.slice(0, limit) : '');
+
+    const normalized = {
+        enabled: embed.enabled !== false,
+        title: clamp(embed.title, 256),
+        description: clamp(embed.description, 4000),
+        color: typeof embed.color === 'string' ? embed.color.slice(0, 7) : undefined,
+        footerText: clamp(embed.footerText, 2048),
+        footerIcon: clamp(embed.footerIcon, 1024),
+        authorName: clamp(embed.authorName, 256),
+        authorIcon: clamp(embed.authorIcon, 1024),
+        thumbnail: clamp(embed.thumbnail, 1024),
+        image: clamp(embed.image, 2048)
+    };
+
+    normalized.fields = Array.isArray(embed.fields)
+        ? embed.fields.slice(0, 25)
+            .map((field) => ({
+                name: clamp(field?.name, 256),
+                value: clamp(field?.value, 1024),
+                inline: field?.inline === true
+            }))
+            .filter((field) => field.name || field.value)
+        : [];
+
+    return normalized;
+}
 
 function normalizeId(value) {
     if (typeof value === 'number') return String(value);
@@ -69,6 +171,70 @@ function hasOwn(object, key) {
 function normalizeArray(input) {
     if (!Array.isArray(input)) return [];
     return input.map((value) => normalizeId(value)).filter(Boolean);
+}
+
+function toNumberOrDefault(value, fallback) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeHexColor(value, fallback = '#ffffff') {
+    if (typeof value !== 'string') return fallback;
+    const trimmed = value.trim();
+    if (!/^#?[0-9A-Fa-f]{6}$/.test(trimmed)) return fallback;
+    return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+}
+
+function sanitizeFeedbackSettings(raw = {}) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+
+    return {
+        backgroundImage: typeof source.backgroundImage === 'string' && source.backgroundImage.trim()
+            ? source.backgroundImage.trim()
+            : null,
+        emptyStarImage: typeof source.emptyStarImage === 'string' && source.emptyStarImage.trim()
+            ? source.emptyStarImage.trim()
+            : null,
+        fullStarImage: typeof source.fullStarImage === 'string' && source.fullStarImage.trim()
+            ? source.fullStarImage.trim()
+            : null,
+        lineImage: typeof source.lineImage === 'string' && source.lineImage.trim()
+            ? source.lineImage.trim()
+            : null,
+        canvas: {
+            width: Math.max(320, Math.min(1800, Math.round(toNumberOrDefault(source?.canvas?.width, 900)))),
+            height: Math.max(220, Math.min(1200, Math.round(toNumberOrDefault(source?.canvas?.height, 460))))
+        },
+        message: {
+            x: Math.round(toNumberOrDefault(source?.message?.x, 225)),
+            y: Math.round(toNumberOrDefault(source?.message?.y, 300)),
+            width: Math.max(180, Math.min(1400, Math.round(toNumberOrDefault(source?.message?.width, 560)))),
+            height: Math.max(48, Math.min(900, Math.round(toNumberOrDefault(source?.message?.height, 120)))),
+            fontSize: Math.max(12, Math.min(72, Math.round(toNumberOrDefault(source?.message?.fontSize, 24)))),
+            color: normalizeHexColor(source?.message?.color, '#ffffff'),
+            placeholder: typeof source?.message?.placeholder === 'string' && source.message.placeholder.trim()
+                ? source.message.placeholder.trim().slice(0, 240)
+                : ''
+        },
+        avatar: {
+            x: Math.round(toNumberOrDefault(source?.avatar?.x, 110)),
+            y: Math.round(toNumberOrDefault(source?.avatar?.y, 88)),
+            size: Math.max(32, Math.min(360, Math.round(toNumberOrDefault(source?.avatar?.size, 110))))
+        },
+        stars: {
+            x: Math.round(toNumberOrDefault(source?.stars?.x, 225)),
+            y: Math.round(toNumberOrDefault(source?.stars?.y, 220)),
+            size: Math.max(10, Math.min(120, Math.round(toNumberOrDefault(source?.stars?.size, 34)))),
+            gap: Math.max(0, Math.min(80, Math.round(toNumberOrDefault(source?.stars?.gap, 10)))),
+            max: Math.max(1, Math.min(5, Math.round(toNumberOrDefault(source?.stars?.max, 5))))
+        },
+        meta: {
+            x: Math.round(toNumberOrDefault(source?.meta?.x, 225)),
+            y: Math.round(toNumberOrDefault(source?.meta?.y, 98)),
+            color: normalizeHexColor(source?.meta?.color, '#c6d0ea'),
+            fontSize: Math.max(10, Math.min(56, Math.round(toNumberOrDefault(source?.meta?.fontSize, 20))))
+        }
+    };
 }
 
 function normalizeEmojiValue(input) {
@@ -213,7 +379,7 @@ function getCollectionIdentifiers(collection) {
     return identifiers.filter(Boolean);
 }
 
-function buildMenuComponent(collections = []) {
+function buildMenuComponent(collections = [], { stripEmojis = false } = {}) {
     if (!collections.length) return null;
     const options = collections.slice(0, MAX_MENU_SEND_COUNT).map((collection, index) => {
         const label = collection?.name ? String(collection.name).slice(0, 100) : `Collection ${index + 1}`;
@@ -223,13 +389,15 @@ function buildMenuComponent(collections = []) {
             value,
             description: collection?.placeholder ? String(collection.placeholder).slice(0, 100) : undefined
         };
-        const emoji = normalizeEmojiValue(collection?.emoji);
-        if (emoji) {
-            option.emoji = {
-                id: emoji.id,
-                name: emoji.name,
-                animated: Boolean(emoji.animated)
-            };
+        if (!stripEmojis) {
+            const emoji = normalizeEmojiValue(collection?.emoji);
+            if (emoji) {
+                option.emoji = {
+                    id: emoji.id,
+                    name: emoji.name,
+                    animated: Boolean(emoji.animated)
+                };
+            }
         }
         return option;
     }).filter((option) => option.value);
@@ -253,7 +421,7 @@ function buildMenuComponent(collections = []) {
     };
 }
 
-function buildButtonComponentsPayload(collection) {
+function buildButtonComponentsPayload(collection, { stripEmojis = false } = {}) {
     if (!collection || !Array.isArray(collection.options)) return [];
     const rows = [];
     let current = [];
@@ -269,13 +437,15 @@ function buildButtonComponentsPayload(collection) {
             custom_id: `ticket_button|${collection.id}|${option.id}`
         };
 
-        const emoji = normalizeEmojiValue(option.emoji);
-        if (emoji) {
-            button.emoji = {
-                id: emoji.id,
-                name: emoji.name,
-                animated: Boolean(emoji.animated)
-            };
+        if (!stripEmojis) {
+            const emoji = normalizeEmojiValue(option.emoji);
+            if (emoji) {
+                button.emoji = {
+                    id: emoji.id,
+                    name: emoji.name,
+                    animated: Boolean(emoji.animated)
+                };
+            }
         }
 
         current.push(button);
@@ -382,6 +552,7 @@ function cloneButtonCollections(collections = []) {
                 emoji: normalizeEmojiValue(option?.emoji),
                 style: normalizeButtonStyle(option?.style),
                 roles: normalizeArray(option?.roles),
+                manager_roles_id: normalizeArray(option?.manager_roles_id),
                 category: normalizeId(option?.category),
                 logchannel: normalizeId(option?.logchannel),
                 displayType: option?.displayType === 'embed' ? 'embed' : 'image',
@@ -432,6 +603,9 @@ function toClientTicketSettings(doc) {
         form_system: Boolean(doc.form_system),
         ticket_system: doc.ticket_system,
         ticket_name: doc.ticket_name,
+        feedback_channel_id: doc.feedback_channel_id || '',
+        feedback_enabled: doc.feedback_enabled !== false,
+        feedback_settings: sanitizeFeedbackSettings(doc.feedback_settings),
         menu_collections: cloneMenuCollections(doc.menu_collections),
         button_collections: cloneButtonCollections(doc.button_collections)
     };
@@ -919,6 +1093,10 @@ function sanitizeMenuOptionPayload(option, index) {
         payload.roles = normalizeArray(option.roles);
     }
 
+    if (hasOwn(option, 'manager_roles_id')) {
+        payload.manager_roles_id = normalizeArray(option.manager_roles_id);
+    }
+
     if (hasOwn(option, 'inferiorContent')) {
         const inferiorContent = typeof option.inferiorContent === 'string' ? option.inferiorContent : null;
         payload.inferiorContent = inferiorContent;
@@ -949,14 +1127,14 @@ function sanitizeMenuOptionPayload(option, index) {
         payload.close_ticket_name = closeTicketName ? closeTicketName.slice(0, 100) : null;
     }
 
-    if (hasOwn(option, 'displayType')) {
-        payload.displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    const displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    if (hasOwn(option, 'displayType') || hasOwn(option, 'embed')) {
+        payload.displayType = displayType;
     }
 
     if (hasOwn(option, 'embed')) {
-        payload.embed = option.displayType === 'embed' && option.embed && typeof option.embed === 'object'
-            ? option.embed
-            : null;
+        const embedPayload = sanitizeTicketEmbed(option.embed);
+        payload.embed = displayType === 'embed' ? embedPayload : null;
     }
 
     payload.sendLog = option?.sendLog === false ? false : true;
@@ -1092,14 +1270,14 @@ function sanitizeButtonOptionPayload(option, index) {
         payload.close_ticket_name = closeTicketName ? closeTicketName.slice(0, 100) : null;
     }
 
-    if (hasOwn(option, 'displayType')) {
-        payload.displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    const displayType = option.displayType === 'embed' ? 'embed' : 'image';
+    if (hasOwn(option, 'displayType') || hasOwn(option, 'embed')) {
+        payload.displayType = displayType;
     }
 
     if (hasOwn(option, 'embed')) {
-        payload.embed = option.displayType === 'embed' && option.embed && typeof option.embed === 'object'
-            ? option.embed
-            : null;
+        const embedPayload = sanitizeTicketEmbed(option.embed);
+        payload.embed = displayType === 'embed' ? embedPayload : null;
     }
 
     payload.sendLog = option?.sendLog === false ? false : true;
@@ -1280,7 +1458,10 @@ const SETTINGS_FIELDS = new Map([
     ['ticket_system', 'string'],
     ['ticket_name', 'number'],
     ['form_system', 'boolean'],
-    ['owner_guard', 'boolean']
+    ['owner_guard', 'boolean'],
+    ['feedback_channel_id', 'string'],
+    ['feedback_enabled', 'boolean'],
+    ['feedback_settings', 'object']
 ]);
 
 const ARRAY_FIELDS = new Set(['support_id', 'manager_roles_id', 'manager_users_id']);
@@ -1296,6 +1477,10 @@ function sanitizeSettingsPayload(payload = {}) {
         const type = SETTINGS_FIELDS.get(key);
         if (type === 'string' && typeof value === 'string') {
             update[key] = value;
+            return;
+        }
+        if (type === 'object') {
+            update[key] = sanitizeFeedbackSettings(value);
             return;
         }
         if (type === 'number' && Number.isFinite(value)) {
@@ -1316,6 +1501,14 @@ async function getTicketSettings(guildId) {
 
 async function updateTicketSettings(guildId, payload = {}) {
     const sanitized = sanitizeSettingsPayload(payload);
+
+    if (sanitized.feedback_settings && typeof sanitized.feedback_settings === 'object') {
+        const localAssetPaths = await buildFeedbackLocalAssetPaths(guildId, sanitized.feedback_settings);
+        sanitized.feedback_settings.assetPaths = {
+            ...localAssetPaths
+        };
+    }
+
     const updateDoc = await TicketModel.findOneAndUpdate(
         { guild_id: guildId },
         { $set: sanitized },
@@ -1342,7 +1535,7 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         throw new Error('Choose at least one menu collection.');
     }
 
-    const assignment = await getAssignmentForGuild(guildId);
+    const assignment = await getTicketAssignmentForGuild(guildId);
     const botToken = assignment?.token;
     if (!botToken) {
         throw new Error('No bot token assigned to this guild.');
@@ -1384,7 +1577,28 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         avatar_url: resolveGuildIconUrl(guild) || undefined
     };
 
-    const result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    let result;
+    let strippedEmojis = false;
+    try {
+        result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    } catch (sendError) {
+        const discordCode = sendError?.response?.data?.code;
+        if (discordCode === 50035) {
+            // Invalid Form Body — likely invalid/deleted emojis. Retry without emojis.
+            console.warn('[sendMenuCollectionsMessage] 50035 Invalid Form Body — retrying without emojis. Details:', JSON.stringify(sendError?.response?.data?.errors || {}));
+            const fallbackComponent = buildMenuComponent(selectedCollections, { stripEmojis: true });
+            if (fallbackComponent) {
+                messagePayload.components = [fallbackComponent];
+                result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+                strippedEmojis = true;
+            } else {
+                throw sendError;
+            }
+        } else {
+            throw sendError;
+        }
+    }
+
     const messageId = result?.id;
 
     if (messageId) {
@@ -1406,7 +1620,8 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         messageId: messageId || null,
         channelId,
         webhookId: webhookId || null,
-        webhookToken: webhookToken || null
+        webhookToken: webhookToken || null,
+        strippedEmojis
     };
 }
 
@@ -1426,7 +1641,7 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         throw new Error('Select a button collection to send.');
     }
 
-    const assignment = await getAssignmentForGuild(guildId);
+    const assignment = await getTicketAssignmentForGuild(guildId);
     const botToken = assignment?.token;
     if (!botToken) {
         throw new Error('No bot token assigned to this guild.');
@@ -1468,7 +1683,28 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         avatar_url: resolveGuildIconUrl(guild) || undefined
     };
 
-    const result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    let result;
+    let strippedEmojis = false;
+    try {
+        result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+    } catch (sendError) {
+        const discordCode = sendError?.response?.data?.code;
+        if (discordCode === 50035) {
+            // Invalid Form Body — likely invalid/deleted emojis. Retry without emojis.
+            console.warn('[sendButtonCollectionMessage] 50035 Invalid Form Body — retrying without emojis. Details:', JSON.stringify(sendError?.response?.data?.errors || {}));
+            const fallbackComponents = buildButtonComponentsPayload(collection, { stripEmojis: true });
+            if (fallbackComponents.length) {
+                messagePayload.components = fallbackComponents;
+                result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+                strippedEmojis = true;
+            } else {
+                throw sendError;
+            }
+        } else {
+            throw sendError;
+        }
+    }
+
     const messageId = result?.id;
 
     if (messageId) {
@@ -1489,7 +1725,8 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         messageId: messageId || null,
         channelId,
         webhookId: webhookId || null,
-        webhookToken: webhookToken || null
+        webhookToken: webhookToken || null,
+        strippedEmojis
     };
 }
 

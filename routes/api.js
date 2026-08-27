@@ -43,6 +43,20 @@ const {
     sendEmbedBuilderToChannel
 } = require('../services/embedBuilderService');
 const {
+    getGuildApplicationForms,
+    getGuildApplicationPanels,
+    createGuildApplicationForm,
+    updateGuildApplicationForm,
+    deleteGuildApplicationForm,
+    sendGuildApplicationForm,
+    createGuildApplicationPanel,
+    updateGuildApplicationPanel,
+    deleteGuildApplicationPanel,
+    sendGuildApplicationPanel,
+    listApplicationSubmissions,
+    updateApplicationSubmission
+} = require('../services/applicationFormService');
+const {
     getTicketOverview,
     getTicketAnalytics,
     getMenuInsights,
@@ -59,6 +73,7 @@ const {
     sendMenuCollectionsMessage,
     sendButtonCollectionMessage
 } = require('../services/ticketDashboardService');
+const { getAuditLog, logAuditEvent } = require('../services/ticketAuditService');
 const { getTicketGuilds, assertTicketGuildAccess } = require('../services/ticketSubscriptionService');
 const { listTickets, exportTicketsExcel } = require('../services/ticketTableService');
 const {
@@ -113,7 +128,10 @@ function buildTicketPermissionSnapshot(user, access, ownerGuardEnabled, guildId)
     };
 }
 
-async function ensureTicketWriteAccess(req, res, guildId, access, { currentSettings = null, requireOwnerAuthority = false } = {}) {
+async function ensureTicketWriteAccess(req, res, guildId, access, {
+    currentSettings = null,
+    requireOwnerAuthority = false
+} = {}) {
     const settings = currentSettings || await getTicketSettings(guildId);
     if (!settings) {
         res.status(404).json({ error: 'Ticket settings not found.' });
@@ -127,12 +145,15 @@ async function ensureTicketWriteAccess(req, res, guildId, access, { currentSetti
         res.status(403).json({ error: 'Only the server owner or subscription owner can perform this action.' });
         return null;
     }
+
     if (!settings.owner_guard) {
         return settings;
     }
+
     if (hasAuthority) {
         return settings;
     }
+
     res.status(403).json({ error: 'Owner guard is enabled. Only the server owner or subscription owner can perform this action.' });
     return null;
 }
@@ -146,13 +167,46 @@ async function ensureTicketGuildAccess(req, res, guildId) {
     return access;
 }
 
+function formatAuditValue(value) {
+    if (value === undefined) return '—';
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return value.map((entry) => (typeof entry === 'object' ? JSON.stringify(entry) : String(entry))).join(', ');
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+}
+
+function buildAuditChanges(previous, nextPayload) {
+    if (!nextPayload || typeof nextPayload !== 'object') return [];
+    const before = previous || {};
+    return Object.keys(nextPayload).map((field) => ({
+        field,
+        before: formatAuditValue(before[field]),
+        after: formatAuditValue(nextPayload[field])
+    }));
+}
+
+async function recordAuditEvent(req, guildId, entry) {
+    try {
+        await logAuditEvent({
+            guildId,
+            user: req.user,
+            type: entry.type || 'login',
+            summary: entry.summary || '',
+            details: entry.details || '',
+            changes: entry.changes || []
+        });
+    } catch (error) {
+        console.error('[audit-log] Failed to record audit event', error);
+    }
+}
+
 
 router.get('/me', (req, res) => {
     const user = req.user;
+    // Only expose display-safe fields — no email, no guilds, no tokens
     res.json({
         id: user.id,
         username: user.username,
-        discriminator: user.discriminator,
         globalName: user.globalName,
         avatar: user.avatar
     });
@@ -193,6 +247,11 @@ router.get('/guild/:guildId/tickets/overview', async (req, res, next) => {
             const guardEnabled = Boolean(overview?.settings?.owner_guard);
             overview.permissions = buildTicketPermissionSnapshot(req.user, access, guardEnabled, guildId);
         }
+        await recordAuditEvent(req, guildId, {
+            type: 'login',
+            summary: 'Dashboard login',
+            details: 'Viewed ticket dashboard overview'
+        });
         res.json({ overview });
     } catch (error) {
         next(error);
@@ -454,7 +513,14 @@ router.post('/guild/:guildId/tickets/menu-collections', async (req, res, next) =
             return;
         }
 
-        const collections = await createMenuCollection(guildId, req.body || {});
+        const payload = req.body || {};
+        const collections = await createMenuCollection(guildId, payload);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Created menu collection${payload.name ? `: ${payload.name}` : ''}`,
+            details: 'Dashboard menu collection created',
+            changes: buildAuditChanges({}, payload)
+        });
         res.status(201).json({ collections });
     } catch (error) {
         if (/required|invalid|name/i.test(error.message || '')) {
@@ -481,7 +547,14 @@ router.put('/guild/:guildId/tickets/menu-collections/:collectionId', async (req,
             return;
         }
 
-        const collections = await updateMenuCollection(guildId, collectionId, req.body || {});
+        const payload = req.body || {};
+        const collections = await updateMenuCollection(guildId, collectionId, payload);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Updated menu collection ${collectionId}`,
+            details: payload?.name ? `Renamed or updated ${payload.name}` : 'Dashboard menu collection updated',
+            changes: buildAuditChanges({}, payload)
+        });
         res.json({ collections });
     } catch (error) {
         if (/not found|required|invalid/i.test(error.message || '')) {
@@ -509,6 +582,11 @@ router.delete('/guild/:guildId/tickets/menu-collections/:collectionId', async (r
         }
 
         const collections = await deleteMenuCollection(guildId, collectionId);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Deleted menu collection ${collectionId}`,
+            details: 'Dashboard menu collection removed'
+        });
         res.json({ collections });
     } catch (error) {
         if (/not found/i.test(error.message || '')) {
@@ -554,7 +632,14 @@ router.post('/guild/:guildId/tickets/button-collections', async (req, res, next)
             return;
         }
 
-        const collections = await createButtonCollection(guildId, req.body || {});
+        const payload = req.body || {};
+        const collections = await createButtonCollection(guildId, payload);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Created button collection${payload.name ? `: ${payload.name}` : ''}`,
+            details: 'Dashboard button collection created',
+            changes: buildAuditChanges({}, payload)
+        });
         res.status(201).json({ collections });
     } catch (error) {
         if (/required|invalid|name/i.test(error.message || '')) {
@@ -581,7 +666,14 @@ router.put('/guild/:guildId/tickets/button-collections/:collectionId', async (re
             return;
         }
 
-        const collections = await updateButtonCollection(guildId, collectionId, req.body || {});
+        const payload = req.body || {};
+        const collections = await updateButtonCollection(guildId, collectionId, payload);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Updated button collection ${collectionId}`,
+            details: payload?.name ? `Renamed or updated ${payload.name}` : 'Dashboard button collection updated',
+            changes: buildAuditChanges({}, payload)
+        });
         res.json({ collections });
     } catch (error) {
         if (/not found|required|invalid/i.test(error.message || '')) {
@@ -609,6 +701,11 @@ router.delete('/guild/:guildId/tickets/button-collections/:collectionId', async 
         }
 
         const collections = await deleteButtonCollection(guildId, collectionId);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: `Deleted button collection ${collectionId}`,
+            details: 'Dashboard button collection removed'
+        });
         res.json({ collections });
     } catch (error) {
         if (/not found/i.test(error.message || '')) {
@@ -636,11 +733,42 @@ router.post('/guild/:guildId/tickets/menu-collections/send', async (req, res, ne
         }
 
         const result = await sendMenuCollectionsMessage(guildId, req.body || {});
-        res.status(201).json({ result });
+        const status = result.strippedEmojis ? 200 : 201;
+        res.status(status).json({ result, warning: result.strippedEmojis ? 'Some emojis were invalid and have been removed from the message.' : undefined });
     } catch (error) {
+        const discordError = error?.response?.data;
+        if (discordError?.code === 50035) {
+            return res.status(400).json({ error: 'Discord rejected the message. Some emojis or fields may be invalid.', details: discordError.errors });
+        }
         if (/required|choose|token|select/i.test(error.message || '')) {
             return res.status(400).json({ error: error.message });
         }
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/tickets/audit-log', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) {
+            return res.status(400).json({ error: 'guildId is required' });
+        }
+
+        const access = await ensureTicketGuildAccess(req, res, guildId);
+        if (!access) {
+            return;
+        }
+
+        const range = req.query.range || 'month';
+        const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+        const limit = Math.max(Math.min(parseInt(req.query.limit, 10) || 15, 100), 1);
+        const type = req.query.type || null;
+        const start = req.query.start || null;
+        const end = req.query.end || null;
+
+        const result = await getAuditLog(guildId, { range, page, limit, type, start, end });
+        res.json(result);
+    } catch (error) {
         next(error);
     }
 });
@@ -663,8 +791,13 @@ router.post('/guild/:guildId/tickets/button-collections/send', async (req, res, 
         }
 
         const result = await sendButtonCollectionMessage(guildId, req.body || {});
-        res.status(201).json({ result });
+        const status = result.strippedEmojis ? 200 : 201;
+        res.status(status).json({ result, warning: result.strippedEmojis ? 'Some emojis were invalid and have been removed from the message.' : undefined });
     } catch (error) {
+        const discordError = error?.response?.data;
+        if (discordError?.code === 50035) {
+            return res.status(400).json({ error: 'Discord rejected the message. Some emojis or fields may be invalid.', details: discordError.errors });
+        }
         if (/required|choose|token|select|button collection/i.test(error.message || '')) {
             return res.status(400).json({ error: error.message });
         }
@@ -723,8 +856,17 @@ router.put('/guild/:guildId/tickets/settings', async (req, res, next) => {
         }
 
         const payload = req.body || {};
+
+        // Strip owner-only fields when the caller is not the guild/subscription owner
+        const callerIsOwner = hasTicketOwnerAuthority(req.user, access, guildId);
+        if (!callerIsOwner) {
+            delete payload.manager_users_id;
+            delete payload.owner_guard;
+        }
+
         const ownerOnlyUpdate = Object.prototype.hasOwnProperty.call(payload, 'manager_users_id')
             || Object.prototype.hasOwnProperty.call(payload, 'owner_guard');
+
         const guardSettings = await ensureTicketWriteAccess(req, res, guildId, access, {
             requireOwnerAuthority: ownerOnlyUpdate
         });
@@ -732,7 +874,16 @@ router.put('/guild/:guildId/tickets/settings', async (req, res, next) => {
             return;
         }
 
+        const baselineSettings = guardSettings ? JSON.parse(JSON.stringify(guardSettings)) : null;
+
         const settings = await updateTicketSettings(guildId, payload);
+        const changes = buildAuditChanges(baselineSettings, payload);
+        recordAuditEvent(req, guildId, {
+            type: 'edit',
+            summary: 'Updated ticket settings',
+            details: changes.length ? `Fields changed: ${changes.map((c) => c.field).join(', ')}` : 'Updated ticket settings',
+            changes
+        });
         res.json({ success: true, settings });
     } catch (error) {
         if (error.statusCode === 400) {
@@ -977,6 +1128,114 @@ router.post('/guild/:guildId/embed-builders/:builderId/send', async (req, res, n
         if (error.message && (error.message.includes('not found') || error.message.includes('required'))) {
             return res.status(400).json({ error: error.message });
         }
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/application-forms', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ forms: await getGuildApplicationForms(guildId) });
+    } catch (error) { next(error); }
+});
+
+router.get('/guild/:guildId/application-panels', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ panels: await getGuildApplicationPanels(guildId) });
+    } catch (error) { next(error); }
+});
+
+router.post('/guild/:guildId/application-panels', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.status(201).json({ panel: await createGuildApplicationPanel(guildId, req.body || {}) });
+    } catch (error) { if (/panel|form|channel/i.test(error.message || '')) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+router.put('/guild/:guildId/application-panels/:panelId', async (req, res, next) => {
+    try {
+        const { guildId, panelId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ panel: await updateGuildApplicationPanel(guildId, panelId, req.body || {}) });
+    } catch (error) { if (/panel|form|channel/i.test(error.message || '')) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+router.delete('/guild/:guildId/application-panels/:panelId', async (req, res, next) => {
+    try {
+        const { guildId, panelId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json(await deleteGuildApplicationPanel(guildId, panelId));
+    } catch (error) { next(error); }
+});
+
+router.post('/guild/:guildId/application-panels/:panelId/publish', async (req, res, next) => {
+    try {
+        const { guildId, panelId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ panel: await sendGuildApplicationPanel(guildId, panelId) });
+    } catch (error) { if (/panel|form|channel|system bot|access|webhook|embed/i.test(error.message || '')) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+router.post('/guild/:guildId/application-forms', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.status(201).json({ form: await createGuildApplicationForm(guildId, req.body || {}) });
+    } catch (error) {
+        if (/form|question|option|guild/i.test(error.message || '')) return res.status(400).json({ error: error.message });
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/application-forms/:formId', async (req, res, next) => {
+    try {
+        const { guildId, formId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ form: await updateGuildApplicationForm(guildId, formId, req.body || {}) });
+    } catch (error) {
+        if (/form|question|option/i.test(error.message || '')) return res.status(400).json({ error: error.message });
+        next(error);
+    }
+});
+
+router.delete('/guild/:guildId/application-forms/:formId', async (req, res, next) => {
+    try {
+        const { guildId, formId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json(await deleteGuildApplicationForm(guildId, formId));
+    } catch (error) { next(error); }
+});
+
+router.post('/guild/:guildId/application-forms/:formId/send', async (req, res, next) => {
+    try {
+        const { guildId, formId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ form: await sendGuildApplicationForm(guildId, formId) });
+    } catch (error) {
+        if (/channel|form|system bot|token|webhook|permissions|cannot access|embed/i.test(error.message || '')) return res.status(400).json({ error: error.message });
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/application-submissions', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ submissions: await listApplicationSubmissions(guildId, req.query) });
+    } catch (error) { next(error); }
+});
+
+router.patch('/guild/:guildId/application-submissions/:submissionId', async (req, res, next) => {
+    try {
+        const { guildId, submissionId } = req.params;
+        if (!(await assertGuildAccess(req.user, guildId))) return res.status(403).json({ error: 'You do not have access to this guild.' });
+        res.json({ submission: await updateApplicationSubmission(guildId, submissionId, req.body?.status, req.user?.id, req.body?.reason) });
+    } catch (error) {
+        if (/submission|status/i.test(error.message || '')) return res.status(400).json({ error: error.message });
         next(error);
     }
 });

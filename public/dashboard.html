@@ -61,6 +61,11 @@
             <nav>
                 <button id="navSystem" class="active" data-target="system">System Dashboard</button>
                  <button id="navTicket" data-target="ticket" data-action="open-ticket-dashboard">Ticket Dashboard</button>
+                 
+                 <button id="navShowcase" data-target="showcase">Admin Dashboard</button>
+                 <div style="border-top:1px solid rgba(255,255,255,0.06); margin:0.5rem 0;"></div>
+                 <button id="navProfile" data-target="profile">My Subscriptions</button>
+                 <button id="navPricing" data-target="pricing">Bot Store</button>
             </nav>
         </aside>
         <main class="main-content" id="dashboardMain">
@@ -89,9 +94,50 @@
                 <div id="ticketGuildEmpty" class="empty-state hidden">No ticket-enabled guilds found for your account.</div>
                 <section id="ticketGuildsContainer" class="guilds-grid hidden" aria-label="Ticket guilds"></section>
             </section>
+
+            <section id="websiteView" data-view="website" class="hidden" aria-live="polite">
+                <div class="section-title">
+                    <div>
+                        <h2>Website Dashboard</h2>
+                        <p style="color: var(--text-secondary); margin-top: 0.4rem;">Manage your guild's public showcase website. Only guilds with an active subscription are shown.</p>
+                    </div>
+                </div>
+                <div id="websiteGuildLoading" class="loading-state hidden">Loading your website guilds...</div>
+                <div id="websiteGuildEmpty" class="empty-state hidden">No website-enabled guilds found for your account.</div>
+                <section id="websiteGuildsContainer" class="guilds-grid hidden" aria-label="Website guilds"></section>
+            </section>
+
+            <section id="showcaseView" data-view="showcase" class="hidden" aria-live="polite">
+                <div class="section-title">
+                    <div>
+                        <h2>Admin Dashboard</h2>
+                        <p style="color: var(--text-secondary); margin-top: 0.4rem;">Manage your guild's full showcase panel — staff, departments, applications, and more. Only guilds with an active subscription are shown.</p>
+                    </div>
+                </div>
+                <div id="showcaseGuildLoading" class="loading-state hidden">Loading your admin dashboard guilds...</div>
+                <div id="showcaseGuildEmpty" class="empty-state hidden">No admin dashboard-enabled guilds found for your account.</div>
+                <section id="showcaseGuildsContainer" class="guilds-grid hidden" aria-label="Admin dashboard guilds"></section>
+            </section>
+
+            <section id="profileView" data-view="profile" class="hidden" aria-live="polite">
+                <div class="subscription-page-head">
+                    <div>
+                        <span class="subscription-page-head__eyebrow">YOUR SERVICES</span>
+                        <h2>My subscriptions</h2>
+                        <p>See every bot you own, how much time remains, and renew before a service expires.</p>
+                    </div>
+                    <button type="button" class="subscription-refresh" id="refreshSubscriptions">Refresh</button>
+                </div>
+                <div class="subscription-summary" id="subscriptionSummary" aria-live="polite"></div>
+                <div id="profileLoading" class="subscription-loading hidden">Loading your subscriptions…</div>
+                <div id="profileEmpty" class="empty-state hidden"></div>
+                <section id="subsContainer" class="subscription-workspace hidden" aria-label="Your bot subscriptions"></section>
+            </section>
+
         </main>
     </div>
 
     <script type="module" src="/static/dashboard.js"></script>
+    
 </body>
 </html>

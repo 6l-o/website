@@ -1,0 +1,2136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel - Showcase</title>
+    <link rel="icon" type="image/png" href="/showcase/assets/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700&family=Rajdhani:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/showcase/sc-styles.css">
+    <link rel="stylesheet" href="/showcase/sc-dashboard.css">
+    <link rel="stylesheet" href="/showcase/sc-admin.css">
+</head>
+<body>
+    <!-- Background Effects -->
+    <div class="bg-gradient"></div>
+    <div class="bg-grid"></div>
+    
+    <!-- Loader -->
+    <div class="loader-overlay" id="loader">
+        <div class="loader-spinner"></div>
+    </div>
+    
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <a href="#" onclick="scNavigate('');return false;" class="navbar-brand">
+                <div class="brand-icon">
+                    <img src="/showcase/assets/logo.png" alt="Showcase" class="brand-logo">
+                </div>
+                <span class="brand-text">Showcase</span>
+            </a>
+        </div>
+        
+        <nav class="sidebar-nav">
+            <a href="#" onclick="scNavigate('dashboard');return false;" class="nav-item">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+                <span>Dashboard</span>
+            </a>
+            <a href="#" onclick="scNavigate('profile');return false;" class="nav-item">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span>Profile</span>
+            </a>
+            
+            <div class="nav-divider"></div>
+            <span class="nav-label">Admin</span>
+            
+            <a href="#" class="nav-item active" data-sidebar-tab="admin-panel" onclick="switchSidebarView('admin-panel'); return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+                <span>Admin Panel</span>
+            </a>
+
+
+            <!-- Dynamic Department Items (populated by JS) -->
+            <div id="sidebarDeptSection" class="hidden">
+                <div class="nav-divider"></div>
+                <span class="nav-label">Departments</span>
+                <div id="sidebarDeptItems"></div>
+            </div>
+
+            <!-- Analytics Section -->
+            <div id="sidebarAnalyticsSection" class="hidden">
+                <div class="nav-divider"></div>
+                <span class="nav-label">Analytics</span>
+                <a href="#" class="nav-item" data-sidebar-tab="weeklyPoints" onclick="switchSidebarView('weeklyPoints'); return false;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/>
+                    </svg>
+                    <span>Weekly Points</span>
+                </a>
+                <a href="#" class="nav-item" data-sidebar-tab="weeklyManager" onclick="switchSidebarView('weeklyManager'); return false;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                    </svg>
+                    <span>Month Manager</span>
+                </a>
+                <a href="#" class="nav-item" data-sidebar-tab="adminOfMonth" onclick="switchSidebarView('adminOfMonth'); return false;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>
+                    </svg>
+                    <span>Admin of the Month</span>
+                </a>
+            </div>
+        </nav>
+        
+        <div class="sidebar-footer">
+            <div class="user-card">
+                <img src="/showcase/assets/default-avatar.png" alt="" class="user-avatar" id="sidebarAvatar">
+                <div class="user-info">
+                    <span class="user-name" id="sidebarUserName">Loading...</span>
+                    <span class="user-role" id="sidebarUserRole">Admin</span>
+                </div>
+                <button onclick="scBackToDashboard()" class="logout-btn" title="Back to Dashboard">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </aside>
+    
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="content-header">
+            <div class="header-left">
+                <button class="mobile-menu-btn" id="mobileMenuBtn">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"/>
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
+                <h1 class="page-title">Admin Panel</h1>
+            </div>
+        </header>
+        
+        <div class="content-body">
+            <!-- Tabs -->
+            <div class="admin-tabs">
+                <button class="tab-btn active" data-tab="users">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                        <circle cx="9" cy="7" r="4"/>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                    </svg>
+                    Users
+                </button>
+                <button class="tab-btn" data-tab="roles">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                    </svg>
+                    Roles
+                </button>
+                <button class="tab-btn" data-tab="applications">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                    </svg>
+                    Applications
+                    <span class="tab-badge" id="pendingCount">0</span>
+                </button>
+                <button class="tab-btn" data-tab="settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4"/>
+                    </svg>
+                    Settings
+                </button>
+                
+                <button class="tab-btn" data-tab="customize">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/>
+                        <path d="M2 12h20"/>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </svg>
+                    Customize
+                </button>
+                <button class="tab-btn" data-tab="showcase">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                    Showcase
+                </button>
+                <button class="tab-btn" data-tab="eventlogs">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                        <line x1="10" y1="9" x2="8" y2="9"/>
+                    </svg>
+                    Event Logs
+                </button>
+                <button class="tab-btn hidden" data-tab="devs" id="devsTab">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="16 18 22 12 16 6"/>
+                        <polyline points="8 6 2 12 8 18"/>
+                    </svg>
+                    Devs
+                </button>
+                <button class="tab-btn" data-tab="vacations" id="vacationsTab">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    Vacations
+                    <span class="tab-badge" id="pendingVacationsCount">0</span>
+                </button>
+                <button class="tab-btn" data-tab="resignations" id="resignationsTab">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                    Resignations
+                    <span class="tab-badge" id="pendingResignationsCount">0</span>
+                </button>
+                <button class="tab-btn" data-tab="departments" id="departmentsTab">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+                    </svg>
+                    Departments
+                </button>
+                <button class="tab-btn" data-tab="rules" id="rulesTab">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                    </svg>
+                    Rules
+                </button>
+            </div>
+            
+            <!-- Users Tab -->
+            <div class="tab-content active" id="users-tab">
+                <div class="tab-header">
+                    <div class="search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" placeholder="Search users..." id="userSearch">
+                    </div>
+                    <div class="filter-row">
+                        <select class="form-select" id="userStatusFilter">
+                            <option value="">All Status</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <select class="form-select" id="userRoleFilter">
+                            <option value="">All Roles</option>
+                        </select>
+                        <select class="form-select" id="earningsPeriodFilter">
+                            <option value="all">All Time</option>
+                            <option value="day">Today</option>
+                            <option value="week">Last 7 Days</option>
+                            <option value="month">Last Month</option>
+                            <option value="3month">Last 3 Months</option>
+                            <option value="6month">Last 6 Months</option>
+                            <option value="custom">Custom Range</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" id="addUserBtn">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        Add User
+                    </button>
+                </div>
+                
+                <div class="table-container">
+                    <table class="data-table" id="usersTable">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Discord ID</th>
+                                <th>Roles</th>
+                                <th>Status</th>
+                                <th>Hours</th>
+                                <th>Earnings</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usersTableBody">
+                            <!-- Users loaded dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+                <div class="table-footer">
+                    <div class="table-info">
+                        <span id="usersTableInfo">Showing 0 of 0 users</span>
+                    </div>
+                    <div class="table-actions">
+                        <button class="btn btn-outline btn-sm" id="refreshUsersBtn" title="Refresh">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 4v6h-6"/>
+                                <path d="M1 20v-6h6"/>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                        </button>
+                        <div class="pagination">
+                            <button class="btn btn-outline btn-sm" id="usersPrevBtn" onclick="usersPrevPage()">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="15 18 9 12 15 6"/>
+                                </svg>
+                                Prev
+                            </button>
+                            <span class="pagination-info" id="usersPageInfo">Page 1 of 1</span>
+                            <button class="btn btn-outline btn-sm" id="usersNextBtn" onclick="usersNextPage()">
+                                Next
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <polyline points="9 18 15 12 9 6"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Roles Tab -->
+            <div class="tab-content" id="roles-tab">
+                <div class="tab-header">
+                    <h3>Manage Roles</h3>
+                    <button class="btn btn-primary" id="addRoleBtn">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        Create Role
+                    </button>
+                </div>
+                
+                <div class="roles-list-admin" id="rolesListAdmin">
+                    <!-- Roles loaded dynamically -->
+                </div>
+            </div>
+            
+            <!-- Applications Tab -->
+            <div class="tab-content" id="applications-tab">
+                <div class="tab-header">
+                    <h3>Review Applications</h3>
+                    <div class="header-actions">
+                        <input type="text" class="form-input" id="appSearch" placeholder="Search username or Discord ID...">
+                        <select class="form-select" id="appTemplateFilter">
+                            <option value="">All Templates</option>
+                            <!-- Populated dynamically -->
+                        </select>
+                        <select class="form-select" id="appStatusFilter">
+                            <option value="">All</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <button class="btn btn-outline btn-sm" id="refreshAppsBtn" title="Refresh">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 4v6h-6"/>
+                                <path d="M1 20v-6h6"/>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="applications-list" id="applicationsList">
+                    <!-- Applications loaded dynamically -->
+                </div>
+                <div class="table-footer">
+                    <div class="table-info">
+                        <span id="appsTableInfo">Showing 0 of 0 applications</span>
+                    </div>
+                    <div class="pagination">
+                        <button class="btn btn-outline btn-sm" id="appsPrevBtn" onclick="appsPrevPage()">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="15 18 9 12 15 6"/>
+                            </svg>
+                            Prev
+                        </button>
+                        <span class="pagination-info" id="appsPageInfo">Page 1 of 1</span>
+                        <button class="btn btn-outline btn-sm" id="appsNextBtn" onclick="appsNextPage()">
+                            Next
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Settings Tab -->
+            <div class="tab-content" id="settings-tab">
+                <div class="settings-section">
+                    <h3>Duty Clock Settings</h3>
+                    <div class="setting-item">
+                        <div class="setting-info">
+                            <span class="setting-name">Enable Clock On Duty</span>
+                            <span class="setting-description">Allow staff members to clock in/out for duty</span>
+                        </div>
+                        <label class="toggle">
+                            <input type="checkbox" id="dutyClockEnabled">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                    <div style="margin-top:1rem;">
+                        <button class="btn btn-primary" id="saveSettingsBtn">Save Duty Settings</button>
+                    </div>
+                </div>
+
+                <!-- Week Configuration Section -->
+                <div class="settings-section" id="weekConfigSection">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                        <div>
+                            <h3>📅 Week Configuration</h3>
+                            <p class="form-hint">Define custom week date ranges per month. Used across departments, weekly points, and member profiles.</p>
+                        </div>
+                        <button class="btn btn-secondary" onclick="addWeekConfigRow()">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            Add Week
+                        </button>
+                    </div>
+                    <div id="weekConfigList"><!-- Week rows loaded dynamically --></div>
+                    <div style="margin-top:1rem;display:flex;gap:0.75rem;align-items:center;">
+                        <button class="btn btn-primary" onclick="saveWeekConfig()">Save Week Config</button>
+                        <button class="btn btn-outline" onclick="resetWeekConfigToDefault()">Reset to Default</button>
+                        <span id="weekConfigStatus" style="font-size:0.85rem;color:var(--text-muted);"></span>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+                        <div>
+                            <h3>Application Templates</h3>
+                            <p class="form-hint">Create and manage application forms. Toggle each template open/closed independently.</p>
+                        </div>
+                        <button class="btn btn-primary" onclick="openAppTemplateModal()">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="12" y1="5" x2="12" y2="19"/>
+                                <line x1="5" y1="12" x2="19" y2="12"/>
+                            </svg>
+                            Create Template
+                        </button>
+                    </div>
+                    <div id="appTemplatesList">
+                        <!-- Application templates loaded dynamically -->
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Clothing Tab -->
+            <div class="tab-content" id="clothing-tab">
+                <div class="clothing-header">
+                    <div class="clothing-title">
+                        <div class="clothing-icon">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M20.38 3.46L16 2a4 4 0 01-8 0L3.62 3.46a2 2 0 00-1.34 2.23l.58 3.47a1 1 0 00.99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 002-2V10h2.15a1 1 0 00.99-.84l.58-3.47a2 2 0 00-1.34-2.23z"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h2>Role Clothing</h2>
+                            <p>Manage uniform images for each role</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="clothing-grid" id="clothingGrid">
+                    <!-- Clothing cards loaded dynamically -->
+                </div>
+            </div>
+            
+            <!-- Clothing Modal -->
+            <div class="modal hidden" id="clothingModal">
+                <div class="modal-backdrop" data-close-modal></div>
+                <div class="modal-container modal-lg">
+                    <div class="modal-card">
+                        <div class="modal-header">
+                            <h2 id="clothingModalTitle">Edit Role Clothing</h2>
+                            <button class="modal-close" data-close-modal>
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M18 6L6 18M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            <form id="clothingForm">
+                                <input type="hidden" id="clothingRoleId">
+                                <div class="clothing-form-header">
+                                    <div class="role-preview-badge" id="clothingRoleBadge">Role Name</div>
+                                </div>
+                                
+                                <div class="clothing-images-grid">
+                                    <div class="clothing-image-card">
+                                        <label class="form-label">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                                                <circle cx="12" cy="7" r="4"/>
+                                            </svg>
+                                            Male Uniform
+                                        </label>
+                                        <div class="clothing-preview" id="malePreview">
+                                            <img src="" alt="Male uniform" id="malePreviewImg" class="hidden">
+                                            <div class="clothing-placeholder" id="malePlaceholder">
+                                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                                    <polyline points="21 15 16 10 5 21"/>
+                                                </svg>
+                                                <span>No image set</span>
+                                            </div>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">Image URL</label>
+                                            <div class="input-with-upload">
+                                                <input type="url" class="form-input" id="clothingMaleUrl" placeholder="https://example.com/male-uniform.png">
+                                                <input type="file" id="clothingMaleFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                                <button type="button" class="btn btn-upload" id="clothingMaleUploadBtn" title="Upload image">
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                                        <polyline points="17 8 12 3 7 8"/>
+                                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                            <span class="upload-status" id="maleUploadStatus"></span>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">Uniform Code</label>
+                                            <input type="text" class="form-input" id="clothingMaleCode" placeholder="e.g. shirt_m_01">
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="clothing-image-card">
+                                        <label class="form-label">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                                                <circle cx="12" cy="7" r="4"/>
+                                            </svg>
+                                            Female Uniform
+                                        </label>
+                                        <div class="clothing-preview" id="femalePreview">
+                                            <img src="" alt="Female uniform" id="femalePreviewImg" class="hidden">
+                                            <div class="clothing-placeholder" id="femalePlaceholder">
+                                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                                    <polyline points="21 15 16 10 5 21"/>
+                                                </svg>
+                                                <span>No image set</span>
+                                            </div>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">Image URL</label>
+                                            <div class="input-with-upload">
+                                                <input type="url" class="form-input" id="clothingFemaleUrl" placeholder="https://example.com/female-uniform.png">
+                                                <input type="file" id="clothingFemaleFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                                <button type="button" class="btn btn-upload" id="clothingFemaleUploadBtn" title="Upload image">
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                                        <polyline points="17 8 12 3 7 8"/>
+                                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                            <span class="upload-status" id="femaleUploadStatus"></span>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">Uniform Code</label>
+                                            <input type="text" class="form-input" id="clothingFemaleCode" placeholder="e.g. shirt_f_01">
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div class="form-actions">
+                                    <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                                    <button type="submit" class="btn btn-primary">Save Clothing</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Customize Tab -->
+            <div class="tab-content" id="customize-tab">
+                <div class="customize-layout">
+                    <!-- Customize Controls -->
+                    <div class="customize-controls">
+                        <div class="settings-section">
+                            <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                                Branding
+                            </h3>
+                            <div class="form-group">
+                                <label class="form-label">Site Name</label>
+                                <input type="text" class="form-input customize-live" id="custSiteName" placeholder="My Showcase" maxlength="50" data-key="siteName">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Site Description</label>
+                                <textarea class="form-input customize-live" id="custSiteDesc" placeholder="A brief description..." rows="2" maxlength="200" data-key="siteDescription"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Logo Image URL</label>
+                                <div class="input-with-upload">
+                                    <input type="url" class="form-input customize-live" id="custLogoImage" placeholder="https://example.com/logo.png" data-key="logoImage">
+                                    <input type="file" id="custLogoFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                    <button type="button" class="btn btn-upload" onclick="document.getElementById('custLogoFile').click()" title="Upload logo">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                    </button>
+                                </div>
+                                <span class="upload-status" id="custLogoUploadStatus"></span>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Banner Image URL</label>
+                                <div class="input-with-upload">
+                                    <input type="url" class="form-input customize-live" id="custBannerImage" placeholder="https://example.com/banner.png" data-key="bannerImage">
+                                    <input type="file" id="custBannerFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                    <button type="button" class="btn btn-upload" onclick="document.getElementById('custBannerFile').click()" title="Upload banner">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                    </button>
+                                </div>
+                                <span class="upload-status" id="custBannerUploadStatus"></span>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Discord Invite Link</label>
+                                <input type="url" class="form-input" id="custDiscordInvite" placeholder="https://discord.gg/..." data-key="discordInvite">
+                            </div>
+                        </div>
+
+                        <div class="settings-section">
+                            <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10"/></svg>
+                                Theme Colors
+                            </h3>
+                            <p class="form-hint" style="margin-bottom:1rem;">Changes update the live preview instantly. Click Save to persist.</p>
+                            <div class="color-grid">
+                                <div class="color-picker-group">
+                                    <label class="form-label">Primary Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custPrimaryColor" value="#a78bfa" data-key="primaryColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custPrimaryColorHex" value="#a78bfa" data-sync="custPrimaryColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Secondary Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custSecondaryColor" value="#7c3aed" data-key="secondaryColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custSecondaryColorHex" value="#7c3aed" data-sync="custSecondaryColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Accent Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custAccentColor" value="#6d28d9" data-key="accentColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custAccentColorHex" value="#6d28d9" data-sync="custAccentColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Background Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custBackgroundColor" value="#1e1440" data-key="backgroundColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custBackgroundColorHex" value="#1e1440" data-sync="custBackgroundColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Navbar Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custNavbarColor" value="#281e48" data-key="navbarColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custNavbarColorHex" value="#281e48" data-sync="custNavbarColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Card Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custCardColor" value="#30255a" data-key="cardColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custCardColorHex" value="#30255a" data-sync="custCardColor" maxlength="7">
+                                    </div>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label class="form-label">Text Color</label>
+                                    <div class="color-input-row">
+                                        <input type="color" class="color-swatch customize-live" id="custTextColor" value="#ffffff" data-key="textColor">
+                                        <input type="text" class="form-input color-hex customize-live" id="custTextColorHex" value="#ffffff" data-sync="custTextColor" maxlength="7">
+                                    </div>
+                                </div>
+                            </div>
+                            <button class="btn btn-outline btn-sm" id="custResetColors" style="margin-top:0.75rem;">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                                Reset to Defaults
+                            </button>
+                        </div>
+
+                        <div class="settings-section">
+                            <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+                                Hero & Title Animations
+                            </h3>
+                            <div class="form-group">
+                                <label class="form-label">Title Sequence (tab title animation, max 3)</label>
+                                <div id="custTitleSeqList" class="tag-input-list"></div>
+                                <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
+                                    <input type="text" class="form-input" id="custTitleSeqInput" placeholder="e.g. @MyBrand" maxlength="50">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="addCustomizeListItem('custTitleSeqList', 'custTitleSeqInput', 3)">Add</button>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Hero Texts (typing animation in hero, max 3)</label>
+                                <div id="custHeroTextsList" class="tag-input-list"></div>
+                                <div style="display:flex;gap:0.5rem;margin-top:0.5rem;">
+                                    <input type="text" class="form-input" id="custHeroTextsInput" placeholder="e.g. My Guild" maxlength="50">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="addCustomizeListItem('custHeroTextsList', 'custHeroTextsInput', 3)">Add</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section">
+                            <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                                Staff Categories (max 5)
+                            </h3>
+                            <div id="custStaffCatsList"></div>
+                            <button type="button" class="btn btn-outline btn-sm" id="custAddStaffCat" style="margin-top:0.5rem;">+ Add Category</button>
+                        </div>
+
+                        <div class="settings-section">
+                            <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                Access Control
+                            </h3>
+                            <div class="form-group">
+                                <label class="form-label">Access Mode</label>
+                                <select class="form-select" id="custAccessMode">
+                                    <option value="all">Everyone (public)</option>
+                                    <option value="role">Specific Discord Role</option>
+                                    <option value="admin">Admins Only</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="custAccessRoleGroup" style="display:none;">
+                                <label class="form-label">Required Discord Roles <span style="font-weight:400;color:var(--text-muted);">(any one is enough)</span></label>
+                                <!-- selected role chips -->
+                                <div id="custAccessRoleChips" class="access-role-chips"></div>
+                                <!-- dropdown to add roles -->
+                                <select class="form-select" id="custAccessRoleAdd" style="margin-top:0.5rem;">
+                                    <option value="">＋ Add a Discord role…</option>
+                                </select>
+                                <small style="color:var(--text-muted);font-size:0.78rem;">User needs at least one of these Discord roles to enter the site.</small>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;gap:1rem;padding:1rem 0;">
+                            <button class="btn btn-primary" id="saveCustomizeBtn" style="flex:1;">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                                Save All Changes
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Live Preview -->
+                    <div class="customize-preview-wrapper">
+                        <div class="customize-preview-header">
+                            <h4 style="margin:0;display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                Live Preview
+                            </h4>
+                            <button class="btn btn-outline btn-sm" id="custRefreshPreview" title="Refresh preview">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                            </button>
+                        </div>
+                        <div class="customize-preview-container" id="custPreviewContainer">
+                            <div class="cust-preview-scene" id="custPreviewScene">
+                                <!-- Navbar preview -->
+                                <div class="cust-prev-navbar" id="prevNavbar">
+                                    <div style="display:flex;align-items:center;gap:0.5rem;">
+                                        <img src="/showcase/assets/logo.png" class="cust-prev-logo" id="prevLogo">
+                                        <span class="cust-prev-brand" id="prevBrand">Showcase</span>
+                                    </div>
+                                    <div style="display:flex;gap:0.5rem;">
+                                        <span class="cust-prev-navlink">Staff</span>
+                                        <span class="cust-prev-navlink cust-prev-accent" id="prevNavAccent">Dashboard</span>
+                                    </div>
+                                </div>
+                                <!-- Hero preview -->
+                                <div class="cust-prev-hero" id="prevHero">
+                                    <div class="cust-prev-hero-glow" id="prevHeroGlow"></div>
+                                    <span class="cust-prev-badge" id="prevBadge">● Active</span>
+                                    <h2 class="cust-prev-title">Welcome to<br><span class="cust-prev-accent" id="prevHeroAccent">Showcase</span></h2>
+                                    <p class="cust-prev-desc" id="prevDesc">Guild Showcase</p>
+                                    <div style="display:flex;gap:0.5rem;margin-top:0.75rem;">
+                                        <span class="cust-prev-btn-primary" id="prevBtnPrimary">Dashboard</span>
+                                        <span class="cust-prev-btn-ghost" id="prevBtnGhost">Meet Team</span>
+                                    </div>
+                                </div>
+                                <!-- Card preview -->
+                                <div class="cust-prev-card" id="prevCard">
+                                    <div class="cust-prev-card-header" id="prevCardHeader">
+                                        <span class="cust-prev-stat-value cust-prev-accent" id="prevStat1">24</span>
+                                        <span class="cust-prev-stat-label">Members</span>
+                                    </div>
+                                    <div style="display:flex;gap:0.5rem;">
+                                        <div class="cust-prev-mini-card" id="prevMini1">
+                                            <span class="cust-prev-stat-value cust-prev-accent" style="font-size:0.9rem;">5</span>
+                                            <span class="cust-prev-stat-label">Roles</span>
+                                        </div>
+                                        <div class="cust-prev-mini-card" id="prevMini2">
+                                            <span class="cust-prev-stat-value cust-prev-accent" style="font-size:0.9rem;">128h</span>
+                                            <span class="cust-prev-stat-label">Hours</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Showcase Tab -->
+            <div class="tab-content" id="showcase-tab">
+                <div class="tab-header">
+                    <h3 style="display: flex; align-items: center; gap: 0.5rem;">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <circle cx="8.5" cy="8.5" r="1.5"/>
+                            <polyline points="21 15 16 10 5 21"/>
+                        </svg>
+                        3D Showcase Manager
+                    </h3>
+                    <button class="btn btn-primary" id="addShowcaseBtn">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        Add Image
+                    </button>
+                </div>
+                
+                <p class="setting-description" style="margin-bottom: 1.5rem; color: var(--text-muted);">
+                    Manage images displayed in the showcase section on the landing page. You can add up to 20 images.
+                </p>
+                
+                <div class="showcase-grid" id="showcaseGrid">
+                    <!-- Showcase items loaded dynamically -->
+                </div>
+            </div>
+            
+            <!-- Showcase Add/Edit Modal -->
+            <div class="modal hidden" id="showcaseModal">
+                <div class="modal-backdrop" data-close-modal></div>
+                <div class="modal-container">
+                    <div class="modal-card">
+                        <div class="modal-header">
+                            <h3 id="showcaseModalTitle">Add Showcase Image</h3>
+                            <button class="modal-close" data-close-modal>&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <form id="showcaseForm">
+                                <input type="hidden" id="showcaseId">
+                                <div class="form-group">
+                                    <label class="form-label">Title</label>
+                                    <input type="text" class="form-input" id="showcaseTitle" placeholder="Enter title..." maxlength="50" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Description</label>
+                                    <textarea class="form-input" id="showcaseDescription" placeholder="Enter description..." rows="3" maxlength="150"></textarea>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Image</label>
+                                    <div class="showcase-image-upload">
+                                        <div class="showcase-preview-box" id="showcasePreviewBox">
+                                            <img src="" alt="Preview" id="showcasePreviewImg" class="hidden">
+                                            <div class="showcase-upload-placeholder" id="showcaseUploadPlaceholder">
+                                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                                    <polyline points="21 15 16 10 5 21"/>
+                                                </svg>
+                                                <span>Click or drag to upload</span>
+                                            </div>
+                                        </div>
+                                        <input type="file" id="showcaseImageFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                        <div class="showcase-url-input">
+                                            <span class="input-label-or">OR</span>
+                                            <input type="url" class="form-input" id="showcaseImageUrl" placeholder="Paste image URL...">
+                                        </div>
+                                        <span class="upload-status" id="showcaseUploadStatus"></span>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Order (1-20)</label>
+                                    <input type="number" class="form-input" id="showcaseOrder" min="1" max="20" value="1">
+                                </div>
+                                <div class="form-actions">
+                                    <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                                    <button type="submit" class="btn btn-primary" id="saveShowcaseBtn">Save</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Devs Tab (Super Admin Only) -->
+            <div class="tab-content" id="devs-tab">
+                <div class="settings-section">
+                    <div class="devs-header">
+                        <h3>🔧 Developer Settings</h3>
+                        <span class="devs-badge">Super Admin Only</span>
+                    </div>
+                    <p class="setting-description" style="margin-bottom: 1.5rem; color: var(--text-muted);">These settings are only accessible to super administrators.</p>
+                </div>
+                
+                <div class="settings-section">
+                    <h3>📝 Application Webhooks</h3>
+                    <p class="setting-description" style="margin-bottom: 1rem; color: var(--text-muted);">Discord webhook URLs for application notifications</p>
+                    <div class="form-group">
+                        <label class="form-label">Pending Applications Webhook</label>
+                        <input type="text" class="form-input" id="webhookAppPending" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Approved Applications Webhook</label>
+                        <input type="text" class="form-input" id="webhookAppApproved" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Rejected Applications Webhook</label>
+                        <input type="text" class="form-input" id="webhookAppRejected" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                </div>
+                
+                <div class="settings-section">
+                    <h3>⏰ Duty Webhooks</h3>
+                    <p class="setting-description" style="margin-bottom: 1rem; color: var(--text-muted);">Discord webhook URLs for duty clock in/out notifications</p>
+                    <div class="form-group">
+                        <label class="form-label">Clock In Webhook</label>
+                        <input type="text" class="form-input" id="webhookDutyClockIn" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Clock Out Webhook</label>
+                        <input type="text" class="form-input" id="webhookDutyClockOut" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                </div>
+                
+                <div class="settings-section">
+                    <h3>🏖️ Vacation Webhooks</h3>
+                    <p class="setting-description" style="margin-bottom: 1rem; color: var(--text-muted);">Discord webhook URLs for vacation request notifications</p>
+                    <div class="form-group">
+                        <label class="form-label">Pending Vacation Webhook</label>
+                        <input type="text" class="form-input" id="webhookVacPending" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Approved Vacation Webhook</label>
+                        <input type="text" class="form-input" id="webhookVacApproved" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Rejected Vacation Webhook</label>
+                        <input type="text" class="form-input" id="webhookVacRejected" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                </div>
+                
+                <div class="settings-section">
+                    <h3>📋 Resignation Webhooks</h3>
+                    <p class="setting-description" style="margin-bottom: 1rem; color: var(--text-muted);">Discord webhook URLs for resignation request notifications</p>
+                    <div class="form-group">
+                        <label class="form-label">Pending Resignation Webhook</label>
+                        <input type="text" class="form-input" id="webhookResPending" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Approved Resignation Webhook</label>
+                        <input type="text" class="form-input" id="webhookResApproved" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Rejected Resignation Webhook</label>
+                        <input type="text" class="form-input" id="webhookResRejected" placeholder="https://discord.com/api/webhooks/...">
+                    </div>
+                </div>
+                
+                <div class="settings-section">
+                    <button class="btn btn-primary" id="saveWebhooksBtn">Save Webhooks</button>
+                </div>
+
+                <!-- DM Notification Templates -->
+                <div class="settings-section dm-templates-section">
+                    <div class="devs-header" style="margin-bottom: 0.25rem;">
+                        <h3>📩 DM Notification Templates</h3>
+                        <span class="devs-badge" style="background: var(--primary-20); color: var(--primary);">Bot DM</span>
+                    </div>
+                    <p class="setting-description" style="margin-bottom: 1.5rem; color: var(--text-muted);">
+                        Configure Discord DM messages sent to users when their requests are reviewed. Requires a bot token in the <code>.env</code> file.
+                    </p>
+                    
+                    <div class="dm-templates-grid" id="dmTemplatesGrid">
+                        <!-- DM template cards loaded dynamically -->
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Event Logs Tab -->
+            <div class="tab-content" id="eventlogs-tab">
+                <div class="event-logs-header">
+                    <div class="event-logs-header-top">
+                        <div class="event-logs-title">
+                            <div class="event-logs-icon">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                    <polyline points="14 2 14 8 20 8"/>
+                                    <line x1="16" y1="13" x2="8" y2="13"/>
+                                    <line x1="16" y1="17" x2="8" y2="17"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <h3>Activity Log</h3>
+                                <p>Track all user and system changes</p>
+                            </div>
+                        </div>
+                        <button class="btn btn-outline" id="refreshEventLogsBtn">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 4v6h-6"/>
+                                <path d="M1 20v-6h6"/>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                            Refresh
+                        </button>
+                    </div>
+                    <div class="event-logs-filters">
+                        <div class="search-box">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"/>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                            </svg>
+                            <input type="text" placeholder="Search by name or description..." id="eventLogSearch">
+                        </div>
+                        <div class="filter-group">
+                            <select class="form-select" id="eventLogActionFilter">
+                                <option value="">All Actions</option>
+                                <option value="user_created">User Created</option>
+                                <option value="user_updated">User Updated</option>
+                                <option value="user_deleted">User Deleted</option>
+                                <option value="user_approved">User Approved</option>
+                                <option value="user_rejected">User Rejected</option>
+                                <option value="role_assigned">Role Assigned</option>
+                                <option value="role_removed">Role Removed</option>
+                                <option value="status_changed">Status Changed</option>
+                            </select>
+                            <div class="date-filter-group">
+                                <div class="date-input-wrapper">
+                                    <label>From</label>
+                                    <input type="date" class="form-input" id="eventLogStartDate">
+                                </div>
+                                <div class="date-input-wrapper">
+                                    <label>To</label>
+                                    <input type="date" class="form-input" id="eventLogEndDate">
+                                </div>
+                            </div>
+                            <button class="btn btn-ghost" id="clearEventLogFilters">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M18 6L6 18M6 6l12 12"/>
+                                </svg>
+                                Clear
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="event-logs-list" id="eventLogsList">
+                    <!-- Event logs loaded dynamically -->
+                </div>
+                
+                <div class="pagination" id="eventLogsPagination">
+                    <!-- Pagination loaded dynamically -->
+                </div>
+            </div>
+
+            <!-- Vacations Tab -->
+            <div class="tab-content" id="vacations-tab">
+                <div class="tab-header">
+                    <div class="tab-header-info">
+                        <h3>🏖️ Vacation Requests</h3>
+                        <p>Manage employee vacation and cut vacation requests</p>
+                    </div>
+                    <div class="header-actions">
+                        <input type="text" class="form-input" id="vacSearchAdmin" placeholder="Search username or Discord ID...">
+                        <select class="form-select" id="vacStatusFilter">
+                            <option value="">All Status</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <button class="btn btn-outline btn-sm" id="refreshVacationsBtn" title="Refresh">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="data-table" id="vacationsTable">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Type</th>
+                                <th>Start Date</th>
+                                <th>End Date</th>
+                                <th>Reason</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vacationsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Resignations Tab -->
+            <div class="tab-content" id="resignations-tab">
+                <div class="tab-header">
+                    <div class="tab-header-info">
+                        <h3>📋 Resignation Requests</h3>
+                        <p>Manage employee resignation requests</p>
+                    </div>
+                    <div class="header-actions">
+                        <input type="text" class="form-input" id="resSearchAdmin" placeholder="Search username or Discord ID...">
+                        <select class="form-select" id="resStatusFilter">
+                            <option value="">All Status</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <button class="btn btn-outline btn-sm" id="refreshResignationsBtn" title="Refresh">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="data-table" id="resignationsTable">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Reason</th>
+                                <th>Status</th>
+                                <th>Submitted</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resignationsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Departments Management Tab -->
+            <div class="tab-content" id="departments-tab">
+                <div class="tab-header">
+                    <div class="tab-header-info">
+                        <h3>📋 Departments Management</h3>
+                        <p>Create and manage responsibility departments</p>
+                    </div>
+                    <button class="btn btn-primary" id="addDepartmentBtn">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        Create Department
+                    </button>
+                </div>
+                <div class="departments-grid" id="departmentsGrid">
+                    <!-- Departments loaded dynamically -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="rules-tab">
+                <div class="tab-header">
+                    <div class="tab-header-info">
+                        <h3>📋 Rules Management</h3>
+                        <p>Create and manage rule groups and individual rules</p>
+                    </div>
+                    <button class="btn btn-primary" onclick="openScRuleModal()">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        New Rule Group
+                    </button>
+                </div>
+                <div id="rulesListAdmin">
+                    <!-- Rendered dynamically -->
+                </div>
+            </div>
+
+        </div><!-- /.content-body -->
+
+        <!-- Department View (hidden by default, shown when dept sidebar item clicked) -->
+        <div class="content-body hidden" id="departmentViewContainer">
+            <div class="dept-view-header" id="deptViewHeader">
+                <!-- Dept name, icon, description - populated by JS -->
+            </div>
+            <div class="dept-view-controls">
+                <div class="dept-week-selector">
+                    <label>Month:</label>
+                    <select class="form-select" id="deptMonthSelect"></select>
+                    <label>Week:</label>
+                    <select class="form-select" id="deptWeekSelect"></select>
+                </div>
+                <div class="dept-view-tabs">
+                    <button class="dept-tab-btn active" data-dept-tab="members" onclick="switchDeptViewTab('members')">Members & Points</button>
+                    <button class="dept-tab-btn" data-dept-tab="deptLogs" onclick="switchDeptViewTab('deptLogs')">Logs</button>
+                </div>
+            </div>
+
+            <!-- Members & Points Sub-tab -->
+            <div class="dept-view-content active" id="deptMembersContent">
+                <div class="tab-header" style="margin-bottom:1rem;">
+                    <div class="search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" id="deptMembersSearch" class="search-input" placeholder="Search members by name or ID...">
+                    </div>
+                    <label class="dept-role-filter-label" style="display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;color:var(--text-muted);cursor:pointer;">
+                        <input type="checkbox" id="deptMembersRoleFilter" style="accent-color:var(--primary)">
+                        Show only members with department roles
+                    </label>
+                </div>
+                <div class="table-container">
+                    <table class="data-table" id="deptMembersTable">
+                        <thead id="deptMembersTableHead">
+                            <!-- Dynamic columns: User, Role, [point fields], Total, Actions -->
+                        </thead>
+                        <tbody id="deptMembersTableBody">
+                            <!-- Members loaded dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Department Logs Sub-tab -->
+            <div class="dept-view-content hidden" id="deptLogsContent">
+                <div class="event-logs-header">
+                    <div class="search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" placeholder="Search logs..." id="deptLogSearch">
+                    </div>
+                </div>
+                <div class="event-logs-list" id="deptLogsList"></div>
+                <div class="pagination" id="deptLogsPagination"></div>
+            </div>
+        </div>
+
+        <!-- Weekly Points View -->
+        <div class="content-body hidden" id="weeklyPointsContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info">
+                    <h2>📊 Weekly Points</h2>
+                    <p>Top 3 performers per department for the selected week</p>
+                </div>
+                <div class="analytics-controls">
+                    <select class="form-select" id="wpMonthSelect"></select>
+                    <select class="form-select" id="wpWeekSelect"></select>
+                </div>
+            </div>
+            <div class="weekly-points-grid" id="weeklyPointsGrid">
+                <!-- Weekly points cards loaded dynamically -->
+            </div>
+        </div>
+
+        <!-- Month Manager View -->
+        <div class="content-body hidden" id="weeklyManagerContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info">
+                    <h2>👔 Month Manager</h2>
+                    <p>Manually selected top 3 per department per month</p>
+                </div>
+                <div class="analytics-controls">
+                    <select class="form-select" id="wmMonthSelect"></select>
+                </div>
+            </div>
+            <div class="weekly-manager-grid" id="weeklyManagerGrid">
+                <!-- Month manager cards loaded dynamically -->
+            </div>
+        </div>
+
+        <!-- Admin of the Month View -->
+        <div class="content-body hidden" id="adminOfMonthContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info">
+                    <h2>🏆 Admin of the Month</h2>
+                    <p>Top 10 admins across all departments for the current month</p>
+                </div>
+                <div class="analytics-controls">
+                    <select class="form-select" id="aomMonthSelect"></select>
+                </div>
+            </div>
+            <div class="aom-leaderboard" id="aomLeaderboard">
+                <!-- Leaderboard loaded dynamically -->
+            </div>
+        </div>
+
+    </main>
+    
+    <!-- Event Log Details Modal -->
+    <div class="modal hidden" id="eventLogModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Event Details</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body" id="eventLogDetails">
+                    <!-- Event details loaded dynamically -->
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Add User Modal -->
+    <div class="modal hidden" id="userModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="userModalTitle">Add User</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="userForm">
+                        <input type="hidden" id="userId">
+                        <div class="form-group">
+                            <label class="form-label required">Discord User ID</label>
+                            <input type="text" class="form-input" id="userDiscordId" placeholder="Enter Discord ID" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Username</label>
+                            <input type="text" class="form-input" id="userUsername" placeholder="Username (optional)">
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Citizen ID</label>
+                                <input type="text" class="form-input" id="userCitizenId" placeholder="e.g. ABC12345">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Character Name</label>
+                                <input type="text" class="form-input" id="userCharacterName" placeholder="In-game character name">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Status</label>
+                            <select class="form-select" id="userStatus">
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Staff Category (Homepage Display)</label>
+                            <select class="form-select" id="userStaffCategory">
+                                <option value="none">None</option>
+                                <!-- Dynamic categories loaded by JS -->
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Duty Time</label>
+                            <div class="duty-time-inputs">
+                                <div class="duty-time-field">
+                                    <input type="number" class="form-input" id="userDutyDays" placeholder="0" min="0" value="0">
+                                    <span class="duty-time-label">Days</span>
+                                </div>
+                                <div class="duty-time-field">
+                                    <input type="number" class="form-input" id="userDutyHoursInput" placeholder="0" min="0" max="23" value="0">
+                                    <span class="duty-time-label">Hours</span>
+                                </div>
+                                <div class="duty-time-field">
+                                    <input type="number" class="form-input" id="userDutyMinutes" placeholder="0" min="0" max="59" value="0">
+                                    <span class="duty-time-label">Minutes</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Earnings ($)</label>
+                            <input type="number" class="form-input" id="userEarnings" placeholder="0.00" step="0.01" min="0">
+                            <p class="text-muted" style="font-size: 0.75rem; margin-top: 0.25rem;">Edit manually or auto-calculated from duty time</p>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Warning Points</label>
+                                <input type="number" class="form-input" id="userWarningPoints" placeholder="0" min="0" value="0">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Strike Points</label>
+                                <input type="number" class="form-input" id="userStrikePoints" placeholder="0" min="0" value="0">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <div class="toggle-setting">
+                                <div class="toggle-info">
+                                    <span class="toggle-label">Admin Access</span>
+                                    <span class="toggle-description">Grant full admin panel access</span>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="userIsAdmin">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save User</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Role Modal -->
+    <div class="modal hidden" id="roleModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="roleModalTitle">Create Role</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="roleForm">
+                        <input type="hidden" id="roleId">
+                        <div class="form-group">
+                            <label class="form-label required">Role Name</label>
+                            <input type="text" class="form-input" id="roleName" placeholder="e.g. Moderator" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Color</label>
+                                <input type="color" class="form-color" id="roleColor" value="#39FF14">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Icon (emoji)</label>
+                                <input type="text" class="form-input" id="roleIcon" placeholder="🛡️">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Hourly Rate ($)</label>
+                            <input type="number" class="form-input" id="roleRate" placeholder="0.00" step="0.01" min="0">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-textarea" id="roleDescription" placeholder="Role description..." rows="2"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Permissions</label>
+                            <div class="permissions-grid">
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permAccessAdminUsers">
+                                    <span>Access Admin Users Tab</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permDeleteUsers">
+                                    <span>Can Delete Users</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permAccessApplications">
+                                    <span>Can Access Applications Tab</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permReviewApplications">
+                                    <span>Can Accept/Reject Applications</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permManageVacations">
+                                    <span>Can Manage Vacations</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permManageResignations">
+                                    <span>Can Manage Resignations</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permAccessRules">
+                                    <span>Can View Rules Page</span>
+                                </label>
+                                <label class="permission-item">
+                                    <input type="checkbox" id="permManageRules">
+                                    <span>Can Manage Rules</span>
+                                </label>
+                            </div>
+                            <p class="text-muted" style="font-size: 0.75rem; margin-top: 0.5rem;">
+                                Users with limited admin permissions can access only the tabs/actions granted by their role.
+                            </p>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Role</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Assign Role Modal -->
+    <div class="modal hidden" id="assignRoleModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Assign Role</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="assignUserId">
+                    <div class="user-preview" id="assignUserPreview">
+                        <!-- User preview loaded dynamically -->
+                    </div>
+                    <div class="roles-checkboxes" id="rolesCheckboxes">
+                        <!-- Roles checkboxes loaded dynamically -->
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-primary" id="saveRolesBtn">Save Roles</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Application Detail Modal -->
+    <div class="modal hidden" id="applicationModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Application Details</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body" id="applicationDetails">
+                    <!-- Application details loaded dynamically -->
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Custom Date Range Dialog -->
+    <dialog id="customRangeDialog" class="custom-range-dialog">
+        <form method="dialog" class="custom-range-dialog__form">
+            <header>
+                <h3>📅 Custom Date Range</h3>
+                <p>Select a date range to filter earnings</p>
+            </header>
+            <div class="form-row">
+                <label>
+                    Start Date
+                    <input type="date" id="customStartDate" required>
+                </label>
+                <label>
+                    End Date
+                    <input type="date" id="customEndDate" required>
+                </label>
+            </div>
+            <footer>
+                <button type="button" data-action="cancel">Cancel</button>
+                <button type="submit" data-action="confirm">Apply Range</button>
+            </footer>
+        </form>
+    </dialog>
+    
+    <script src="/showcase/guild-context.js"></script>
+    <script src="/showcase/sc-app.js"></script>
+    <script src="/showcase/sc-admin-app.js"></script>
+
+    <!-- Review Request Modal (Vacation/Resignation) -->
+    <div class="modal hidden" id="reviewRequestModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="reviewRequestTitle">Review Request</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="reviewRequestId">
+                    <input type="hidden" id="reviewRequestType">
+                    <div id="reviewRequestDetails" style="margin-bottom:1rem;"></div>
+                    <div class="form-group">
+                        <label class="form-label">Review Note (optional)</label>
+                        <textarea class="form-textarea" id="reviewRequestNote" rows="3" placeholder="Add a note..."></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-danger" onclick="handleReviewRequest('rejected')">Reject</button>
+                        <button type="button" class="btn btn-primary" onclick="handleReviewRequest('approved')">Approve</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Modal (Create/Edit) -->
+    <div class="modal hidden" id="departmentModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="deptModalTitle">Create Department</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="departmentForm">
+                        <input type="hidden" id="deptId">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Department Name *</label>
+                                <input type="text" class="form-input" id="deptName" required placeholder="e.g., Sales Department">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Icon</label>
+                                <input type="text" class="form-input" id="deptIcon" placeholder="📋" maxlength="4">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label">Color</label>
+                                <input type="color" class="form-input" id="deptColor" value="#39FF14">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-input" id="deptDescription" rows="2" placeholder="Department description..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Department Roles</label>
+                            <p class="form-hint">Select which roles belong to this department</p>
+                            <div class="dept-roles-checkboxes" id="deptRolesCheckboxes">
+                                <!-- Role checkboxes populated by JS -->
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Point Fields (max 5)</label>
+                            <p class="form-hint">Custom point categories for this department</p>
+                            <div id="deptPointFieldsList" class="dept-point-fields-list">
+                                <!-- Point fields populated by JS -->
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" id="addPointFieldBtn" onclick="addDeptPointField()">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                Add Point Field
+                            </button>
+                        </div>
+                        <div class="form-group">
+                            <label class="toggle-label" style="display:flex;align-items:center;gap:0.75rem;cursor:pointer">
+                                <input type="checkbox" id="deptShowPointsOnProfile" checked style="accent-color:var(--primary);width:18px;height:18px">
+                                <span>
+                                    <span class="form-label" style="margin:0;display:block">Show Points on Profile</span>
+                                    <span class="form-hint" style="margin:0">Display this department's points in all members' profile page</span>
+                                </span>
+                            </label>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Department</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Points Modal -->
+    <div class="modal hidden" id="editPointsModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Edit Points</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editPointsUserId">
+                    <div class="user-preview" id="editPointsUserPreview"></div>
+                    <div class="edit-points-week-info" id="editPointsWeekInfo"></div>
+                    <div id="editPointsFields">
+                        <!-- Point fields populated by JS -->
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-primary" id="savePointsBtn" onclick="handleSavePoints()">Save Points</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Month Manager Edit Modal -->
+    <div class="modal hidden" id="weeklyManagerModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="wmModalTitle">Set Month Manager</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="wmDeptId">
+                    <div class="wm-rank-entries">
+                        <div class="wm-rank-entry">
+                            <span class="wm-rank-badge gold">🥇 1st</span>
+                            <select class="form-select" id="wmRank1"></select>
+                        </div>
+                        <div class="wm-rank-entry">
+                            <span class="wm-rank-badge silver">🥈 2nd</span>
+                            <select class="form-select" id="wmRank2"></select>
+                        </div>
+                        <div class="wm-rank-entry">
+                            <span class="wm-rank-badge bronze">🥉 3rd</span>
+                            <select class="form-select" id="wmRank3"></select>
+                        </div>
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-primary" onclick="handleSaveWeeklyManager()">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Log Details Modal -->
+    <div class="modal hidden" id="deptLogDetailModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Department Log Details</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body" id="deptLogDetailContent"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Template Modal -->
+    <div class="modal hidden" id="appTemplateModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="appTemplateModalTitle">Create Application Template</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="appTemplateForm">
+                        <input type="hidden" id="appTemplateId">
+                        <div class="form-group">
+                            <label class="form-label">Template Name *</label>
+                            <input type="text" class="form-input" id="appTemplateName" required placeholder="e.g., Staff Application">
+                        </div>
+                        <div class="form-group">
+                            <div class="toggle-setting">
+                                <div class="toggle-info">
+                                    <span class="setting-name">Application Open</span>
+                                    <span class="setting-description">Allow users to submit this application</span>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="appTemplateOpen">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Auto-Assign Role on Approval</label>
+                            <select class="form-select" id="appTemplateAutoRole">
+                                <option value="">None</option>
+                                <!-- Populated by JS -->
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Questions</label>
+                            <div id="appTemplateQuestionsList" class="dept-questions-list"></div>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="addAppTemplateQuestion()">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                Add Question
+                            </button>
+                        </div>
+                        <div class="form-group" style="margin-top:1.5rem;">
+                            <label class="form-label" style="display:flex;align-items:center;gap:0.5rem;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                                Custom Webhooks <span style="color:var(--text-muted);font-weight:400;font-size:0.8rem;">(optional — overrides global webhooks)</span>
+                            </label>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Pending Webhook URL</label>
+                            <input type="url" class="form-input" id="appTemplateWebhookPending" placeholder="https://discord.com/api/webhooks/...">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Approved Webhook URL</label>
+                            <input type="url" class="form-input" id="appTemplateWebhookApproved" placeholder="https://discord.com/api/webhooks/...">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Rejected Webhook URL</label>
+                            <input type="url" class="form-input" id="appTemplateWebhookRejected" placeholder="https://discord.com/api/webhooks/...">
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Template</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+
+    <!-- DM Template Editor Modal -->
+    <div class="modal hidden" id="dmTemplateModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card dm-template-editor">
+                <div class="modal-header">
+                    <h2 id="dmTemplateModalTitle">Edit DM Template</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M18 6L6 18M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="dmTemplateKey">
+                    
+                    <!-- Enabled Toggle -->
+                    <div class="dm-editor-toggle">
+                        <div class="setting-item" style="border:none; padding:0;">
+                            <div class="setting-info">
+                                <span class="setting-name">Enable DM Notification</span>
+                                <span class="setting-description">Send this DM when the event occurs</span>
+                            </div>
+                            <label class="toggle">
+                                <input type="checkbox" id="dmTemplateEnabled">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="dm-editor-layout">
+                        <!-- Left: Editor -->
+                        <div class="dm-editor-fields">
+                            <div class="form-group">
+                                <label class="form-label">Message Content</label>
+                                <textarea class="form-input dm-textarea" id="dmTemplateContent" rows="3" placeholder="Hey {user}! Your request has been reviewed..."></textarea>
+                                <span class="form-hint">Plain text message sent along with the embed. Use aliases below.</span>
+                            </div>
+
+                            <div class="dm-embed-section">
+                                <div class="setting-item" style="border:none; padding:0.5rem 0;">
+                                    <div class="setting-info">
+                                        <span class="setting-name">Include Embed</span>
+                                        <span class="setting-description">Add a rich embed card to the DM</span>
+                                    </div>
+                                    <label class="toggle">
+                                        <input type="checkbox" id="dmEmbedEnabled">
+                                        <span class="toggle-slider"></span>
+                                    </label>
+                                </div>
+
+                                <div class="dm-embed-fields" id="dmEmbedFields">
+                                    <div class="form-group">
+                                        <label class="form-label">Embed Title</label>
+                                        <input type="text" class="form-input" id="dmEmbedTitle" placeholder="✅ Application Approved">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">Embed Description</label>
+                                        <textarea class="form-input dm-textarea" id="dmEmbedDescription" rows="5" placeholder="Congratulations {username}!&#10;&#10;**Reviewed by:** {reviewedBy}&#10;**Note:** {note}"></textarea>
+                                        <span class="form-hint">Supports Discord markdown: **bold**, *italic*, __underline__, ~~strikethrough~~</span>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">Embed Color</label>
+                                        <div class="dm-color-picker">
+                                            <input type="color" class="form-color" id="dmEmbedColor" value="#00FF00">
+                                            <input type="text" class="form-input" id="dmEmbedColorHex" placeholder="#00FF00" maxlength="7" style="flex:1;">
+                                            <div class="dm-color-presets">
+                                                <button type="button" class="dm-color-btn" data-color="#00FF00" style="background:#00FF00" title="Green"></button>
+                                                <button type="button" class="dm-color-btn" data-color="#FF0000" style="background:#FF0000" title="Red"></button>
+                                                <button type="button" class="dm-color-btn" data-color="#FFA500" style="background:#FFA500" title="Orange"></button>
+                                                <button type="button" class="dm-color-btn" data-color="#0099FF" style="background:#0099FF" title="Blue"></button>
+                                                <button type="button" class="dm-color-btn" data-color="#9B59B6" style="background:#9B59B6" title="Purple"></button>
+                                                <button type="button" class="dm-color-btn" data-color="#FF69B4" style="background:#FF69B4" title="Pink"></button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="dm-embed-divider"></div>
+
+                                    <!-- Thumbnail & Image -->
+                                    <div class="form-row">
+                                        <div class="form-group">
+                                            <label class="form-label">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;">
+                                                    <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+                                                    <polyline points="21 15 16 10 5 21"/>
+                                                </svg>
+                                                Thumbnail
+                                            </label>
+                                            <div class="input-with-upload">
+                                                <input type="url" class="form-input" id="dmEmbedThumbnail" placeholder="https://example.com/thumb.png">
+                                                <input type="file" id="dmThumbnailFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                                <button type="button" class="btn btn-upload" id="dmThumbnailUploadBtn" title="Upload thumbnail">
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                                        <polyline points="17 8 12 3 7 8"/>
+                                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                            <span class="upload-status" id="dmThumbnailUploadStatus"></span>
+                                            <span class="form-hint">Small image shown top-right of the embed</span>
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;">
+                                                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                                    <polyline points="21 15 16 10 5 21"/>
+                                                </svg>
+                                                Image
+                                            </label>
+                                            <div class="input-with-upload">
+                                                <input type="url" class="form-input" id="dmEmbedImage" placeholder="https://example.com/image.png">
+                                                <input type="file" id="dmImageFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                                <button type="button" class="btn btn-upload" id="dmImageUploadBtn" title="Upload image">
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                                        <polyline points="17 8 12 3 7 8"/>
+                                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                            <span class="upload-status" id="dmImageUploadStatus"></span>
+                                            <span class="form-hint">Large image shown below the description</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="dm-embed-divider"></div>
+
+                                    <!-- Fields (dynamic) -->
+                                    <div class="form-group">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                                            <label class="form-label" style="margin:0;">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;">
+                                                    <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                                                    <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                                                </svg>
+                                                Embed Fields
+                                            </label>
+                                            <button type="button" class="btn btn-outline btn-sm" onclick="addDMEmbedField()">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                                                </svg>
+                                                Add Field
+                                            </button>
+                                        </div>
+                                        <span class="form-hint" style="margin-bottom:0.5rem;display:block;">Add name/value pairs displayed as fields in the embed (max 25). Aliases work here too.</span>
+                                        <div class="dm-embed-fields-list" id="dmEmbedFieldsList">
+                                            <!-- Fields added dynamically -->
+                                        </div>
+                                    </div>
+
+                                    <div class="dm-embed-divider"></div>
+
+                                    <!-- Footer -->
+                                    <div class="form-group">
+                                        <label class="form-label">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;">
+                                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                                            </svg>
+                                            Footer Text
+                                        </label>
+                                        <input type="text" class="form-input" id="dmEmbedFooterText" placeholder="Showcase Dashboard">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">Footer Icon</label>
+                                        <div class="input-with-upload">
+                                            <input type="url" class="form-input" id="dmEmbedFooterIcon" placeholder="https://example.com/icon.png">
+                                            <input type="file" id="dmFooterIconFile" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+                                            <button type="button" class="btn btn-upload" id="dmFooterIconUploadBtn" title="Upload footer icon">
+                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                                    <polyline points="17 8 12 3 7 8"/>
+                                                    <line x1="12" y1="3" x2="12" y2="15"/>
+                                                </svg>
+                                            </button>
+                                        </div>
+                                        <span class="upload-status" id="dmFooterIconUploadStatus"></span>
+                                        <span class="form-hint">Small icon displayed next to footer text</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Aliases Reference -->
+                        <div class="dm-aliases-panel">
+                            <div class="dm-aliases-header">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+                                </svg>
+                                <span>Available Aliases</span>
+                            </div>
+                            <p class="dm-aliases-hint">Click an alias to insert it into the focused field</p>
+                            <div class="dm-aliases-list" id="dmAliasesList">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Preview Section -->
+                    <div class="dm-preview-section">
+                        <button type="button" class="btn btn-outline btn-sm" id="dmPreviewToggle" onclick="toggleDMPreview()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                            </svg>
+                            Preview
+                        </button>
+                        <div class="dm-preview-container hidden" id="dmPreviewContainer">
+                            <div class="dm-preview-discord" id="dmPreviewDiscord">
+                                <!-- Preview rendered here -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-primary" id="saveDmTemplateBtn" onclick="handleSaveDMTemplate()">Save Template</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="./no-devtools.js"></script>
+
+    <!-- Rule Group Modal -->
+    <div class="modal hidden" id="scRuleModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="scRuleModalTitle">Create Rule Group</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="scRuleForm" onsubmit="handleScRuleFormSubmit(event)">
+                        <input type="hidden" id="scRuleEditId">
+                        <div class="form-group">
+                            <label class="form-label required">Group Name</label>
+                            <input type="text" class="form-input" id="scRuleNameInput" placeholder="e.g. General Rules" maxlength="120" required>
+                        </div>
+                        <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+                            <div class="form-group">
+                                <label class="form-label">Icon (emoji)</label>
+                                <input type="text" class="form-input" id="scRuleIconInput" placeholder="📋" maxlength="10" value="📋">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Color</label>
+                                <input type="color" class="form-input" id="scRuleColorInput" value="#39ff14" style="padding:0.25rem;height:42px;cursor:pointer;">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;">
+                                <input type="checkbox" id="scRuleIsActiveInput" checked style="accent-color:var(--primary)">
+                                Active (visible to members)
+                            </label>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary" id="scRuleSubmitBtn">Create Group</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rule Item Modal -->
+    <div class="modal hidden" id="scRuleItemModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="scRuleItemModalTitle">Add Rule</h2>
+                    <button class="modal-close" data-close-modal>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="scRuleItemForm" onsubmit="handleScRuleItemFormSubmit(event)">
+                        <input type="hidden" id="scRuleItemGroupId">
+                        <input type="hidden" id="scRuleItemEditId">
+                        <div class="form-group">
+                            <label class="form-label required">Rule Title</label>
+                            <input type="text" class="form-input" id="scRuleItemNameInput" placeholder="e.g. No RDM" maxlength="200" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Description</label>
+                            <textarea class="form-textarea" id="scRuleItemDescInput" rows="5" maxlength="2000" placeholder="Detailed rule description..."></textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                            <button type="submit" class="btn btn-primary" id="scRuleItemSubmitBtn">Add Rule</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

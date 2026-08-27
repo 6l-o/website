@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile - Showcase</title>
+    <link rel="icon" type="image/png" href="/showcase/assets/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700&family=Rajdhani:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/showcase/sc-styles.css">
+    <link rel="stylesheet" href="/showcase/sc-dashboard.css">
+    <link rel="stylesheet" href="/showcase/sc-profile.css">
+</head>
+<body>
+    <!-- Background Effects -->
+    <div class="bg-gradient"></div>
+    <div class="bg-grid"></div>
+    <div class="dashboard-particles"></div>
+    
+    <!-- Loader -->
+    <div class="loader-overlay" id="loader">
+        <div class="loader-spinner"></div>
+    </div>
+    
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <a href="#" onclick="scNavigate('');return false;" class="navbar-brand">
+                <div class="brand-icon" >
+                    <img src="/showcase/assets/logo.png" alt="Showcase" class="brand-logo">
+                </div>
+                <span class="brand-text">Showcase</span>
+            </a>
+        </div>
+        
+        <nav class="sidebar-nav">
+            <a href="#" onclick="scNavigate('dashboard');return false;" class="nav-item">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                    <polyline points="9 22 9 12 15 12 15 22"/>
+                </svg>
+                <span>Dashboard</span>
+            </a>
+            <a href="#" onclick="scNavigate('profile');return false;" class="nav-item active">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span>Profile</span>
+            </a>
+            <a href="#" onclick="scNavigate('rules');return false;" class="nav-item" id="rulesNavLink">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                </svg>
+                <span>Rules</span>
+            </a>
+            
+            <!-- Management -->
+            <div class="nav-divider" id="mgmtDivider"></div>
+            <span class="nav-label" id="mgmtLabel">Management</span>
+            <a href="#" class="nav-item" id="navVacationBtn" onclick="showUserPanel('requestVacation');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
+                </svg>
+                <span>Request Vacation</span>
+            </a>
+            <a href="#" class="nav-item" id="navCutVacationBtn" onclick="showUserPanel('cutVacation');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+                    <line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/>
+                    <line x1="8.12" y1="8.12" x2="12" y2="12"/>
+                </svg>
+                <span>Cut Vacation</span>
+            </a>
+            <a href="#" class="nav-item" id="navResignationBtn" onclick="showUserPanel('requestResignation');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+                <span>Request Resignation</span>
+            </a>
+
+            <!-- Departments (dept-role users only, populated by JS) -->
+            <div class="nav-divider hidden" id="userDeptDivider"></div>
+            <span class="nav-label hidden" id="userDeptLabel">My Departments</span>
+            <div id="userSidebarDeptItems"></div>
+
+            <!-- Analytics (all approved users) -->
+            <div class="nav-divider hidden" id="userAnalyticsDivider"></div>
+            <span class="nav-label hidden" id="userAnalyticsLabel">Analytics</span>
+            <a href="#" class="nav-item hidden" id="navWpLink" onclick="showUserPanel('weeklyPoints');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/>
+                </svg>
+                <span>Weekly Points</span>
+            </a>
+            <a href="#" class="nav-item hidden" id="navWmLink" onclick="showUserPanel('weeklyManager');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span>Month Manager</span>
+            </a>
+            <a href="#" class="nav-item hidden" id="navAomLink" onclick="showUserPanel('adminOfMonth');return false;">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="8" r="7"/>
+                    <polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>
+                </svg>
+                <span>Admin of Month</span>
+            </a>
+
+
+            <div class="nav-divider" data-admin-only></div>
+            <span class="nav-label" data-admin-only>Admin</span>
+            
+            <a href="#" onclick="scNavigate('admin');return false;" class="nav-item" data-admin-only>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+                <span>Admin Panel</span>
+            </a>
+
+        </nav>
+        
+        <div class="sidebar-footer">
+            <div class="user-card">
+                <img src="/showcase/assets/default-avatar.png" alt="" class="user-avatar" id="sidebarAvatar">
+                <div class="user-info">
+                    <span class="user-name" id="sidebarUserName">Loading...</span>
+                    <span class="user-role" id="sidebarUserRole">Member</span>
+                </div>
+                <a href="#" onclick="scBackToDashboard();return false;" class="logout-btn" title="Back to Dashboard">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                </a>
+            </div>
+        </div>
+    </aside>
+    
+    <!-- Main Content -->
+    <main class="main-content">
+        <header class="content-header">
+            <div class="header-left">
+                <button class="mobile-menu-btn" id="mobileMenuBtn">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"/>
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
+                <h1 class="page-title">Profile</h1>
+            </div>
+        </header>
+        
+        <div class="content-body">
+            <!-- Profile Header -->
+            <div class="profile-header">
+                <div class="profile-avatar-container">
+                    <img src="/showcase/assets/default-avatar.png" alt="" class="profile-avatar" id="profileAvatar">
+                    <span class="profile-status" id="profileStatus"></span>
+                </div>
+                <div class="profile-info">
+                    <h2 id="profileName">Loading...</h2>
+                    <div class="profile-character-info">
+                        <span class="profile-character" id="profileCharacter"></span>
+                        <span class="profile-citizen" id="profileCitizen"></span>
+                    </div>
+                    <span class="profile-id" id="profileId">Discord ID: ---</span>
+                    <div class="profile-badges" id="profileBadges"></div>
+                </div>
+                <div class="profile-actions">
+                    <button class="btn btn-primary btn-lg" id="profileClockBtn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10"/>
+                            <polyline points="12 6 12 12 16 14"/>
+                        </svg>
+                        <span>Clock In</span>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Stats Cards -->
+            <div class="profile-stats-header">
+                <h3>Statistics</h3>
+                <div class="period-filter">
+                    <select class="form-select" id="profileMonthSelect"></select>
+                    <select class="form-select" id="profileWeekSelect"></select>
+                </div>
+            </div>
+            <div class="profile-stats">
+                <div class="profile-stat-card">
+                    <div class="stat-big-icon">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+                        </svg>
+                    </div>
+                    <div class="stat-details">
+                        <span class="stat-title">Total Points</span>
+                        <span class="stat-value" id="totalPointsValue">0</span>
+                        <span class="stat-subtitle" id="totalPointsSubtitle">All departments</span>
+                    </div>
+                </div>
+                <div class="profile-stat-card">
+                    <div class="stat-big-icon stat-icon-monthly">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                            <line x1="16" y1="2" x2="16" y2="6"/>
+                            <line x1="8" y1="2" x2="8" y2="6"/>
+                            <line x1="3" y1="10" x2="21" y2="10"/>
+                            <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>
+                        </svg>
+                    </div>
+                    <div class="stat-details">
+                        <span class="stat-title">Monthly Points</span>
+                        <span class="stat-value" id="monthlyPointsValue">0</span>
+                        <span class="stat-subtitle" id="monthlyPointsSubtitle">This month</span>
+                    </div>
+                </div>
+                <div class="profile-stat-card">
+                    <div class="stat-big-icon stat-icon-vacation">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
+                        </svg>
+                    </div>
+                    <div class="stat-details">
+                        <span class="stat-title">Vacation Status</span>
+                        <span class="stat-value stat-value-sm" id="vacationStatusValue">—</span>
+                        <span class="stat-subtitle" id="vacationStatusSubtitle">No active vacation</span>
+                    </div>
+                </div>
+                <div class="profile-stat-card">
+                    <div class="stat-big-icon stat-icon-member">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                            <line x1="16" y1="2" x2="16" y2="6"/>
+                            <line x1="8" y1="2" x2="8" y2="6"/>
+                            <line x1="3" y1="10" x2="21" y2="10"/>
+                        </svg>
+                    </div>
+                    <div class="stat-details">
+                        <span class="stat-title">Member Since</span>
+                        <span class="stat-subtitle" id="memberSince">-</span>
+                    </div>
+                </div>
+                <div class="profile-stat-card profile-stat-warn-strike">
+                    <div class="warn-strike-grid">
+                        <div class="warn-strike-item warn-item">
+                            <div class="warn-strike-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                                    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                                </svg>
+                            </div>
+                            <span class="warn-strike-value" id="warningPointsValue">0</span>
+                            <span class="warn-strike-label">Warnings</span>
+                        </div>
+                        <div class="warn-strike-divider"></div>
+                        <div class="warn-strike-item strike-item">
+                            <div class="warn-strike-icon">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                                </svg>
+                            </div>
+                            <span class="warn-strike-value" id="strikePointsValue">0</span>
+                            <span class="warn-strike-label">Strikes</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Roles Section -->
+            <div class="profile-section">
+                <div class="section-header-inline">
+                    <h3>Assigned Roles</h3>
+                    <span class="badge" id="roleCountBadge">0</span>
+                </div>
+                <div class="roles-grid" id="rolesGrid"></div>
+            </div>
+
+            <!-- My Points Section -->
+            <div class="profile-section">
+                <div class="section-header-inline">
+                    <h3>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 8px;">
+                            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+                        </svg>
+                        My Points
+                    </h3>
+                </div>
+                <div class="my-points-grid" id="profileMyPointsGrid">
+                    <div class="empty-state"><p>Loading points...</p></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dept View Panel -->
+        <div class="content-body hidden" id="userDeptPanel">
+            <div class="dept-view-header" id="pubDeptViewHeader"></div>
+            <div class="dept-view-controls">
+                <div class="dept-week-selector">
+                    <label>Month:</label>
+                    <select class="form-select" id="pubDeptMonthSelect"></select>
+                    <label>Week:</label>
+                    <select class="form-select" id="pubDeptWeekSelect"></select>
+                </div>
+                <div class="dept-view-tabs">
+                    <button class="dept-tab-btn active" data-dept-tab="members" onclick="switchPubDeptViewTab('members')">Members &amp; Points</button>
+                    <button class="dept-tab-btn" data-dept-tab="deptLogs" onclick="switchPubDeptViewTab('deptLogs')">Logs</button>
+                </div>
+            </div>
+            <div class="dept-view-content active" id="pubDeptMembersContent">
+                <div class="tab-header" style="margin-bottom:1rem">
+                    <div class="search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" id="pubDeptMembersSearch" class="search-input" placeholder="Search members by name or ID...">
+                    </div>
+                    <label class="dept-role-filter-label" style="display:flex;align-items:center;gap:0.5rem;font-size:0.85rem;color:var(--text-muted);cursor:pointer;">
+                        <input type="checkbox" id="pubDeptRoleFilter" style="accent-color:var(--primary)">
+                        Show only members with department roles
+                    </label>
+                </div>
+                <div class="table-container">
+                    <table class="data-table" id="pubDeptMembersTable">
+                        <thead id="pubDeptMembersHead"></thead>
+                        <tbody id="pubDeptMembersBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="dept-view-content hidden" id="pubDeptLogsContent">
+                <div class="event-logs-header">
+                    <div class="search-box">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" placeholder="Search logs..." id="pubDeptLogSearch" class="search-input" oninput="loadPubDeptLogs()">
+                    </div>
+                </div>
+                <div class="event-logs-list" id="pubDeptLogsList"></div>
+                <div class="pagination" id="pubDeptLogsPagination"></div>
+            </div>
+        </div>
+
+        <!-- Weekly Points View -->
+        <div class="content-body hidden" id="pubWeeklyPointsContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info"><h2>📊 Weekly Points</h2><p>Top 3 performers per department for the selected week</p></div>
+                <div class="analytics-controls">
+                    <select class="form-select" id="pubWpMonthSelect"></select>
+                    <select class="form-select" id="pubWpWeekSelect"></select>
+                </div>
+            </div>
+            <div class="weekly-points-grid" id="pubWeeklyPointsGrid"></div>
+        </div>
+
+        <!-- Month Manager View -->
+        <div class="content-body hidden" id="pubWeeklyManagerContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info"><h2>👔 Month Manager</h2><p>Top 3 managers per department per month</p></div>
+                <div class="analytics-controls"><select class="form-select" id="pubWmMonthSelect"></select></div>
+            </div>
+            <div class="weekly-manager-grid" id="pubWeeklyManagerGrid"></div>
+        </div>
+
+        <!-- Admin of Month View -->
+        <div class="content-body hidden" id="pubAdminOfMonthContainer">
+            <div class="analytics-header">
+                <div class="analytics-header-info"><h2>🏆 Admin of the Month</h2><p>Top 10 admins across all departments</p></div>
+                <div class="analytics-controls"><select class="form-select" id="pubAomMonthSelect"></select></div>
+            </div>
+            <div class="aom-leaderboard" id="pubAomLeaderboard"></div>
+        </div>
+
+        <!-- Request Vacation View -->
+        <div class="content-body hidden" id="requestVacationContainer">
+            <div class="analytics-header"><div class="analytics-header-info"><h2>🏖️ Request Vacation</h2><p>Submit a vacation request for approval</p></div></div>
+            <div class="mgmt-form-card">
+                <form id="vacationForm" onsubmit="handleSubmitVacation(event)">
+                    <div class="form-row">
+                        <div class="form-group"><label class="form-label required">Start Date</label><input type="date" class="form-input" id="vacStartDate" required></div>
+                        <div class="form-group"><label class="form-label required">End Date</label><input type="date" class="form-input" id="vacEndDate" required></div>
+                    </div>
+                    <div class="form-group"><label class="form-label required">Reason</label><textarea class="form-textarea" id="vacReason" rows="3" placeholder="Describe your vacation reason..." required></textarea></div>
+                    <div class="form-actions"><button type="submit" class="btn btn-primary">Submit Vacation Request</button></div>
+                </form>
+            </div>
+            <div class="mgmt-section-title"><h3>My Vacation Requests</h3></div>
+            <div class="mgmt-requests-list" id="myVacationsList"></div>
+        </div>
+
+        <!-- Cut Vacation View -->
+        <div class="content-body hidden" id="cutVacationContainer">
+            <div class="analytics-header"><div class="analytics-header-info"><h2>✂️ Cut Vacation</h2><p>End your current vacation early</p></div></div>
+            <div class="mgmt-form-card" id="cutVacationContent"><div class="empty-state"><p>Loading...</p></div></div>
+        </div>
+
+        <!-- Request Resignation View -->
+        <div class="content-body hidden" id="requestResignationContainer">
+            <div class="analytics-header"><div class="analytics-header-info"><h2>📋 Request Resignation</h2><p>Submit a resignation request</p></div></div>
+            <div class="mgmt-form-card">
+                <form id="resignationForm" onsubmit="handleSubmitResignation(event)">
+                    <div class="form-group"><label class="form-label required">Reason for Resignation</label><textarea class="form-textarea" id="resignReason" rows="4" placeholder="Please explain your reason for resignation..." required></textarea></div>
+                    <div class="form-actions"><button type="submit" class="btn btn-primary btn-danger-solid">Submit Resignation</button></div>
+                </form>
+            </div>
+            <div class="mgmt-section-title"><h3>My Resignation Requests</h3></div>
+            <div class="mgmt-requests-list" id="myResignationsList"></div>
+        </div>
+    </main>
+    
+    <!-- Image Lightbox Modal -->
+    <div class="lightbox-overlay" id="lightboxOverlay">
+        <div class="lightbox-header">
+            <span class="lightbox-title" id="lightboxTitle">Uniform Preview</span>
+            <div class="lightbox-controls">
+                <button class="lightbox-btn" id="lightboxZoomOut" title="Zoom Out">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>
+                    </svg>
+                </button>
+                <span class="lightbox-zoom-level" id="lightboxZoomLevel">100%</span>
+                <button class="lightbox-btn" id="lightboxZoomIn" title="Zoom In">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+                    </svg>
+                </button>
+                <button class="lightbox-btn" id="lightboxReset" title="Reset View">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+                    </svg>
+                </button>
+                <button class="lightbox-btn lightbox-close" id="lightboxClose" title="Close">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
+        </div>
+        <div class="lightbox-container" id="lightboxContainer">
+            <img src="" alt="" id="lightboxImage" class="lightbox-image">
+        </div>
+        <div class="lightbox-footer">
+            <span class="lightbox-hint">Scroll to zoom • Drag to pan • Double-click to reset</span>
+        </div>
+    </div>
+    
+    <!-- Edit Department Modal -->
+    <div class="modal hidden" id="pubDepartmentModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2 id="pubDeptModalTitle">Edit Department</h2>
+                    <button class="modal-close" data-close-modal><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                </div>
+                <div class="modal-body">
+                    <form id="pubDepartmentForm" onsubmit="handlePubDepartmentSubmit(event)">
+                        <input type="hidden" id="pubDeptId">
+                        <div class="form-row">
+                            <div class="form-group"><label class="form-label">Department Name *</label><input type="text" class="form-input" id="pubDeptName" required placeholder="e.g., Sales Department"></div>
+                            <div class="form-group"><label class="form-label">Icon</label><input type="text" class="form-input" id="pubDeptIcon" placeholder="📋" maxlength="4"></div>
+                        </div>
+                        <div class="form-row"><div class="form-group"><label class="form-label">Color</label><input type="color" class="form-input" id="pubDeptColor" value="#39FF14"></div></div>
+                        <div class="form-group"><label class="form-label">Description</label><textarea class="form-input" id="pubDeptDescription" rows="2" placeholder="Department description..."></textarea></div>
+                        <div class="form-group"><label class="form-label">Department Roles</label><p class="form-hint">Select which roles belong to this department</p><div class="dept-roles-checkboxes" id="pubDeptRolesCheckboxes"></div></div>
+                        <div class="form-group"><label class="form-label">Point Fields (max 5)</label><p class="form-hint">Custom point categories for this department</p><div id="pubDeptPointFieldsList" class="dept-point-fields-list"></div><button type="button" class="btn btn-outline btn-sm" onclick="addPubDeptPointField()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Point Field</button></div>
+                        <div class="form-group"><label class="toggle-label" style="display:flex;align-items:center;gap:0.75rem;cursor:pointer"><input type="checkbox" id="pubDeptShowPointsOnProfile" checked style="accent-color:var(--primary);width:18px;height:18px"><span><span class="form-label" style="margin:0;display:block">Show Points on Profile</span><span class="form-hint" style="margin:0">Display this department's points in all members' profile page</span></span></label></div>
+                        <div class="form-actions"><button type="button" class="btn btn-outline" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Save Department</button></div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Points Modal -->
+    <div class="modal hidden" id="pubEditPointsModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Edit Points</h2>
+                    <button class="modal-close" data-close-modal><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="pubEditPointsUserId">
+                    <div class="user-preview" id="pubEditPointsUserPreview"></div>
+                    <div class="edit-points-week-info" id="pubEditPointsWeekInfo"></div>
+                    <div id="pubEditPointsFields"></div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-outline" data-close-modal>Cancel</button>
+                        <button type="button" class="btn btn-primary" onclick="handlePubSavePoints()">Save Points</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Log Details Modal -->
+    <div class="modal hidden" id="deptLogDetailModal">
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-container modal-lg">
+            <div class="modal-card">
+                <div class="modal-header">
+                    <h2>Department Log Details</h2>
+                    <button class="modal-close" data-close-modal><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                </div>
+                <div class="modal-body" id="deptLogDetailContent"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/showcase/guild-context.js"></script>
+    <script src="/showcase/sc-app.js"></script>
+    <script src="/showcase/sc-dept-public.js"></script>
+    <script src="./no-devtools.js"></script>
+    <script src="/showcase/sc-profile-app.js"></script>
+</body>
+</html>

@@ -18,7 +18,32 @@ const LABEL_OVERRIDES = {
     voiceMove: 'Voice move',
     voiceDisconnect: 'Voice disconnect',
     messageDelete: 'Message delete',
-    messageEdit: 'Message edit'
+    messageEdit: 'Message edit',
+    // New
+    memberTimeout: 'Member timeout',
+    botAdd: 'Bot added',
+    webhookCreate: 'Webhook create',
+    webhookUpdate: 'Webhook update',
+    webhookDelete: 'Webhook delete',
+    memberPrune: 'Member prune',
+    memberMove: 'Member move (voice)',
+    memberDisconnect: 'Member disconnect (voice)',
+    automodCreate: 'AutoMod rule create',
+    automodUpdate: 'AutoMod rule update',
+    automodDelete: 'AutoMod rule delete',
+    emojiCreate: 'Emoji create',
+    emojiUpdate: 'Emoji update',
+    emojiDelete: 'Emoji delete',
+    stickerCreate: 'Sticker create',
+    stickerUpdate: 'Sticker update',
+    stickerDelete: 'Sticker delete',
+    messageBulkDelete: 'Bulk message delete',
+    messagePin: 'Message pin/unpin',
+    integrationCreate: 'Integration added',
+    integrationUpdate: 'Integration updated',
+    integrationDelete: 'Integration removed',
+    inviteCreate: 'Invite create',
+    inviteDelete: 'Invite delete',
 };
 
 const DESCRIPTION_OVERRIDES = {
@@ -49,7 +74,63 @@ const DESCRIPTION_OVERRIDES = {
     messageEdit: 'Edits made to messages.',
     addRole: 'Roles added to members.',
     removeRole: 'Roles removed from members.',
-    nickname: 'Nickname changes.'
+    nickname: 'Nickname changes.',
+    // New
+    memberTimeout: 'Tracks when a timeout is added, updated, or removed from a member.',
+    botAdd: 'Logs whenever a new bot is added to the server.',
+    webhookCreate: 'Records new webhooks created in the server.',
+    webhookUpdate: 'Tracks changes made to existing webhooks.',
+    webhookDelete: 'Logs whenever a webhook is deleted.',
+    memberPrune: 'Records bulk member prune actions and how many members were removed.',
+    memberMove: 'Moderators forcefully moving members between voice channels.',
+    memberDisconnect: 'Moderators forcefully disconnecting members from voice channels.',
+    automodCreate: 'New AutoMod rules created in the server.',
+    automodUpdate: 'Changes made to existing AutoMod rules.',
+    automodDelete: 'AutoMod rules that were deleted.',
+    emojiCreate: 'New emojis added to the server.',
+    emojiUpdate: 'Emoji name or other changes.',
+    emojiDelete: 'Emojis removed from the server.',
+    stickerCreate: 'New stickers added to the server.',
+    stickerUpdate: 'Sticker name or other changes.',
+    stickerDelete: 'Stickers removed from the server.',
+    messageBulkDelete: 'Bulk message purge events, including count and channel.',
+    messagePin: 'Messages pinned or unpinned in any channel.',
+    integrationCreate: 'New integrations (Twitch, YouTube, etc.) connected to the server.',
+    integrationUpdate: 'Changes to existing server integrations.',
+    integrationDelete: 'Integrations removed from the server.',
+    inviteCreate: 'Invite links created, including code, channel, and creator.',
+    inviteDelete: 'Invite links deleted or expired.',
+};
+
+const LOG_CATEGORY_MAP = {
+    // Moderation
+    ban: 'moderation', unBan: 'moderation', kick: 'moderation',
+    textMute: 'moderation', textUnmute: 'moderation',
+    voiceMute: 'moderation', voiceUnmute: 'moderation',
+    prison: 'moderation', unprison: 'moderation', memberTimeout: 'moderation',
+    // Members
+    joinServer: 'members', leaveServer: 'members',
+    addRole: 'members', removeRole: 'members',
+    nickname: 'members', memberPrune: 'members', botAdd: 'members',
+    // Voice
+    joinVoice: 'voice', leaveVoice: 'voice', switchVoice: 'voice',
+    voiceMove: 'voice', voiceDisconnect: 'voice',
+    memberMove: 'voice', memberDisconnect: 'voice',
+    // Messages
+    messageDelete: 'messages', messageEdit: 'messages',
+    messageBulkDelete: 'messages', messagePin: 'messages',
+    // Channels
+    channelsCreate: 'channels', channelsDelete: 'channels', channelsUpdate: 'channels',
+    // Roles
+    rolesCreate: 'roles', rolesDelete: 'roles', rolesUpdate: 'roles',
+    // Server
+    webhookCreate: 'server', webhookUpdate: 'server', webhookDelete: 'server',
+    integrationCreate: 'server', integrationUpdate: 'server', integrationDelete: 'server',
+    inviteCreate: 'server', inviteDelete: 'server',
+    emojiCreate: 'server', emojiUpdate: 'server', emojiDelete: 'server',
+    stickerCreate: 'server', stickerUpdate: 'server', stickerDelete: 'server',
+    automodCreate: 'server', automodUpdate: 'server', automodDelete: 'server',
+    shield: 'server',
 };
 
 const SCHEMA_KEY_LOOKUP = new Map(
@@ -148,7 +229,7 @@ function hydrateLogModule(moduleName, loggingDoc = {}) {
         channel: sanitizeChannel(channelValue),
         color,
         description: DESCRIPTION_OVERRIDES[schemaKey] || '',
-        category: 'logging'
+        category: LOG_CATEGORY_MAP[schemaKey] || 'other'
     };
 }
 

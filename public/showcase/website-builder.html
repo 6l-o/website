@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vice Store – Website Builder</title>
+    <link rel="icon" type="image/png" href="/assets/vicelogo.png">
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/showcase/showcase.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body data-route="website">
+    <div id="globalLoader" class="loading-overlay" aria-hidden="true">
+        <div class="spinner" role="status" aria-label="Loading"></div>
+        <span data-loader-message>Loading...</span>
+    </div>
+
+    <header class="topbar">
+        <div class="topbar-left">
+            <a href="/" class="brand-link" aria-label="Vice Store home">
+                <span class="brand-mark"></span>
+                <div class="brand-copy">
+                    <span class="brand-name">Vice Store</span>
+                </div>
+            </a>
+            <button class="topbar-toggle" type="button" data-mobile-sidebar-toggle aria-expanded="false" aria-controls="showcaseSidebar" aria-label="Open sidebar">
+                <span class="topbar-toggle__bar"></span>
+                <span class="topbar-toggle__bar"></span>
+                <span class="topbar-toggle__bar"></span>
+            </button>
+        </div>
+        <div class="topbar-right">
+            <button type="button" class="login-button" data-action="login">Login with Discord</button>
+            <div class="user-menu hidden" data-user-menu>
+                <button class="user-trigger" type="button">
+                    <img data-user-avatar src="https://cdn.discordapp.com/embed/avatars/0.png" alt="User avatar" loading="lazy">
+                    <span data-user-name>Loading...</span>
+                    <span class="chevron"></span>
+                </button>
+                <div class="user-dropdown">
+                    <a class="user-dropdown__link" href="https://discord.gg/GhaMtP9YaKe" target="_blank">Support</a>
+                    <a class="user-dropdown__link" href="/" data-route-link="home">Home</a>
+                    <a class="user-dropdown__link" href="/dashboard" data-route-link="dashboard">Servers</a>
+                    <div class="user-dropdown__separator"></div>
+                    <button type="button" data-action="logout">Logout</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="mobile-sidebar-overlay" data-mobile-sidebar-overlay hidden></div>
+
+    <div class="dashboard-shell">
+        <aside class="sidebar" id="showcaseSidebar">
+            <button class="sidebar__close" type="button" data-mobile-sidebar-close>
+                <span class="visually-hidden">Close sidebar</span>
+            </button>
+
+            <!-- Guild header -->
+            <div class="sc-guild-header">
+                <img id="scGuildIcon" src="https://cdn.discordapp.com/embed/avatars/4.png" alt="Guild icon">
+                <div>
+                    <h3 id="scGuildName" style="margin:0;">Loading...</h3>
+                    <small id="scGuildPlan" style="color:var(--text-secondary);">Website Builder</small>
+                </div>
+            </div>
+
+            <nav class="sc-nav">
+                <button class="sc-nav__btn active" data-panel="general">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m11-7h-6m-6 0H1"/></svg>
+                    General
+                </button>
+                <button class="sc-nav__btn" data-panel="theme">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/><path d="M12 2a4 4 0 0 1 0 20"/></svg>
+                    Theme & Colors
+                </button>
+                <button class="sc-nav__btn" data-panel="hero">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+                    Hero Banner
+                </button>
+                <button class="sc-nav__btn" data-panel="sections">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                    Sections
+                </button>
+                <button class="sc-nav__btn" data-panel="access">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    Access Control
+                </button>
+                <button class="sc-nav__btn" data-panel="showcase">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="m2 14 6-6 4 4 4-4 6 6"/></svg>
+                    Showcase Gallery
+                </button>
+                <button class="sc-nav__btn" data-panel="staff">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    Staff Cards
+                </button>
+                <button class="sc-nav__btn" data-panel="seo">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                    SEO & Meta
+                </button>
+                <button class="sc-nav__btn" data-panel="footer">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18"/></svg>
+                    Footer
+                </button>
+
+                <div class="sc-nav__separator"></div>
+
+                <button class="sc-nav__btn sc-nav__btn--accent" data-panel="preview">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Live Preview
+                </button>
+
+                <a href="/dashboard" class="sc-nav__btn sc-nav__link">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+                    Back to Dashboard
+                </a>
+            </nav>
+        </aside>
+
+        <main class="main-content" id="showcaseMain">
+            <!-- ═══════════════ GENERAL ═══════════════ -->
+            <section class="sc-panel active" data-panel-content="general">
+                <div class="section-title">
+                    <div>
+                        <h2>General Settings</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Basic information for your guild website.</p>
+                    </div>
+                    <div style="display:flex;gap:.5rem;">
+                        <button class="sc-btn sc-btn--success" id="btnPublish">Publish</button>
+                        <button class="sc-btn sc-btn--danger hidden" id="btnUnpublish">Unpublish</button>
+                    </div>
+                </div>
+                <div class="sc-form-grid">
+                    <div class="sc-field">
+                        <label>Site Name</label>
+                        <input type="text" id="cfgSiteName" maxlength="60" placeholder="My awesome server">
+                    </div>
+                    <div class="sc-field">
+                        <label>Logo URL</label>
+                        <input type="url" id="cfgLogoUrl" placeholder="https://...">
+                    </div>
+                    <div class="sc-field">
+                        <label>Discord Invite</label>
+                        <input type="url" id="cfgDiscordInvite" placeholder="https://discord.gg/...">
+                    </div>
+                    <div class="sc-field sc-field--full">
+                        <label>About Text</label>
+                        <textarea id="cfgAboutText" maxlength="2000" rows="4" placeholder="Describe your community..."></textarea>
+                    </div>
+                    <div class="sc-field sc-field--full" style="display:flex;align-items:center;gap:.75rem;">
+                        <label class="sc-toggle">
+                            <input type="checkbox" id="cfgEnabled">
+                            <span class="sc-toggle__slider"></span>
+                        </label>
+                        <span>Website Enabled</span>
+                    </div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="general">Save Changes</button>
+                </div>
+
+                <!-- Public URL display -->
+                <div class="sc-card" id="publicUrlCard" style="margin-top:1.5rem;">
+                    <h4>Public Website URL</h4>
+                    <div class="sc-url-display">
+                        <code id="publicUrl">—</code>
+                        <button class="sc-btn sc-btn--small" id="btnCopyUrl">Copy</button>
+                        <a class="sc-btn sc-btn--small sc-btn--accent" id="btnOpenUrl" href="#" target="_blank">Open</a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ═══════════════ THEME ═══════════════ -->
+            <section class="sc-panel" data-panel-content="theme">
+                <div class="section-title">
+                    <div>
+                        <h2>Theme & Colors</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Customize the look and feel of your website.</p>
+                    </div>
+                </div>
+
+                <!-- Preset grid -->
+                <h4 style="margin-bottom:.75rem;">Presets</h4>
+                <div class="sc-preset-grid" id="presetGrid"></div>
+
+                <!-- Color pickers -->
+                <h4 style="margin:1.5rem 0 .75rem;">Custom Colors</h4>
+                <div class="sc-form-grid">
+                    <div class="sc-field sc-field--color">
+                        <label>Background Primary</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrBgPrimary"><input type="text" id="txtBgPrimary" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Background Secondary</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrBgSecondary"><input type="text" id="txtBgSecondary" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Card Background</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrBgCard"><input type="text" id="txtBgCard" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Accent</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrAccent"><input type="text" id="txtAccent" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Accent Hover</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrAccentHover"><input type="text" id="txtAccentHover" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Text Primary</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrTextPrimary"><input type="text" id="txtTextPrimary" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Text Secondary</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrTextSecondary"><input type="text" id="txtTextSecondary" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Success</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrSuccess"><input type="text" id="txtSuccess" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Warning</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrWarning"><input type="text" id="txtWarning" maxlength="9"></div>
+                    </div>
+                    <div class="sc-field sc-field--color">
+                        <label>Danger</label>
+                        <div class="sc-color-wrap"><input type="color" id="clrDanger"><input type="text" id="txtDanger" maxlength="9"></div>
+                    </div>
+                </div>
+
+                <h4 style="margin:1.5rem 0 .75rem;">Advanced</h4>
+                <div class="sc-form-grid">
+                    <div class="sc-field">
+                        <label>Border Radius</label>
+                        <input type="text" id="cfgBorderRadius" placeholder="12px">
+                    </div>
+                    <div class="sc-field">
+                        <label>Font Family</label>
+                        <input type="text" id="cfgFontFamily" placeholder="'Inter', sans-serif">
+                    </div>
+                    <div class="sc-field sc-field--full">
+                        <label>Custom CSS <small>(max 5000 chars)</small></label>
+                        <textarea id="cfgCustomCSS" maxlength="5000" rows="5" placeholder="/* your overrides */"></textarea>
+                    </div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="theme">Save Theme</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ HERO ═══════════════ -->
+            <section class="sc-panel" data-panel-content="hero">
+                <div class="section-title">
+                    <div>
+                        <h2>Hero Banner</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">The big banner at the top of your website.</p>
+                    </div>
+                </div>
+                <div class="sc-form-grid">
+                    <div class="sc-field sc-field--full">
+                        <label>Title</label>
+                        <input type="text" id="heroTitle" maxlength="120" placeholder="Welcome to our Server">
+                    </div>
+                    <div class="sc-field sc-field--full">
+                        <label>Subtitle</label>
+                        <textarea id="heroSubtitle" maxlength="300" rows="2" placeholder="Short description..."></textarea>
+                    </div>
+                    <div class="sc-field">
+                        <label>Background Image URL</label>
+                        <input type="url" id="heroBgUrl" placeholder="https://...">
+                    </div>
+                    <div class="sc-field">
+                        <label>Background Overlay (<span id="heroOverlayValue">60</span>%)</label>
+                        <input type="range" id="heroOverlay" min="0" max="100" value="60">
+                    </div>
+                    <div class="sc-field">
+                        <label>CTA Button Label</label>
+                        <input type="text" id="heroCtaLabel" maxlength="40" placeholder="Join Discord">
+                    </div>
+                    <div class="sc-field">
+                        <label>CTA Button URL</label>
+                        <input type="url" id="heroCtaUrl" placeholder="https://discord.gg/...">
+                    </div>
+                    <div class="sc-field" style="display:flex;align-items:center;gap:.75rem;">
+                        <label class="sc-toggle"><input type="checkbox" id="heroShowMembers"><span class="sc-toggle__slider"></span></label>
+                        <span>Show Member Count</span>
+                    </div>
+                    <div class="sc-field" style="display:flex;align-items:center;gap:.75rem;">
+                        <label class="sc-toggle"><input type="checkbox" id="heroShowOnline"><span class="sc-toggle__slider"></span></label>
+                        <span>Show Online Count</span>
+                    </div>
+                </div>
+
+                <!-- Live hero preview -->
+                <h4 style="margin:1.5rem 0 .75rem;">Preview</h4>
+                <div class="sc-hero-preview" id="heroPreview">
+                    <div class="sc-hero-preview__overlay" id="heroPreviewOverlay"></div>
+                    <div class="sc-hero-preview__content">
+                        <h2 id="heroPreviewTitle">Welcome</h2>
+                        <p id="heroPreviewSubtitle">Subtitle</p>
+                        <button class="sc-btn sc-btn--accent" id="heroPreviewCta">Join</button>
+                    </div>
+                </div>
+
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="hero">Save Hero</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ SECTIONS ═══════════════ -->
+            <section class="sc-panel" data-panel-content="sections">
+                <div class="section-title">
+                    <div>
+                        <h2>Section Visibility</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Choose which sections to show on your website.</p>
+                    </div>
+                </div>
+                <div class="sc-toggle-grid">
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowHero"><span class="sc-toggle__slider"></span></label><span>Hero Banner</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowAbout"><span class="sc-toggle__slider"></span></label><span>About Section</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowStaff"><span class="sc-toggle__slider"></span></label><span>Staff Team</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowShowcase"><span class="sc-toggle__slider"></span></label><span>Showcase Gallery</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowStats"><span class="sc-toggle__slider"></span></label><span>Server Stats</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowFooter"><span class="sc-toggle__slider"></span></label><span>Footer</span></div>
+                    <div class="sc-toggle-card"><label class="sc-toggle"><input type="checkbox" id="secShowApplyForm"><span class="sc-toggle__slider"></span></label><span>Application Form</span></div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="sections">Save Sections</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ ACCESS CONTROL ═══════════════ -->
+            <section class="sc-panel" data-panel-content="access">
+                <div class="section-title">
+                    <div>
+                        <h2>Access Control</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Who can view your website.</p>
+                    </div>
+                </div>
+                <div class="sc-form-grid">
+                    <div class="sc-field sc-field--full">
+                        <label>Visibility Mode</label>
+                        <div class="sc-radio-group">
+                            <label class="sc-radio"><input type="radio" name="accessMode" value="public"> <span>Public — Anyone can view</span></label>
+                            <label class="sc-radio"><input type="radio" name="accessMode" value="roles"> <span>Role-Based — Only specific Discord roles</span></label>
+                            <label class="sc-radio"><input type="radio" name="accessMode" value="private"> <span>Private — Only specific users</span></label>
+                        </div>
+                    </div>
+                    <div class="sc-field sc-field--full" id="accessRolesWrap" style="display:none;">
+                        <label>Allowed Roles <small>(select from guild roles)</small></label>
+                        <div class="sc-tag-picker" id="accessRolesPicker">
+                            <div class="sc-tag-list" id="accessRolesList"></div>
+                            <select id="accessRolesSelect"><option value="">+ Add role...</option></select>
+                        </div>
+                    </div>
+                    <div class="sc-field sc-field--full" id="accessUsersWrap" style="display:none;">
+                        <label>Allowed User IDs</label>
+                        <textarea id="accessUsers" rows="3" placeholder="Paste Discord user IDs, one per line..."></textarea>
+                    </div>
+                    <div class="sc-field sc-field--full" style="display:flex;align-items:center;gap:.75rem;">
+                        <label class="sc-toggle"><input type="checkbox" id="accessRequireAuth"><span class="sc-toggle__slider"></span></label>
+                        <span>Require Discord Login to view</span>
+                    </div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="access">Save Access</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ SHOWCASE GALLERY ═══════════════ -->
+            <section class="sc-panel" data-panel-content="showcase">
+                <div class="section-title">
+                    <div>
+                        <h2>Showcase Gallery</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Feature images/cards on your website (max 20).</p>
+                    </div>
+                    <button class="sc-btn sc-btn--accent" id="btnAddShowcaseItem">+ Add Item</button>
+                </div>
+                <div class="sc-items-list" id="showcaseItemsList"></div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="showcase">Save Gallery</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ STAFF CARDS ═══════════════ -->
+            <section class="sc-panel" data-panel-content="staff">
+                <div class="section-title">
+                    <div>
+                        <h2>Staff Cards</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Staff members displayed on your website (max 30).</p>
+                    </div>
+                    <button class="sc-btn sc-btn--accent" id="btnAddStaffCard">+ Add Staff</button>
+                </div>
+                <div class="sc-items-list" id="staffCardsList"></div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="staff">Save Staff</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ SEO ═══════════════ -->
+            <section class="sc-panel" data-panel-content="seo">
+                <div class="section-title">
+                    <div>
+                        <h2>SEO & Metadata</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Search engine and social media appearance.</p>
+                    </div>
+                </div>
+                <div class="sc-form-grid">
+                    <div class="sc-field">
+                        <label>Page Title</label>
+                        <input type="text" id="seoTitle" maxlength="60" placeholder="My Server">
+                    </div>
+                    <div class="sc-field">
+                        <label>Meta Description</label>
+                        <input type="text" id="seoDesc" maxlength="160" placeholder="The best community...">
+                    </div>
+                    <div class="sc-field">
+                        <label>Favicon URL</label>
+                        <input type="url" id="seoFavicon" placeholder="https://...">
+                    </div>
+                    <div class="sc-field">
+                        <label>OG Image URL</label>
+                        <input type="url" id="seoOgImage" placeholder="https://...">
+                    </div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="seo">Save SEO</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ FOOTER ═══════════════ -->
+            <section class="sc-panel" data-panel-content="footer">
+                <div class="section-title">
+                    <div>
+                        <h2>Footer</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">Customize the footer section of your website.</p>
+                    </div>
+                </div>
+                <div class="sc-form-grid">
+                    <div class="sc-field sc-field--full">
+                        <label>Footer Text</label>
+                        <input type="text" id="footerText" maxlength="200" placeholder="© 2026 My Server">
+                    </div>
+                    <div class="sc-field sc-field--full" style="display:flex;align-items:center;gap:.75rem;">
+                        <label class="sc-toggle"><input type="checkbox" id="footerPowered"><span class="sc-toggle__slider"></span></label>
+                        <span>Show "Powered by Vice Store"</span>
+                    </div>
+                </div>
+                <div class="sc-actions">
+                    <button class="sc-btn sc-btn--primary" data-save="footer">Save Footer</button>
+                </div>
+            </section>
+
+            <!-- ═══════════════ LIVE PREVIEW ═══════════════ -->
+            <section class="sc-panel" data-panel-content="preview">
+                <div class="section-title">
+                    <div>
+                        <h2>Live Preview</h2>
+                        <p style="color:var(--text-secondary);margin-top:.4rem;">See how your website will look for visitors.</p>
+                    </div>
+                    <a class="sc-btn sc-btn--accent" id="btnOpenPreview" href="#" target="_blank">Open in New Tab</a>
+                </div>
+                <div class="sc-preview-frame-wrap">
+                    <iframe id="previewFrame" class="sc-preview-frame" sandbox="allow-scripts allow-same-origin"></iframe>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script type="module" src="/static/showcase/showcase-dashboard.js"></script>
+</body>
+</html>

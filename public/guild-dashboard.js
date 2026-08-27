@@ -1,4 +1,4 @@
-import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, setupMobileSidebar } from './global.js';
+﻿import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, setupMobileSidebar } from './global.js';
 
 const params = new URLSearchParams(window.location.search);
 let guildId = params.get('guildId');
@@ -56,6 +56,11 @@ const welcomeProgressWrapper = document.querySelector('[data-welcome-progress]')
 const welcomeProgressBar = document.querySelector('[data-welcome-progress-bar]');
 const welcomeProgressText = document.querySelector('[data-welcome-progress-text]');
 const welcomeResetButton = document.querySelector('[data-welcome-reset]');
+const welcomePanel = document.getElementById('panel-welcome');
+const welcomeModePicker = document.querySelector('[data-welcome-mode-picker]');
+const welcomeImageEditor = document.querySelector('[data-welcome-image-editor]');
+const welcomeEmbedEditor = document.querySelector('[data-welcome-embed-editor]');
+const welcomeMessageCard = document.querySelector('.welcome-message-card');
 const roleSettingsContainer = document.querySelector('[data-role-settings]');
 const roleSettingsFeedback = document.querySelector('[data-role-feedback]');
 const roleReasonsSection = document.querySelector('[data-role-reasons-section]');
@@ -112,6 +117,8 @@ const EMPTY_STATE_MESSAGES = {
     moderation: 'No moderation commands found in this guild configuration.'
 };
 
+let commandEditorModal = null;
+
 function getAllCommandContainers() {
     return Object.values(commandContainers).filter(Boolean);
 }
@@ -123,6 +130,12 @@ function getAllSelectorContainers() {
     }
     if (levelingTableWrapper) {
         containers.push(levelingTableWrapper);
+    }
+    if (featureModal) {
+        containers.push(featureModal);
+    }
+    if (commandEditorModal) {
+        containers.push(commandEditorModal);
     }
     return containers;
 }
@@ -188,6 +201,330 @@ const panels = Array.from(document.querySelectorAll('.guild-panel'));
 const closeSidebarForMobile = () => {
     mobileSidebarController.close?.({ restoreFocus: false });
 };
+
+const applicationFormsPanel = document.getElementById('panel-application-forms');
+const applicationFormsLayout = document.querySelector('.application-forms-layout');
+const applicationTabButtons = Array.from(document.querySelectorAll('[data-application-tab]'));
+const applicationTabContents = Array.from(document.querySelectorAll('[data-application-tab-content]'));
+const applicationFormsList = document.querySelector('[data-forms-list]');
+const applicationPanelEditor = document.querySelector('[data-application-panel-editor]');
+const applicationFormEditor = document.querySelector('[data-form-editor]');
+const applicationSubmissionsList = document.querySelector('[data-submissions-list]');
+const applicationSubmissionForm = document.querySelector('[data-submission-form]');
+const applicationSubmissionStatus = document.querySelector('[data-submission-status]');
+let applicationFormsState = [];
+let applicationFormDraft = null;
+let applicationPanelSelectedFormId = null;
+let applicationPanelsState = [];
+let applicationPanelDraft = null;
+let applicationPanelEmojiPopover = null;
+let applicationPanelEmojiOutsideHandler = null;
+const applicationRolePickerOpen = new Set();
+
+function setApplicationWorkspaceTab(tabName) {
+    const tab = ['forms', 'panels', 'submissions'].includes(tabName) ? tabName : 'forms';
+    applicationTabButtons.forEach((button) => { const active = button.dataset.applicationTab === tab; button.classList.toggle('is-active', active); button.setAttribute('aria-selected', active ? 'true' : 'false'); });
+    if (applicationFormsLayout) applicationFormsLayout.hidden = tab !== 'forms';
+    const submissions = document.querySelector('[data-submissions-panel]');
+    if (submissions) submissions.hidden = tab !== 'submissions';
+    applicationTabContents.forEach((content) => { content.hidden = content.dataset.applicationTabContent !== tab; });
+}
+
+function newApplicationPanel() {
+    return { name: 'New application panel', channelId: '', style: 'button', placeholder: 'Select an application...', formIds: [], formEmojis: {}, message: { enabled: true, content: 'Choose an application to get started.' }, embed: { enabled: true, title: 'Applications', description: 'Select an application below to begin.', color: '#5865f2', footerText: '' } };
+}
+
+function panelEmojiTrigger(formId, emoji, disabled) {
+    const image = emoji?.id && emoji?.name ? `<img src="https://cdn.discordapp.com/emojis/${escapeHtml(emoji.id)}.${emoji.animated ? 'gif' : 'png'}" alt=":${escapeHtml(emoji.name)}:" loading="lazy">` : '<span>🎫</span>';
+    const title = emoji?.name ? `Change :${escapeHtml(emoji.name)}:` : 'Choose a server emoji';
+    return `<button type="button" class="application-panel-emoji-trigger" data-panel-emoji-picker="${escapeHtml(formId)}" title="${title}" aria-label="${title}" ${disabled ? 'disabled' : ''}>${image}</button>`;
+}
+
+function closeApplicationPanelEmojiPicker() {
+    applicationPanelEmojiPopover?.remove();
+    applicationPanelEmojiPopover = null;
+    if (applicationPanelEmojiOutsideHandler) document.removeEventListener('pointerdown', applicationPanelEmojiOutsideHandler, true);
+    applicationPanelEmojiOutsideHandler = null;
+}
+
+function openApplicationPanelEmojiPicker(formId, trigger) {
+    if (!applicationPanelDraft || !trigger) return;
+    closeApplicationPanelEmojiPicker();
+    const emojis = Array.isArray(guildResources.emojis) ? guildResources.emojis : [];
+    const rect = trigger.getBoundingClientRect();
+    const currentId = applicationPanelDraft.formEmojis?.[formId]?.id || '';
+    const items = emojis.map((emoji) => {
+        const name = String(emoji?.name || 'emoji');
+        const id = String(emoji?.id || '');
+        if (!id) return '';
+        const url = emoji?.url || `https://cdn.discordapp.com/emojis/${id}.${emoji.animated ? 'gif' : 'png'}`;
+        return `<button type="button" class="application-panel-emoji-option${id === currentId ? ' is-selected' : ''}" data-panel-emoji-select="${escapeHtml(id)}" data-emoji-name="${escapeHtml(name)}" data-emoji-animated="${emoji.animated ? '1' : '0'}" data-emoji-search="${escapeHtml(name.toLowerCase())}"><img src="${escapeHtml(url)}" alt=":${escapeHtml(name)}:" loading="lazy"><span>${escapeHtml(name)}</span></button>`;
+    }).join('');
+    applicationPanelEmojiPopover = document.createElement('div');
+    applicationPanelEmojiPopover.className = 'application-panel-emoji-popover';
+    applicationPanelEmojiPopover.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - 336))}px`;
+    applicationPanelEmojiPopover.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 330)}px`;
+    applicationPanelEmojiPopover.innerHTML = `<div class="application-panel-emoji-popover__header"><b>Choose server emoji</b><button type="button" data-panel-emoji-clear>Clear</button></div><label class="application-panel-emoji-search"><span>⌕</span><input type="search" placeholder="Search emoji" data-panel-emoji-search></label><div class="application-panel-emoji-options" data-panel-emoji-options>${items || '<p>No server emojis are available.</p>'}</div>`;
+    document.body.appendChild(applicationPanelEmojiPopover);
+    applicationPanelEmojiPopover.addEventListener('input', (event) => {
+        if (!event.target.matches('[data-panel-emoji-search]')) return;
+        const query = event.target.value.trim().toLowerCase();
+        applicationPanelEmojiPopover.querySelectorAll('[data-panel-emoji-select]').forEach((item) => { item.hidden = Boolean(query) && !item.dataset.emojiSearch.includes(query); });
+    });
+    applicationPanelEmojiPopover.addEventListener('click', (event) => {
+        const choice = event.target.closest('[data-panel-emoji-select]');
+        if (choice) {
+            applicationPanelDraft.formEmojis ||= {};
+            applicationPanelDraft.formEmojis[formId] = { id: choice.dataset.panelEmojiSelect, name: choice.dataset.emojiName, animated: choice.dataset.emojiAnimated === '1' };
+            closeApplicationPanelEmojiPicker();
+            renderApplicationPanelEditor();
+            return;
+        }
+        if (event.target.closest('[data-panel-emoji-clear]')) {
+            if (applicationPanelDraft.formEmojis) delete applicationPanelDraft.formEmojis[formId];
+            closeApplicationPanelEmojiPicker();
+            renderApplicationPanelEditor();
+        }
+    });
+    applicationPanelEmojiOutsideHandler = (event) => { if (!applicationPanelEmojiPopover?.contains(event.target) && event.target !== trigger) closeApplicationPanelEmojiPicker(); };
+    setTimeout(() => document.addEventListener('pointerdown', applicationPanelEmojiOutsideHandler, true), 0);
+}
+
+function renderApplicationPanels() {
+    const container = document.querySelector('[data-application-panels-list]');
+    if (!container) return;
+    container.innerHTML = applicationPanelsState.length ? applicationPanelsState.map((panel) => `<article class="application-panel-card${applicationPanelDraft?.id === panel.id ? ' is-selected' : ''}"><div class="application-panel-card__preview"><span class="application-panel-card__dot"></span><div><b>${escapeHtml(panel.name || 'Untitled panel')}</b><small>${panel.channelId ? 'Channel configured' : 'Choose a channel'}</small></div><span class="application-panel-card__status ${panel.lastMessage?.messageId ? 'is-live' : ''}">${panel.lastMessage?.messageId ? 'Published' : 'Draft'}</span></div><div class="application-panel-card__meta"><span>${panel.style === 'select' ? 'Select menu' : 'Buttons'}</span><span>${panel.formIds?.length || 0} applications</span><span>${panel.lastMessage?.messageId ? 'Message linked' : 'Not published'}</span></div><div class="application-panel-card__message"><small>Welcome message</small><p>${escapeHtml(panel.message?.content || 'No message configured.')}</p></div><div class="application-panel-card__actions"><button type="button" class="command-button ghost" data-panel-edit="${panel.id}">Edit</button><button type="button" class="command-button ghost" data-panel-delete="${panel.id}">Delete</button><button type="button" class="command-button primary" data-panel-publish="${panel.id}" ${panel.channelId ? '' : 'disabled'}>${panel.lastMessage?.messageId ? 'Publish update' : 'Publish'}</button></div></article>`).join('') : '<div class="empty-state">No panels yet. Create a panel to publish your applications.</div>';
+    renderApplicationPanelEditor();
+}
+
+function renderApplicationPanelEditor() {
+    if (!applicationPanelEditor) return;
+    if (!applicationPanelDraft) { applicationPanelEditor.innerHTML = '<div class="application-panel-empty"><b>Select a panel to edit</b><span>Or create a new panel to choose its applications and publish a welcome message.</span></div>'; return; }
+    const panel = applicationPanelDraft;
+    const selected = new Set(panel.formIds || []);
+    const applications = applicationFormsState.map((form) => `<label class="application-panel-application${selected.has(form.id) ? ' is-selected' : ''}"><input type="checkbox" data-panel-form-id="${form.id}" ${selected.has(form.id) ? 'checked' : ''}><span class="application-panel-application__check">${selected.has(form.id) ? '✓' : ''}</span><span><b>${escapeHtml(form.name || 'Untitled form')}</b><small>${form.enabled ? 'Ready to publish' : 'Draft — enable it in Forms'}</small></span>${panelEmojiTrigger(form.id, panel.formEmojis?.[form.id], !selected.has(form.id))}</label>`).join('');
+    applicationPanelEditor.innerHTML = `<div class="application-panel-editor__head"><div><span class="embed-panel__eyebrow">PANEL BUILDER</span><h3>${escapeHtml(panel.id ? 'Edit application panel' : 'Create application panel')}</h3><p>Configure the panel, choose one or more forms, edit the welcome embed, then save or publish.</p></div><span class="application-panel-editor__badge">${panel.lastMessage?.messageId ? 'Published' : 'Draft'}</span></div><div class="application-panel-editor__grid"><section class="application-panel-editor__setup"><div class="application-panel-editor__section-title"><span>01</span><div><b>Panel settings</b><small>Name, channel, and interaction style.</small></div></div><label class="embed-form-control"><span class="embed-form-label">Panel name</span><input class="embed-input" data-panel-field="name" maxlength="100" value="${escapeHtml(panel.name || '')}" placeholder="Staff applications"></label><label class="embed-form-control"><span class="embed-form-label">Send to channel</span><select class="application-combo combo-select__native" data-panel-field="channelId" data-form-single-combo data-combo-placeholder="Choose a channel">${applicationChannelOptions(panel.channelId)}</select></label><label class="embed-form-control"><span class="embed-form-label">Interaction style</span><select class="application-combo combo-select__native" data-panel-field="style" data-form-single-combo data-combo-placeholder="Choose a style"><option value="button" ${panel.style === 'button' ? 'selected' : ''}>Buttons</option><option value="select" ${panel.style === 'select' ? 'selected' : ''}>Select menu</option></select></label>${panel.style === 'select' ? '<label class="embed-form-control"><span class="embed-form-label">Select menu placeholder</span><input class="embed-input" data-panel-field="placeholder" maxlength="150" value="' + escapeHtml(panel.placeholder || '') + '" placeholder="Select an application..."></label>' : ''}</section><section class="application-panel-editor__applications"><div class="application-panel-editor__section-title"><span>02</span><div><b>Applications on this panel</b><small>Select one or many saved forms.</small></div></div><div class="application-panel-application-list">${applications || '<div class="empty-state">Create forms first, then select them here.</div>'}</div><small class="application-panel-editor__hint">${selected.size}/25 forms selected</small></section><section class="application-panel-editor__message"><div class="application-panel-editor__section-title"><span>03</span><div><b>Welcome message</b><small>Shown above the embed before members choose a form.</small></div></div><textarea class="embed-input embed-input--textarea" rows="4" maxlength="2000" data-panel-field="message.content" placeholder="Choose an application to get started.">${escapeHtml(panel.message?.content || '')}</textarea><label class="embed-switch"><input type="checkbox" data-panel-field="message.enabled" ${panel.message?.enabled !== false ? 'checked' : ''}><span>Enable welcome message</span></label><div class="application-panel-editor__actions"><button type="button" class="command-button ghost" data-panel-edit-embed>Edit welcome embed</button><button type="button" class="command-button" data-panel-save>${panel.id ? 'Save panel' : 'Create panel'}</button><button type="button" class="command-button primary" data-panel-publish ${panel.id && panel.channelId ? '' : 'disabled'}>${panel.lastMessage?.messageId ? 'Publish update' : 'Publish'}</button></div></section></div>`;
+    applicationPanelEditor.querySelectorAll('[data-form-single-combo]').forEach((select) => enhanceSelectAsCombo(select, { kind: 'channel', searchPlaceholder: 'Search options...' }));
+    const panelMessage = applicationPanelEditor.querySelector('[data-panel-field="message.content"]');
+    if (panelMessage) panelMessage.insertAdjacentHTML('afterend', '<small class="application-panel-editor__alias-hint">Aliases: [user] · [servername] · [form] · [closetime] = full date · [closetime:relative] = countdown · [closetime:full] = full date</small>');
+}
+
+function newApplicationForm() {
+    return { name: 'New application form', enabled: false, trigger: { type: 'button', label: 'Apply now', placeholder: 'Choose an application' }, channelId: '', logChannelId: '', acceptLogChannelId: '', rejectLogChannelId: '', applicantRoleIds: [], reviewerRoleIds: [], acceptanceRoleIds: [], allowMultiple: false, closeAt: '', questions: [{ label: 'Why should we accept you?', type: 'paragraph', required: true, options: [], minValues: 1, maxValues: 1 }], message: { enabled: true, content: 'Apply for [form] in [servername]. Closes: [closetime]' }, embed: { enabled: true, title: 'Application: [form]', description: 'Complete the application below.', color: '#5865f2', footerText: '' }, onSubmit: { enabled: true, content: 'Your application was submitted.' }, onAccept: { enabled: true, content: 'Your application for [form] was accepted.' }, onReject: { enabled: true, content: 'Your application for [form] was rejected.' } };
+}
+
+function getDiscordRoleColor(role) {
+    const rawColor = role?.color;
+    if (/^#[0-9a-f]{6}$/i.test(String(rawColor || ''))) return String(rawColor);
+    const numericColor = Number(rawColor);
+    if (Number.isFinite(numericColor) && numericColor > 0) {
+        return `#${Math.trunc(numericColor).toString(16).padStart(6, '0').slice(-6)}`;
+    }
+    // Discord's default role colour is not a visible swatch in the API.
+    return '#99a1ba';
+}
+
+function renderApplicationRoleAccess(form) {
+    const roles = (guildResources.roles || []).filter((role) => role && !role.managed);
+    const definitions = [
+        ['applicantRoleIds', 'Roles to apply', 'Only members with these roles can submit.', form.applicantRoleIds],
+        ['reviewerRoleIds', 'Roles to review', 'Only members with these roles can review.', form.reviewerRoleIds],
+        ['acceptanceRoleIds', 'Give role on accept', 'Automatically grant these roles after approval.', form.acceptanceRoleIds]
+    ];
+    return `<section class="application-role-picker-v2"><header class="application-role-picker-v2__header"><div><span class="application-eyebrow">ROLE CONFIGURATION</span><h3>Permissions and rewards</h3><p>Choose one or more roles for each application action.</p></div></header><div class="application-role-picker-v2__grid">${definitions.map(([field, title, hint, selected]) => { const selectedSet = new Set(selected || []); return `<div class="application-role-picker-v2__control${applicationRolePickerOpen.has(field) ? ' is-open' : ''}" data-role-picker="${field}"><button type="button" class="application-role-picker-v2__title" data-role-toggle="${field}"><span><b>${title}</b><small>${hint}</small></span><strong data-role-count>${selectedSet.size}</strong><em>⌄</em></button><div class="application-role-picker-v2__body"><div class="application-role-picker-v2__toolbar"><span>⌕</span><input type="search" data-role-filter="${field}" placeholder="Search roles..."><button type="button" data-role-clear="${field}">Clear</button></div><div class="application-role-picker-v2__options" data-role-option-list="${field}">${roles.length ? roles.map((role) => { const color = getDiscordRoleColor(role); return `<button type="button" class="application-role-picker-v2__option${selectedSet.has(role.id) ? ' is-selected' : ''}" data-role-option="${role.id}" data-role-name="${escapeHtml(role.name.toLowerCase())}"><i style="--role-color:${color}"></i><span>${escapeHtml(role.name)}</span><em>✓</em></button>`; }).join('') : '<small class="application-role-config__tip">No roles available</small>'}</div></div></div>`; }).join('')}</div></section>`;
+}
+
+function applicationChannelOptions(selected = '') { return buildChannelOptions(selected); }
+
+function applicationOptionRows(question, index) {
+    return (question.options || []).map((option, optionIndex) => `<div class="application-option-row"><span class="application-option-index">${optionIndex + 1}</span><input data-option-field="label" data-question-index="${index}" data-option-index="${optionIndex}" value="${escapeHtml(option.label || '')}" placeholder="Option label"><input data-option-field="value" data-question-index="${index}" data-option-index="${optionIndex}" value="${escapeHtml(option.value || '')}" placeholder="Stored value"><button type="button" class="command-button ghost" data-form-action="remove-option" data-question-index="${index}" data-option-index="${optionIndex}" aria-label="Remove option">×</button></div>`).join('');
+}
+
+function renderApplicationFormsList() {
+    if (!applicationFormsList) return;
+    const cards = applicationFormsState.map((form) => `<article class="application-form-card${applicationFormDraft?.id === form.id ? ' is-active' : ''}" data-form-select="${form.id}"><div class="application-form-card__copy"><span class="application-form-card__icon">▤</span><div><strong>${escapeHtml(form.name || 'New application')}</strong><small><i></i>${form.enabled ? 'In Discord' : 'Draft'} · ${form.questions?.length || 0} questions</small></div></div><div class="application-form-card__actions"><button type="button" class="application-form-card__icon-button" data-form-list-edit="${form.id}" aria-label="Edit ${escapeHtml(form.name || 'application')}" title="Edit">✎</button><button type="button" class="application-form-card__icon-button is-danger" data-form-list-delete="${form.id}" aria-label="Delete ${escapeHtml(form.name || 'application')}" title="Delete">♲</button></div></article>`).join('');
+    applicationFormsList.innerHTML = `<div class="application-forms-list__items">${cards || '<div class="empty-state">No forms yet. Create your first application flow.</div>'}</div><button type="button" class="application-forms-list__new" data-form-action="new"><span>＋</span><b>New application</b></button><small class="application-forms-list__count">${applicationFormsState.length}/10 forms</small>`;
+}
+
+function renderApplicationEmbedSection(form) {
+    const embed = form.embed || {};
+    const fields = Array.isArray(embed.fields) ? embed.fields : [];
+    const fieldMarkup = fields.map((field, index) => `<article class="embed-block-card embed-block-card--field"><header class="embed-block-card__header"><div class="embed-block-card__summary"><span class="embed-block-card__eyebrow">Field ${index + 1}</span><h4 class="embed-block-card__title">${escapeHtml(field.name || 'Untitled field')}</h4></div><div class="embed-block-toolbar"><button type="button" class="embed-block-toolbar__btn embed-block-toolbar__btn--danger" data-form-action="remove-embed-field" data-field-index="${index}" aria-label="Remove field"><span aria-hidden="true"></span></button></div></header><div class="embed-block-card__body"><div class="embed-form-grid embed-form-grid--2"><label class="embed-form-control"><span class="embed-form-label">Title</span><input class="embed-input" data-application-embed-field="name" data-field-index="${index}" value="${escapeHtml(field.name || '')}" placeholder="Field title"></label><label class="embed-form-control"><span class="embed-form-label">Display</span><button type="button" class="embed-inline-toggle ${field.inline ? 'is-active' : ''}" data-application-embed-inline="${index}">${field.inline ? 'Inline' : 'Full width'}</button></label></div><label class="embed-form-control embed-form-control--stack"><span class="embed-form-label">Value</span><textarea class="embed-input embed-input--textarea" rows="3" data-application-embed-field="value" data-field-index="${index}" placeholder="Field value">${escapeHtml(field.value || '')}</textarea></label></div></article>`).join('');
+    return `<form class="embed-editor-layout application-embed-editor-layout" data-application-embed-form><section class="embed-panel embed-panel--general"><header class="embed-panel__header"><div><span class="embed-panel__eyebrow">General</span><h3 class="embed-panel__title">Message content</h3><p class="embed-panel__hint">Write the plain-text message that appears above the application embed.</p></div></header><div class="embed-panel__body"><label class="embed-form-control embed-form-control--stack"><span class="embed-form-label">Message content <span class="embed-form-hint">Supports [user], [servername], [form], and [closetime]</span></span><textarea class="embed-input embed-input--textarea" rows="4" maxlength="2000" data-form-field="message.content" placeholder="Apply for [form] in [servername]. Closes: [closetime]">${escapeHtml(form.message?.content || '')}</textarea></label><label class="embed-switch"><input type="checkbox" data-form-field="message.enabled" ${form.message?.enabled !== false ? 'checked' : ''}><span>Enable message content</span></label></div></section><section class="embed-panel embed-panel--embed"><header class="embed-panel__header"><div><span class="embed-panel__eyebrow">Embed</span><h3 class="embed-panel__title">Embed appearance</h3><p class="embed-panel__hint">Use the same author, media, footer, and field controls as Embed Builder.</p></div><label class="embed-switch"><input type="checkbox" data-form-field="embed.enabled" ${embed.enabled ? 'checked' : ''}><span>Enable embed</span></label></header><div class="embed-panel__body"><div class="embed-meta-grid"><article class="embed-meta-card embed-meta-card--content"><div class="embed-meta-card__header"><span class="embed-meta-card__title">Title & description</span><p class="embed-meta-card__hint">Shown at the top of the Discord embed.</p></div><div class="embed-meta-card__fields embed-meta-card__fields--split"><label class="embed-form-control"><span class="embed-form-label">Title</span><input class="embed-input" maxlength="256" data-form-field="embed.title" value="${escapeHtml(embed.title || '')}" placeholder="Application form"></label><label class="embed-form-control"><span class="embed-form-label">Colour</span><input class="embed-input embed-input--color" type="color" data-form-field="embed.color" value="${escapeHtml(embed.color || '#5865f2')}"></label></div><label class="embed-form-control embed-form-control--stack"><span class="embed-form-label">Description</span><textarea class="embed-input embed-input--textarea" rows="4" maxlength="4096" data-form-field="embed.description" placeholder="Create and manage applications">${escapeHtml(embed.description || '')}</textarea></label></article><article class="embed-meta-card embed-meta-card--author"><div class="embed-meta-card__header"><span class="embed-meta-card__title">Author</span><p class="embed-meta-card__hint">Optional author name and icon.</p></div><label class="embed-form-control"><span class="embed-form-label">Author name</span><input class="embed-input" maxlength="256" data-form-field="embed.authorName" value="${escapeHtml(embed.authorName || '')}" placeholder="Vice Store"></label>${renderEmbedMediaControl({ field: 'embed.authorIcon', value: embed.authorIcon, heading: 'Author icon', hint: 'Shown beside author name.', buttonLabel: 'Upload icon', aspect: 'square', shape: 'circle' })}</article><article class="embed-meta-card embed-meta-card--images"><div class="embed-meta-card__header"><span class="embed-meta-card__title">Images</span><p class="embed-meta-card__hint">Upload or paste image URLs.</p></div>${renderEmbedMediaControl({ field: 'embed.thumbnail', value: embed.thumbnail, heading: 'Thumbnail', hint: 'Right side image.', buttonLabel: 'Upload thumbnail', aspect: 'square' })}${renderEmbedMediaControl({ field: 'embed.image', value: embed.image, heading: 'Main image', hint: 'Large image below content.', buttonLabel: 'Upload image', aspect: 'landscape' })}</article><article class="embed-meta-card embed-meta-card--footer"><div class="embed-meta-card__header"><span class="embed-meta-card__title">Footer</span><p class="embed-meta-card__hint">Add a signature at the bottom.</p></div><label class="embed-form-control"><span class="embed-form-label">Footer text</span><input class="embed-input" maxlength="2048" data-form-field="embed.footerText" value="${escapeHtml(embed.footerText || '')}" placeholder="Vice Store · Applications"></label>${renderEmbedMediaControl({ field: 'embed.footerIcon', value: embed.footerIcon, heading: 'Footer icon', hint: 'Optional footer icon.', buttonLabel: 'Upload icon', aspect: 'square', shape: 'circle' })}</article></div></div></section><section class="embed-panel embed-panel--fields"><header class="embed-panel__header"><div><span class="embed-panel__eyebrow">Fields</span><h3 class="embed-panel__title">Embed fields</h3><p class="embed-panel__hint">Add up to twenty-five title/value pairs.</p></div><button type="button" class="embed-add-button" data-form-action="add-embed-field" ${fields.length >= 25 ? 'disabled' : ''}>Add field</button></header><div class="embed-panel__body"><fieldset class="embed-panel__fieldset embed-panel__fieldset--list">${fieldMarkup || '<div class="embed-empty-state">No fields yet. Add fields to show structured application information.</div>'}</fieldset></div></section></form>`;
+}
+
+function renderApplicationFormEditor() {
+    if (!applicationFormEditor) return;
+    const form = applicationFormDraft;
+    if (!form) { applicationFormEditor.innerHTML = '<div class="empty-state"></div>'; return; }
+    const questions = Array.isArray(form.questions) ? form.questions : [];
+    applicationFormEditor.innerHTML = `<div class="application-builder-hero"><div><span class="application-eyebrow">SYSTEM BOT / FORM STUDIO</span><h2>${escapeHtml(form.name || 'Untitled form')}</h2><p>Design the experience members see in Discord, then publish it when you are ready.</p></div><div class="application-builder-hero__actions"><button type="button" class="command-button ghost" data-form-action="back-to-forms">← Forms</button><span class="application-status ${form.enabled ? 'is-open' : ''}"><i></i>${form.enabled ? 'Live' : 'Draft'}</span></div></div>
+    <div class="application-form-grid application-form-grid--hero">
+        <label class="full">Form name<input data-form-field="name" value="${escapeHtml(form.name || '')}" placeholder="Staff application"></label>
+        <label>Form channel<select class="application-combo" data-form-single-combo data-combo-placeholder="Choose a channel" data-form-field="channelId">${applicationChannelOptions(form.channelId)}</select></label>
+        <label>Submission log channel<select class="application-combo" data-form-single-combo data-combo-placeholder="Choose a log channel" data-form-field="logChannelId">${applicationChannelOptions(form.logChannelId)}</select></label>
+        <label>Accept log channel <small>Optional review result log</small><select class="application-combo" data-form-single-combo data-combo-placeholder="No accept log" data-form-field="acceptLogChannelId">${applicationChannelOptions(form.acceptLogChannelId)}</select></label>
+        <label>Reject log channel <small>Optional review result log</small><select class="application-combo" data-form-single-combo data-combo-placeholder="No reject log" data-form-field="rejectLogChannelId">${applicationChannelOptions(form.rejectLogChannelId)}</select></label>
+        <label>Close time<input type="datetime-local" data-form-field="closeAt" value="${form.closeAt ? new Date(form.closeAt).toISOString().slice(0,16) : ''}"><small>Use [closetime] in messages.</small></label>
+        <label>Trigger style<select class="application-combo" data-form-single-combo data-combo-placeholder="Choose trigger" data-form-field="trigger.type"><option value="button" ${form.trigger?.type === 'button' ? 'selected' : ''}>Button</option><option value="select" ${form.trigger?.type === 'select' ? 'selected' : ''}>Select menu</option></select></label>
+        <label>Button label / placeholder<input data-form-field="trigger.label" value="${escapeHtml(form.trigger?.label || form.trigger?.placeholder || '')}" placeholder="Apply now"><button type="button" class="application-inline-edit" data-form-action="edit-trigger">Open trigger editor</button></label>
+        <div class="full application-toggle-row"><label class="application-switch"><input type="checkbox" data-form-field="enabled" ${form.enabled ? 'checked' : ''}><span></span><b>Open applications</b></label><label class="application-switch"><input type="checkbox" data-form-field="allowMultiple" ${form.allowMultiple ? 'checked' : ''}><span></span><b>Allow multiple applications</b></label></div>
+        ${renderApplicationRoleAccess(form)}
+    </div>
+    <section class="application-design-card application-welcome-card"><div class="application-section-heading"><div><span class="application-step">01</span><div><h3>Welcome message</h3><p>Set the message and embed members see before applying.</p></div></div><label class="application-switch"><input type="checkbox" data-form-field="message.enabled" ${form.message?.enabled !== false ? 'checked' : ''}><span></span></label></div><div class="application-composer-tabs"><span>Message</span><span class="is-active">Embed</span></div><div class="application-form-grid"><label class="full application-composer-message">Message<textarea rows="4" data-form-field="message.content" placeholder="Apply for [form] in [servername]. Closes: [closetime]">${escapeHtml(form.message?.content || '')}</textarea></label><div class="application-embed-composer full"><div class="application-embed-color-row"><span>Color</span><button type="button" style="--swatch:#ff3b30"></button><button type="button" style="--swatch:#ff9500"></button><button type="button" style="--swatch:#ffcc00"></button><button type="button" style="--swatch:#34c759"></button><button type="button" style="--swatch:#32ade6"></button><input type="color" data-form-field="embed.color" value="${/^#[0-9a-f]{6}$/i.test(form.embed?.color || '') ? form.embed.color : '#5865f2'}"></div><div class="application-embed-composer-grid"><label>Author name<input data-form-field="embed.authorName" value="${escapeHtml(form.embed?.authorName || '')}" placeholder="Vice Store"></label><label>Author icon URL<input data-form-field="embed.authorIcon" value="${escapeHtml(form.embed?.authorIcon || '')}" placeholder="https://..."></label><div class="full application-media-grid">${renderEmbedMediaControl({ field: 'embed.authorIcon', value: form.embed?.authorIcon, heading: 'Author icon', hint: 'Shown beside the author name.', buttonLabel: 'Upload icon', aspect: 'square', shape: 'circle' })}${renderEmbedMediaControl({ field: 'embed.thumbnail', value: form.embed?.thumbnail, heading: 'Thumbnail', hint: 'Shown on the right side.', buttonLabel: 'Upload thumbnail', aspect: 'square' })}${renderEmbedMediaControl({ field: 'embed.image', value: form.embed?.image, heading: 'Main image', hint: 'Large image below the embed.', buttonLabel: 'Upload image', aspect: 'landscape' })}</div><label>Title<input data-form-field="embed.title" value="${escapeHtml(form.embed?.title || '')}" placeholder="Application title"></label><label><span>Enable embed <input type="checkbox" data-form-field="embed.enabled" ${form.embed?.enabled ? 'checked' : ''}></span></label><label class="full">Description<textarea rows="4" data-form-field="embed.description" placeholder="Create and manage applications">${escapeHtml(form.embed?.description || '')}</textarea></label><label>Footer text<input data-form-field="embed.footerText" value="${escapeHtml(form.embed?.footerText || '')}" placeholder="Vice Store · Applications"></label><div>${renderEmbedMediaControl({ field: 'embed.footerIcon', value: form.embed?.footerIcon, heading: 'Footer icon', hint: 'Optional footer icon.', buttonLabel: 'Upload icon', aspect: 'square', shape: 'circle' })}</div><div class="full application-inline-fields"><div class="application-field-heading"><b>Fields</b><small>${form.embed?.fields?.length || 0}/25</small><button type="button" class="command-button ghost" data-form-action="add-embed-field">＋ Add field</button></div>${(form.embed?.fields || []).map((field, fieldIndex) => `<div class="application-inline-field"><input data-application-embed-field="name" data-field-index="${fieldIndex}" value="${escapeHtml(field.name || '')}" placeholder="Field name"><input data-application-embed-field="value" data-field-index="${fieldIndex}" value="${escapeHtml(field.value || '')}" placeholder="Field value"><button type="button" class="command-button ghost" data-form-action="remove-embed-field" data-field-index="${fieldIndex}">×</button></div>`).join('')}</div></div></div></div></section>
+    <section class="application-design-card"><div class="application-section-heading"><div><span class="application-step">02</span><div><h3>Questions</h3><p>Add up to 5 questions per application modal. Dropdown and multi-select questions support up to 25 options.</p></div></div><button type="button" class="command-button primary" data-form-action="add-question" ${questions.length >= 5 ? 'disabled' : ''}>＋ Add question</button></div>${questions.map((question, index) => `<article class="application-question-card"><div class="application-question-card__head"><div class="application-question-number">${String(index + 1).padStart(2, '0')}</div><div><strong>${escapeHtml(question.label || `Question ${index + 1}`)}</strong><small>${question.type || 'short'} · ${question.required !== false ? 'Required' : 'Optional'}${['dropdown','multi'].includes(question.type) ? ` · ${question.options?.length || 0} options` : ''}</small></div><button type="button" class="command-button primary" data-form-action="edit-question" data-question-index="${index}">Edit question</button><button type="button" class="command-button ghost" data-form-action="remove-question" data-question-index="${index}">Remove</button></div><div class="application-question-card__summary"><span>${question.type === 'multi' ? 'Members can choose multiple options' : question.type === 'dropdown' ? 'Members choose one option' : question.type === 'paragraph' ? 'Long paragraph response' : 'Short text response'}</span><span>${question.required !== false ? 'Required' : 'Optional'}</span></div></article>`).join('')}</section>
+    <section class="application-design-card"><div class="application-section-heading"><div><span class="application-step">03</span><div><h3>Outcome messages</h3><p>Use [user], [servername], [form], and [closetime] aliases.</p></div></div></div><div class="application-form-grid"><label>After submit<textarea rows="2" data-form-field="onSubmit.content">${escapeHtml(form.onSubmit?.content || '')}</textarea></label><label>After accept<textarea rows="2" data-form-field="onAccept.content">${escapeHtml(form.onAccept?.content || '')}</textarea></label><label>After reject<textarea rows="2" data-form-field="onReject.content">${escapeHtml(form.onReject?.content || '')}</textarea></label><label class="application-check"><input type="checkbox" data-form-field="onSubmit.enabled" ${form.onSubmit?.enabled !== false ? 'checked' : ''}><span>Enable submit message</span></label><label class="application-check"><input type="checkbox" data-form-field="onAccept.enabled" ${form.onAccept?.enabled !== false ? 'checked' : ''}><span>Enable accept message</span></label><label class="application-check"><input type="checkbox" data-form-field="onReject.enabled" ${form.onReject?.enabled !== false ? 'checked' : ''}><span>Enable reject message</span></label></div></section>
+    <div class="application-form-actions"><button type="button" class="command-button" data-form-action="delete">Delete</button><button type="button" class="command-button" data-form-action="send">Send / update Discord message</button><button type="button" class="command-button primary" data-form-action="save">Save form</button></div>`;
+    const legacyWelcomePanel = applicationFormEditor.querySelector('.application-welcome-card');
+    if (legacyWelcomePanel) legacyWelcomePanel.remove();
+    applicationFormEditor.querySelectorAll('[data-form-field="trigger.type"], [data-form-field="trigger.label"]').forEach((field) => field.closest('label')?.remove());
+    applicationFormEditor.querySelectorAll('[data-form-single-combo]').forEach((select) => enhanceSelectAsCombo(select, { kind: 'channel', searchPlaceholder: 'Search options...' }));
+    renderApplicationFormPreview();
+}
+
+function renderApplicationFormPreview(source = applicationFormDraft) {
+    const preview = document.querySelector('[data-form-preview]');
+    if (!preview || !source) return;
+    const replacePreviewAliases = (value) => String(value || '').replaceAll('[form]', source.name || 'Application').replaceAll('[servername]', 'Your server').replaceAll('[closetime]', source.closeAt ? new Date(source.closeAt).toLocaleString() : 'not specified').replaceAll('[user]', '@applicant');
+    const content = preview.querySelector('[data-form-preview-content]');
+    const embed = preview.querySelector('[data-form-preview-embed]');
+    const components = preview.querySelector('[data-form-preview-components]');
+    if (content) content.innerHTML = source.message?.enabled === false || !source.message?.content ? '<p class="discord-message__placeholder">No message content</p>' : `<p>${escapeHtml(replacePreviewAliases(source.message.content)).replace(/\n/g, '<br>')}</p>`;
+    if (embed) {
+        const embedEnabled = source.embed?.enabled && (source.embed.title || source.embed.description || source.embed.authorName || source.embed.image || source.embed.thumbnail || source.embed.fields?.length);
+        embed.hidden = !embedEnabled;
+        embed.innerHTML = embedEnabled ? `<div class="application-preview-embed" style="--preview-color:${escapeHtml(source.embed.color || '#5865f2')}">${source.embed.authorName || source.embed.authorIcon ? `<div class="application-preview-author">${source.embed.authorIcon ? `<img src="${escapeHtml(source.embed.authorIcon)}" alt="Author">` : ''}<span>${escapeHtml(replacePreviewAliases(source.embed.authorName || 'Application'))}</span></div>` : ''}<strong>${escapeHtml(replacePreviewAliases(source.embed.title || 'Application form'))}</strong><p>${escapeHtml(replacePreviewAliases(source.embed.description || ''))}</p>${source.embed.fields?.length ? `<div class="application-preview-fields">${source.embed.fields.map((field) => `<div><b>${escapeHtml(replacePreviewAliases(field.name || 'Field'))}</b><span>${escapeHtml(replacePreviewAliases(field.value || ''))}</span></div>`).join('')}</div>` : ''}${source.embed.image ? `<img class="application-preview-image" src="${escapeHtml(source.embed.image)}" alt="Embed image">` : ''}${source.embed.footerText || source.embed.footerIcon ? `<small class="application-preview-footer">${source.embed.footerIcon ? `<img src="${escapeHtml(source.embed.footerIcon)}" alt="Footer">` : ''}${escapeHtml(replacePreviewAliases(source.embed.footerText || 'Application'))}</small>` : ''}${source.embed.thumbnail ? `<img class="application-preview-thumbnail" src="${escapeHtml(source.embed.thumbnail)}" alt="Thumbnail">` : ''}</div>` : '';
+    }
+    if (components) {
+        components.hidden = false;
+        components.innerHTML = source.trigger?.type === 'select' ? `<div class="application-preview-select">${escapeHtml(source.trigger?.placeholder || 'Choose an application')} <span>⌄</span></div>` : `<button class="application-preview-button">${escapeHtml(source.trigger?.label || 'Apply now')}</button>`;
+    }
+}
+
+function getApplicationMediaCard(path) { const safe = escapeCssSelector(path); return applicationFormEditor?.querySelector(`[data-embed-media-field="${safe}"]`); }
+function updateApplicationMediaCard(path, value) { const card = getApplicationMediaCard(path); if (!card) return; const preview = card.querySelector('[data-embed-media-preview]'); const remove = card.querySelector('[data-embed-action="clear-media"]'); if (preview) { preview.innerHTML = value ? `<img src="${escapeHtml(value)}" alt="Embed media" loading="lazy">` : '<span class="embed-media-preview__placeholder">No image selected</span>'; preview.toggleAttribute('data-empty', !value); } if (remove) remove.disabled = !value; }
+async function handleApplicationMediaUploadInput(event) { const input = event.target; const path = input.dataset.embedPath; const file = input.files?.[0]; input.value = ''; if (!path || !file) return; if (file.size > EMBED_MEDIA_MAX_SIZE) return alert('Image is too large. Choose a file under 8 MB.'); if (file.type && !EMBED_MEDIA_ALLOWED_TYPES.includes(file.type)) return alert('Unsupported file type. Use PNG, JPG, GIF, or WEBP.'); try { const url = await uploadEmbedMedia(file); setApplicationFormValue(path, url); renderApplicationFormEditor(); } catch (error) { console.error('[application-form] media upload failed:', error); alert(error.message || 'Image upload failed.'); } }
+function handleApplicationMediaClick(event) { const action = event.target.closest('[data-embed-action]'); if (!action) return; const path = action.dataset.embedPath; if (!path) return; if (action.dataset.embedAction === 'trigger-upload') { getApplicationMediaCard(path)?.querySelector('[data-embed-upload-input]')?.click(); } else if (action.dataset.embedAction === 'clear-media') { setApplicationFormValue(path, ''); renderApplicationFormEditor(); } }
+function handleApplicationEmbedFieldClick(event) { const inline = event.target.closest('[data-application-embed-inline]'); if (inline && applicationFormDraft) { const index = Number(inline.dataset.applicationEmbedInline); applicationFormDraft.embed.fields ||= []; if (applicationFormDraft.embed.fields[index]) applicationFormDraft.embed.fields[index].inline = !applicationFormDraft.embed.fields[index].inline; renderApplicationFormEditor(); return; } const action = event.target.closest('[data-form-action]'); if (!action || !applicationFormDraft) return; if (action.dataset.formAction === 'add-embed-field') { applicationFormDraft.embed.fields ||= []; if (applicationFormDraft.embed.fields.length < 25) applicationFormDraft.embed.fields.push({ name: '', value: '', inline: false }); renderApplicationFormEditor(); } if (action.dataset.formAction === 'remove-embed-field') { applicationFormDraft.embed.fields.splice(Number(action.dataset.fieldIndex), 1); renderApplicationFormEditor(); } }
+
+let applicationPopup = null;
+function closeApplicationPopup() { applicationPopup?.remove(); applicationPopup = null; }
+function applicationQuestionModalMarkup(question, index) {
+    const options = question.options || [];
+    return `<div class="application-modal-backdrop" data-application-popup><div class="application-modal" role="dialog" aria-modal="true"><header><div><span class="application-eyebrow">QUESTION ${String(index + 1).padStart(2, '0')}</span><h3>Edit question</h3><p>Configure exactly what members will see and answer in Discord.</p></div><button type="button" class="application-modal-close" data-popup-action="cancel">×</button></header><div class="application-modal__body"><label>Question name<input data-popup-field="label" value="${escapeHtml(question.label || '')}" placeholder="Question title"></label><label>Answer type<select data-popup-field="type"><option value="short" ${question.type === 'short' ? 'selected' : ''}>Short text</option><option value="paragraph" ${question.type === 'paragraph' ? 'selected' : ''}>Paragraph</option><option value="dropdown" ${question.type === 'dropdown' ? 'selected' : ''}>Dropdown</option><option value="multi" ${question.type === 'multi' ? 'selected' : ''}>Multi select</option></select></label><label class="application-modal-check"><input type="checkbox" data-popup-field="required" ${question.required !== false ? 'checked' : ''}><span>Require an answer</span></label><div data-popup-options ${['dropdown','multi'].includes(question.type) ? '' : 'hidden'}><div class="application-field-heading"><div><b>Choice options</b><small>Each label is also used as its submitted value.</small></div><small>${options.length}/25</small><button type="button" class="command-button ghost" data-popup-action="add-option">＋ Add option</button></div>${options.map((option, optionIndex) => `<div class="application-option-row"><span class="application-option-index">${optionIndex + 1}</span><input data-popup-option="label" data-option-index="${optionIndex}" value="${escapeHtml(option.label || option.value || '')}" placeholder="Option label"><button type="button" class="command-button ghost" data-popup-action="remove-option" data-option-index="${optionIndex}">×</button></div>`).join('') || '<div class="application-empty-options">Add the first option.</div>'}</div><div class="application-modal-minmax" data-popup-options ${question.type === 'multi' ? '' : 'hidden'}><label>Minimum<input type="number" min="0" max="25" data-popup-field="minValues" value="${question.minValues ?? 1}"></label><label>Maximum<input type="number" min="1" max="25" data-popup-field="maxValues" value="${question.maxValues ?? 1}"></label></div></div><footer><button type="button" class="command-button" data-popup-action="cancel">Cancel</button><button type="button" class="command-button primary" data-popup-action="save">Save question</button></footer></div></div>`;
+}
+function openApplicationQuestionModal(index) {
+    const question = applicationFormDraft?.questions?.[index]; if (!question) return;
+    const draft = JSON.parse(JSON.stringify(question));
+    applicationPopup = document.createElement('div'); applicationPopup.innerHTML = applicationQuestionModalMarkup(draft, index); document.body.appendChild(applicationPopup);
+    const modal = applicationPopup.firstElementChild;
+    const redraw = () => { applicationPopup.innerHTML = applicationQuestionModalMarkup(draft, index); };
+    applicationPopup.addEventListener('click', (event) => { const action = event.target.closest('[data-popup-action]')?.dataset.popupAction; if (action === 'cancel' || event.target === modal) return closeApplicationPopup(); if (action === 'add-option' && draft.options.length < 25) { draft.options.push({ label: `Option ${draft.options.length + 1}`, value: `option-${draft.options.length + 1}` }); redraw(); } if (action === 'remove-option') { draft.options.splice(Number(event.target.closest('[data-popup-action]').dataset.optionIndex), 1); redraw(); } if (action === 'save') { applicationFormDraft.questions[index] = draft; closeApplicationPopup(); renderApplicationFormsList(); renderApplicationFormEditor(); } });
+    applicationPopup.addEventListener('input', (event) => { const target = event.target; if (target.dataset.popupField) draft[target.dataset.popupField] = target.type === 'checkbox' ? target.checked : target.type === 'number' ? Number(target.value) : target.value; if (target.dataset.popupOption) { const option = draft.options[Number(target.dataset.optionIndex)]; option.label = target.value; option.value = target.value; } });
+    applicationPopup.addEventListener('change', (event) => { if (event.target.dataset.popupField === 'type') { draft.type = event.target.value; redraw(); } });
+}
+function openApplicationTriggerModal() {
+    const draft = JSON.parse(JSON.stringify(applicationFormDraft.trigger || {}));
+    applicationPopup = document.createElement('div'); applicationPopup.innerHTML = `<div class="application-modal-backdrop" data-application-popup><div class="application-modal application-modal--small" role="dialog" aria-modal="true"><header><div><span class="application-eyebrow">MESSAGE COMPONENT</span><h3>Edit trigger</h3><p>Choose how members begin this application.</p></div><button type="button" class="application-modal-close" data-popup-action="cancel">×</button></header><div class="application-modal__body"><label>Trigger type<select data-popup-field="type"><option value="button" ${draft.type === 'button' ? 'selected' : ''}>Button</option><option value="select" ${draft.type === 'select' ? 'selected' : ''}>Select menu</option></select></label><label>Button label<input data-popup-field="label" value="${escapeHtml(draft.label || '')}" placeholder="Apply now"></label><label>Menu placeholder<input data-popup-field="placeholder" value="${escapeHtml(draft.placeholder || '')}" placeholder="Choose an application"></label></div><footer><button type="button" class="command-button" data-popup-action="cancel">Cancel</button><button type="button" class="command-button primary" data-popup-action="save">Save trigger</button></footer></div></div>`; document.body.appendChild(applicationPopup); applicationPopup.addEventListener('click', (event) => { const action = event.target.closest('[data-popup-action]')?.dataset.popupAction; if (action === 'cancel' || event.target === applicationPopup.firstElementChild) return closeApplicationPopup(); if (action === 'save') { applicationFormDraft.trigger = draft; closeApplicationPopup(); renderApplicationFormsList(); renderApplicationFormEditor(); } }); applicationPopup.addEventListener('input', (event) => { const target = event.target; if (target.dataset.popupField) draft[target.dataset.popupField] = target.value; });
+}
+
+function setApplicationFormValue(path, value) { const parts = path.split('.'); let target = applicationFormDraft; for (let i = 0; i < parts.length - 1; i++) target = target[parts[i]] ||= {}; target[parts.at(-1)] = value; }
+function readApplicationField(target) { if (target.type === 'checkbox') return target.checked; if (target.multiple) return [...target.selectedOptions].map((option) => option.value); return target.value; }
+
+function handleApplicationFormInput(event) {
+    const target = event.target;
+    if (target.matches('[data-form-multi-search]')) { const query = target.value.trim().toLowerCase(); target.closest('[data-form-multi]')?.querySelectorAll('[data-form-multi-option]').forEach((option) => { option.hidden = Boolean(query) && !option.dataset.search.includes(query); }); return; }
+    if (!applicationFormDraft) return;
+    if (target.dataset.formField) setApplicationFormValue(target.dataset.formField, readApplicationField(target));
+    if (target.dataset.questionField) { const index = Number(target.dataset.questionIndex); const question = applicationFormDraft.questions[index]; if (!question) return; const value = readApplicationField(target); question[target.dataset.questionField] = target.dataset.questionField === 'minValues' || target.dataset.questionField === 'maxValues' ? Math.max(0, Math.min(25, Number(value) || 0)) : value; if (target.dataset.questionField === 'type') { question.options ||= []; renderApplicationFormEditor(); } }
+    if (target.dataset.optionField) { const question = applicationFormDraft.questions[Number(target.dataset.questionIndex)]; const option = question?.options?.[Number(target.dataset.optionIndex)]; if (option) option[target.dataset.optionField] = target.value; }
+    if (target.dataset.applicationEmbedField) { const field = applicationFormDraft.embed.fields?.[Number(target.dataset.fieldIndex)]; if (field) field[target.dataset.applicationEmbedField] = target.value; }
+    renderApplicationFormPreview();
+}
+
+function setApplicationPanelValue(path, value) { const parts = path.split('.'); let target = applicationPanelDraft; for (let index = 0; index < parts.length - 1; index += 1) target = target[parts[index]] ||= {}; target[parts.at(-1)] = value; }
+function handleApplicationPanelInput(event) {
+    if (!applicationPanelDraft) return;
+    const target = event.target;
+    if (target.matches('[data-panel-form-id]')) { applicationPanelDraft.formIds = [...applicationPanelEditor.querySelectorAll('[data-panel-form-id]:checked')].map((input) => input.dataset.panelFormId).slice(0, 25); renderApplicationPanelEditor(); return; }
+    if (!target.dataset.panelField) return;
+    const value = target.type === 'checkbox' ? target.checked : target.value;
+    setApplicationPanelValue(target.dataset.panelField, value);
+    if (target.dataset.panelField === 'style') renderApplicationPanelEditor();
+}
+
+async function loadApplicationPanels() { const response = await fetchJSON(`/api/guild/${guildId}/application-panels`); applicationPanelsState = (response.panels || []).map((panel) => ({ ...panel, id: panel.id || panel._id })); renderApplicationPanels(); }
+async function loadApplicationForms() { if (!applicationFormsPanel) return; const response = await fetchJSON(`/api/guild/${guildId}/application-forms`); applicationFormsState = (response.forms || []).map((form) => ({ ...form, id: form.id || form._id })); if (applicationSubmissionForm) applicationSubmissionForm.innerHTML = '<option value="">All forms</option>' + applicationFormsState.map((form) => `<option value="${form.id}">${escapeHtml(form.name)}</option>`).join(''); renderApplicationFormsList(); await loadApplicationPanels(); renderApplicationFormEditor(); await loadApplicationSubmissions(); }
+async function saveApplicationForm() { if (!applicationFormDraft) return; const response = await fetchJSON(`/api/guild/${guildId}/application-forms${applicationFormDraft.id ? `/${applicationFormDraft.id}` : ''}`, { method: applicationFormDraft.id ? 'PUT' : 'POST', body: JSON.stringify(applicationFormDraft) }); const saved = { ...(response.form || {}), id: response.form?.id || response.form?._id }; applicationFormsState = applicationFormsState.filter((form) => form.id !== saved.id).concat(saved); applicationFormDraft = saved; renderApplicationFormsList(); renderApplicationPanels(); renderApplicationFormEditor(); }
+async function saveApplicationPanel() { if (!applicationPanelDraft) return; const response = await fetchJSON(`/api/guild/${guildId}/application-panels${applicationPanelDraft.id ? `/${applicationPanelDraft.id}` : ''}`, { method: applicationPanelDraft.id ? 'PUT' : 'POST', body: JSON.stringify(applicationPanelDraft) }); const saved = { ...(response.panel || {}), id: response.panel?.id || response.panel?._id }; applicationPanelsState = applicationPanelsState.filter((panel) => panel.id !== saved.id).concat(saved); applicationPanelDraft = saved; renderApplicationPanels(); }
+async function loadApplicationSubmissions() { if (!applicationSubmissionsList) return; const query = new URLSearchParams(); if (applicationSubmissionForm?.value) query.set('formId', applicationSubmissionForm.value); if (applicationSubmissionStatus?.value) query.set('status', applicationSubmissionStatus.value); const response = await fetchJSON(`/api/guild/${guildId}/application-submissions?${query}`); applicationSubmissionsList.innerHTML = response.submissions?.length ? response.submissions.map((submission) => `<div class="application-submission-row"><span>${escapeHtml(submission.applicantTag || submission.applicantId)}</span><span>${escapeHtml(applicationFormsState.find((form) => form.id === String(submission.formId))?.name || 'Form')}</span><span class="info-tag">${submission.status}</span><small>${new Date(submission.createdAt).toLocaleString()}</small></div>`).join('') : '<div class="empty-state">No submissions match these filters.</div>'; }
+
+function openApplicationFormEditor(form) {
+    applicationFormDraft = form ? JSON.parse(JSON.stringify(form)) : newApplicationForm();
+    setApplicationWorkspaceTab('forms');
+    if (applicationFormsList) applicationFormsList.hidden = true;
+    renderApplicationFormsList();
+    renderApplicationFormEditor();
+}
+
+async function handleApplicationFormClick(event) {
+    const target = event.target.closest('[data-form-action], [data-form-select], [data-form-list-edit], [data-form-multi-value], [data-form-multi-clear]');
+    if (!target) return;
+
+    const editId = target.dataset.formListEdit;
+    if (editId) {
+        const form = applicationFormsState.find((item) => item.id === editId);
+        if (form) openApplicationFormEditor(form);
+        return;
+    }
+
+    if (target.dataset.formSelect) {
+        const form = applicationFormsState.find((item) => item.id === target.dataset.formSelect);
+        if (form) openApplicationFormEditor(form);
+        return;
+    }
+    if (target.dataset.formMultiValue) {
+        const selector = target.closest('[data-form-multi]');
+        const field = selector?.dataset.formMulti;
+        const checked = [...selector.querySelectorAll('[data-form-multi-value]:checked')].map((input) => input.dataset.formMultiValue);
+        setApplicationFormValue(field, checked);
+        renderApplicationFormEditor();
+        return;
+    }
+    if (target.dataset.formMultiClear) {
+        const selector = target.closest('[data-form-multi]');
+        setApplicationFormValue(selector.dataset.formMulti, []);
+        renderApplicationFormEditor();
+        return;
+    }
+
+    const action = target.dataset.formAction;
+    if (action === 'new') {
+        openApplicationFormEditor(null);
+        return;
+    }
+    if (action === 'edit-question') return openApplicationQuestionModal(Number(target.dataset.questionIndex));
+    if (action === 'edit-trigger') return openApplicationTriggerModal();
+    if (action === 'add-question' && applicationFormDraft && applicationFormDraft.questions.length < 5) applicationFormDraft.questions.push({ label: `Question ${applicationFormDraft.questions.length + 1}`, type: 'short', required: true, options: [], minValues: 1, maxValues: 1 });
+    if (action === 'remove-question' && applicationFormDraft) applicationFormDraft.questions.splice(Number(target.dataset.questionIndex), 1);
+    if (action === 'add-option' && applicationFormDraft) {
+        const question = applicationFormDraft.questions[Number(target.dataset.questionIndex)];
+        if (question && question.options.length < 25) question.options.push({ label: `Option ${question.options.length + 1}`, value: `option-${question.options.length + 1}` });
+    }
+    if (action === 'remove-option' && applicationFormDraft) applicationFormDraft.questions[Number(target.dataset.questionIndex)]?.options.splice(Number(target.dataset.optionIndex), 1);
+    if (action === 'save') await saveApplicationForm();
+    if (action === 'send' && applicationFormDraft?.id) {
+        await fetchJSON(`/api/guild/${guildId}/application-forms/${applicationFormDraft.id}/send`, { method: 'POST' });
+        alert('Form message sent or updated in Discord.');
+    }
+    if (action === 'delete' && applicationFormDraft?.id && confirm('Delete this application form and its submissions?')) {
+        await fetchJSON(`/api/guild/${guildId}/application-forms/${applicationFormDraft.id}`, { method: 'DELETE' });
+        applicationFormsState = applicationFormsState.filter((form) => form.id !== applicationFormDraft.id);
+        applicationFormDraft = null;
+    }
+    renderApplicationFormsList();
+    renderApplicationFormEditor();
+}
 
 panelButtons.forEach((button) => {
     button.addEventListener('click', closeSidebarForMobile);
@@ -261,6 +598,18 @@ const MODERATION_PERMISSION_FLAGS = [
 ];
 const EMBED_FIELD_LIMIT = 25;
 const EMBED_COLOR_FALLBACK = '#2f3136';
+const REPLY_EMBED_DEFAULT = {
+    title: '',
+    description: '',
+    color: EMBED_COLOR_FALLBACK,
+    footerText: '',
+    footerIcon: '',
+    authorName: '',
+    authorIcon: '',
+    thumbnail: '',
+    image: '',
+    fields: []
+};
 const EMBED_MEDIA_FIELDS = new Set(['embed.authorIcon', 'embed.thumbnail', 'embed.image', 'embed.footerIcon']);
 const EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
 let embedBuildersState = [];
@@ -270,6 +619,11 @@ let embedBuilderActiveId = null;
 let embedBuilderSaving = false;
 let embedBuilderSending = false;
 let embedPreviewSelectHandlersBound = false;
+let replyEmbedModalEl = null;
+let replyEmbedModalPath = null;
+let replyEmbedModalFieldsEl = null;
+let replyEmbedModalPreviewEl = null;
+let replyEmbedDraft = null;
 const OWNER_ACCESS_MODES = ['none', 'owneradmin', 'admins'];
 let ownerAccessState = null;
 let ownerAccessBaseline = null;
@@ -279,8 +633,14 @@ const ALIAS_MAX_LENGTH = 16;
 const LOGGING_COLOR_FALLBACK = '#4C8BFD';
 const WELCOME_DEFAULT_STATE = {
     toggle: false,
+    mode: 'image',
     channel: null,
     msg: '',
+    embed: {
+        content: '', title: '', description: '', color: '#5865F2',
+        authorName: '', authorIcon: '', thumbnail: '', image: '',
+        footerText: '', footerIcon: '', fields: []
+    },
     text: { text: 'Welcome to server', x: 160, y: 191, s: 24, c: '#FFFFFF' },
     user: { x: 223, y: 164, s: 24, c: '#FFFFFF' },
     avatar: { x: 185, y: 29, sx: 120, sy: 120 },
@@ -290,7 +650,7 @@ const WELCOME_CANVAS_MIN_WIDTH = 200;
 const WELCOME_CANVAS_MAX_WIDTH = 4096;
 const WELCOME_CANVAS_MIN_HEIGHT = 200;
 const WELCOME_CANVAS_MAX_HEIGHT = 4096;
-const WELCOME_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
+const WELCOME_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be'; 
 const WELCOME_UPLOAD_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 const WELCOME_AVATAR_MIN_SIZE = 80;
 const WELCOME_AVATAR_MAX_SIZE = 960;
@@ -400,34 +760,217 @@ const PROTECTION_LIMIT_FIELDS = [
     {
         key: 'banLimit',
         label: 'Ban limit',
-        hint: 'Maximum bans allowed before the automatic action triggers. (1-10)'
+        hint: 'Maximum bans allowed before the automatic action triggers. (1-10)',
+        icon: 'gavel',
+        logChannelKey: 'banLogChannel',
+        enabledKey: 'banLimitEnabled',
+        actionKey: 'banAction',
+        priority: 'high',
+        modalTitle: 'Bans',
+        modalSubtitle: 'Punish when too many members are banned in a short window.'
     },
     {
         key: 'kickLimit',
         label: 'Kick limit',
-        hint: 'Maximum kicks allowed before the automatic action triggers. (1-10)'
+        hint: 'Maximum kicks allowed before the automatic action triggers. (1-10)',
+        icon: 'boot',
+        logChannelKey: 'kickLogChannel',
+        enabledKey: 'kickLimitEnabled',
+        actionKey: 'kickAction',
+        priority: 'high',
+        modalTitle: 'Kicks',
+        modalSubtitle: 'Punish when too many members are kicked in a short window.'
     },
     {
         key: 'rolesCreateLimit',
         label: 'Role create limit',
-        hint: 'Creates allowed within the window before protections react. (1-10)'
+        hint: 'Creates allowed within the window before protections react. (1-10)',
+        icon: 'role-plus',
+        logChannelKey: 'rolesCreateLogChannel',
+        enabledKey: 'rolesCreateLimitEnabled',
+        actionKey: 'rolesCreateAction',
+        priority: 'standard',
+        modalTitle: 'Role creation',
+        modalSubtitle: 'Punish when too many roles are created in a short window.'
     },
     {
         key: 'rolesDeleteLimit',
         label: 'Role delete limit',
-        hint: 'Deletes allowed within the window before protections react. (1-10)'
+        hint: 'Deletes allowed within the window before protections react. (1-10)',
+        icon: 'role-minus',
+        logChannelKey: 'rolesDeleteLogChannel',
+        enabledKey: 'rolesDeleteLimitEnabled',
+        actionKey: 'rolesDeleteAction',
+        priority: 'critical',
+        secondaryTo: 'disdrole',
+        modalTitle: 'Role deletion',
+        modalSubtitle: 'Punish when too many roles are deleted in a short window.'
     },
     {
         key: 'channelsCreateLimit',
         label: 'Channel create limit',
-        hint: 'Channel creations allowed before the automatic action triggers. (1-10)'
+        hint: 'Channel creations allowed before the automatic action triggers. (1-10)',
+        icon: 'channel-plus',
+        logChannelKey: 'channelsCreateLogChannel',
+        enabledKey: 'channelsCreateLimitEnabled',
+        actionKey: 'channelsCreateAction',
+        priority: 'standard',
+        modalTitle: 'Channel creation',
+        modalSubtitle: 'Punish when too many channels are created in a short window.'
     },
     {
         key: 'channelsDeleteLimit',
         label: 'Channel delete limit',
-        hint: 'Channel deletions allowed before the automatic action triggers. (1-10)'
+        hint: 'Channel deletions allowed before the automatic action triggers. (1-10)',
+        icon: 'channel-minus',
+        logChannelKey: 'channelsDeleteLogChannel',
+        enabledKey: 'channelsDeleteLimitEnabled',
+        actionKey: 'channelsDeleteAction',
+        priority: 'critical',
+        secondaryTo: 'disdchannel',
+        modalTitle: 'Channel deletion',
+        modalSubtitle: 'Punish when too many channels are deleted in a short window.'
+    },
+    {
+        key: 'mentionLimit',
+        label: 'Mass-mention limit',
+        hint: 'Maximum users/roles mentioned in a single message before it is removed and the automatic action triggers. (1-10)',
+        icon: 'at-sign',
+        logChannelKey: 'mentionLogChannel',
+        enabledKey: 'antiMention',
+        actionKey: 'mentionAction',
+        priority: 'high',
+        modalTitle: 'Mass mentions',
+        modalSubtitle: 'Punish when a single message mentions too many users or roles.'
+    },
+    {
+        key: 'webhooksCreateLimit',
+        label: 'Webhook create limit',
+        hint: 'Webhook creations allowed within the window before protections react. (1-10)',
+        icon: 'webhook',
+        logChannelKey: 'webhooksCreateLogChannel',
+        enabledKey: 'webhooksCreateLimitEnabled',
+        actionKey: 'webhooksCreateAction',
+        priority: 'critical',
+        modalTitle: 'Webhook creation',
+        modalSubtitle: 'Punish when too many webhooks are created in a short window.'
+    },
+    {
+        key: 'messageRepeatLimit', label: 'Repeated messages',
+        hint: 'Act when the same message is repeated rapidly in a channel.', icon: 'at-sign',
+        enabledKey: 'messageRepeatEnabled', actionKey: 'messageRepeatAction', logChannelKey: 'messageRepeatLogChannel', priority: 'high',
+        textGuard: true,
+        hasIgnoreList: true, ignoreKey: 'messageRepeat', deleteMessageKey: 'messageRepeatDeleteMessage', ignoreLabel: 'repeated-message checks',
+        modalTitle: 'Repeated messages', modalSubtitle: 'Set how many matching messages are allowed within 8 seconds.'
+    },
+    {
+        key: 'emojiSpamLimit', label: 'Emoji spam',
+        hint: 'Act when a message contains too many custom or Unicode emojis.', icon: 'at-sign',
+        enabledKey: 'emojiSpamEnabled', actionKey: 'emojiSpamAction', logChannelKey: 'emojiSpamLogChannel', priority: 'high',
+        textGuard: true,
+        hasIgnoreList: true, ignoreKey: 'emojiSpam', deleteMessageKey: 'emojiSpamDeleteMessage', ignoreLabel: 'emoji-spam checks',
+        modalTitle: 'Emoji spam', modalSubtitle: 'Set the maximum emoji count allowed in one message.'
+    },
+    {
+        key: 'stickerSpamLimit', label: 'Sticker spam',
+        hint: 'Act when too many stickers are sent in a short time.', icon: 'at-sign',
+        enabledKey: 'stickerSpamEnabled', actionKey: 'stickerSpamAction', logChannelKey: 'stickerSpamLogChannel', priority: 'high',
+        textGuard: true,
+        hasIgnoreList: true, ignoreKey: 'stickerSpam', deleteMessageKey: 'stickerSpamDeleteMessage', ignoreLabel: 'sticker-spam checks',
+        modalTitle: 'Sticker spam', modalSubtitle: 'Set how many stickers are allowed within 8 seconds.'
     }
 ];
+
+const PROTECTION_INSTANT_FIELDS = [
+    {
+        key: 'antibot',
+        label: 'Bot Add',
+        hint: 'Instantly punish when a new bot is added to the server.',
+        icon: 'bot',
+        actionKey: 'antibotAction',
+        logChannelKey: 'antibotLogChannel',
+        modalTitle: 'Bot Add',
+        modalSubtitle: 'Choose what happens when a new bot joins the server.',
+        hasIgnoreList: true,
+        ignoreLabel: 'bots',
+        priority: 'critical'
+    },
+    {
+        key: 'disadmin',
+        label: 'Give Administration Role',
+        hint: 'Instantly punish when someone grants administrator permissions to a role.',
+        icon: 'user-cog',
+        actionKey: 'disadminAction',
+        logChannelKey: 'disadminLogChannel',
+        modalTitle: 'Give Administration Role',
+        modalSubtitle: 'Choose what happens when administrator permissions are granted to a role.',
+        hasIgnoreList: true,
+        ignoreLabel: 'admin grants',
+        priority: 'critical'
+    },
+    {
+        key: 'disdrole',
+        label: 'Role deletion recovery',
+        hint: 'Immediately restore a deleted role. Repeated-delete escalation is available in this safeguard.',
+        icon: 'shield',
+        actionKey: 'disdroleAction',
+        logChannelKey: 'disdroleLogChannel',
+        modalTitle: 'Role Delete Protection',
+        modalSubtitle: 'Choose what happens to the executor when a role is deleted.',
+        hasIgnoreList: true,
+        ignoreLabel: 'role deletes',
+        priority: 'critical',
+        relatedLimitKey: 'rolesDeleteLimit'
+    },
+    {
+        key: 'disdchannel',
+        label: 'Channel deletion recovery',
+        hint: 'Immediately restore a deleted channel. Repeated-delete escalation is available in this safeguard.',
+        icon: 'trash2',
+        actionKey: 'disdchannelAction',
+        logChannelKey: 'disdchannelLogChannel',
+        modalTitle: 'Channel Delete Protection',
+        modalSubtitle: 'Choose what happens to the executor when a channel is deleted.',
+        hasIgnoreList: true,
+        ignoreLabel: 'channel deletes',
+        priority: 'critical',
+        relatedLimitKey: 'channelsDeleteLimit'
+    },
+    {
+        key: 'disupserver',
+        label: 'Server Update Lock',
+        hint: 'Instantly punish when the server name, icon, or vanity URL is changed.',
+        icon: 'pen-line',
+        actionKey: 'disupserverAction',
+        logChannelKey: 'disupserverLogChannel',
+        modalTitle: 'Server Update Lock',
+        modalSubtitle: 'Choose what happens when the server name, icon, or vanity URL changes.',
+        hasIgnoreList: true,
+        ignoreLabel: 'server updates',
+        priority: 'high'
+    },
+    {
+        key: 'antilink',
+        label: 'Anti-link filter',
+        hint: 'Instantly remove suspicious invite or phishing links from messages.',
+        icon: 'link2',
+        actionKey: 'antilinkAction',
+        logChannelKey: 'antilinkLogChannel',
+        modalTitle: 'Anti-link filter',
+        modalSubtitle: 'Choose what happens to a member who posts a suspicious link.',
+        hasIgnoreList: true,
+        ignoreLabel: 'the link filter',
+        priority: 'high'
+    }
+];
+
+function getIgnoreFieldKeys(featureKey) {
+    return {
+        roles: `${featureKey}IgnoreRoles`,
+        channels: `${featureKey}IgnoreChannels`,
+        categories: `${featureKey}IgnoreCategories`
+    };
+}
 
 const PROTECTION_BOOLEAN_FIELDS = [
     {
@@ -445,6 +988,11 @@ const PROTECTION_BOOLEAN_FIELDS = [
         key: 'antibot',
         label: 'Anti-bot joins',
         hint: 'Stop unknown bots from gaining access without approval.'
+    },
+    {
+        key: 'antiMention',
+        label: 'Anti mass-mention',
+        hint: 'Delete messages that mention more users/roles than the configured limit and punish the sender.'
     },
     {
         key: 'disadmin',
@@ -493,14 +1041,99 @@ const PROTECTION_ACTION_OPTIONS = [
         value: 'remove_role',
         label: 'Remove all moderate roles from user',
         description: 'Remove the offender’s managed role when a limit is exceeded.'
-    }
+    },
+    {
+        value: 'timeout',
+        label: 'Timeout member',
+        description: 'Apply a Discord timeout for the configured duration.'
+    },
+    {
+        value: 'mute',
+        label: 'Mute member',
+        description: 'Apply the muted role/state for the configured duration.'
+    },
+    { value: 'warn', label: 'Warn member', description: 'Send a direct warning and record the incident.' },
+    { value: 'delete_message', label: 'Delete message', description: 'Remove only the triggering message.' },
+    { value: 'jail', label: 'Jail member', description: 'Apply the prison role for the configured duration.' }
 ];
+
+const PROTECTION_DURATION_UNITS = [
+    { value: 'minute', label: 'Minutes' },
+    { value: 'hour', label: 'Hours' },
+    { value: 'day', label: 'Days' },
+    { value: 'week', label: 'Weeks' },
+    { value: 'month', label: 'Months' }
+];
+const PROTECTION_DURATION_UNIT_VALUES = PROTECTION_DURATION_UNITS.map((unit) => unit.value);
+const PROTECTION_TIMED_ACTIONS = new Set(['timeout', 'mute', 'jail']);
+const PROTECTION_DURATION_MIN = 1;
+const PROTECTION_DURATION_MAX = 1000;
+
+function getDurationFieldKeys(definition) {
+    const base = definition?.actionKey || 'action';
+    return {
+        value: `${base}Duration`,
+        unit: `${base}DurationUnit`
+    };
+}
+
+function sanitizeProtectionDurationValue(value, fallback) {
+    const baseline = typeof fallback === 'number' && Number.isFinite(fallback) ? fallback : 10;
+    if (value === null || value === undefined || value === '') return baseline;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) {
+        const rounded = Math.round(numeric);
+        if (!Number.isNaN(rounded)) {
+            return Math.min(PROTECTION_DURATION_MAX, Math.max(PROTECTION_DURATION_MIN, rounded));
+        }
+    }
+    return baseline;
+}
+
+function sanitizeProtectionDurationUnit(value, fallback = 'minute') {
+    const normalized = typeof value === 'string' ? value.toLowerCase() : '';
+    return PROTECTION_DURATION_UNIT_VALUES.includes(normalized) ? normalized : fallback;
+}
+
+const PROTECTION_DURATION_SHORT_UNITS = Object.freeze({
+    minute: 'm',
+    hour: 'h',
+    day: 'd',
+    week: 'w',
+    month: 'M'
+});
+const PROTECTION_DURATION_MS = Object.freeze({
+    minute: 60 * 1000,
+    hour: 60 * 60 * 1000,
+    day: 24 * 60 * 60 * 1000,
+    week: 7 * 24 * 60 * 60 * 1000,
+    month: 30 * 24 * 60 * 60 * 1000
+});
+
+function formatProtectionCompactDuration(value, unit) {
+    const safeValue = sanitizeProtectionDurationValue(value, 10);
+    const safeUnit = sanitizeProtectionDurationUnit(unit, 'minute');
+    return `${safeValue}${PROTECTION_DURATION_SHORT_UNITS[safeUnit] || 'm'}`;
+}
+
+function parseProtectionCompactDuration(value, fallbackValue = 10, fallbackUnit = 'minute') {
+    const input = String(value || '').trim();
+    const match = input.match(/^(\d{1,4})\s*([mhdwM])$/);
+    if (!match) return null;
+    const units = { m: 'minute', h: 'hour', d: 'day', w: 'week', M: 'month' };
+    return {
+        value: sanitizeProtectionDurationValue(match[1], fallbackValue),
+        unit: sanitizeProtectionDurationUnit(units[match[2]], fallbackUnit)
+    };
+}
 
 const PROTECTION_DEFAULT_STATE = {
     action: 'none',
+    warnEscalations: {},
     toggle: false,
     antilink: false,
     antibot: false,
+    antiMention: false,
     disadmin: false,
     disdchannel: false,
     disdrole: false,
@@ -510,8 +1143,72 @@ const PROTECTION_DEFAULT_STATE = {
     rolesCreateLimit: 5,
     rolesDeleteLimit: 5,
     channelsCreateLimit: 5,
-    channelsDeleteLimit: 5
+    channelsDeleteLimit: 5,
+    mentionLimit: 5,
+    webhooksCreateLimit: 5,
+    messageRepeatLimit: 4,
+    emojiSpamLimit: 8,
+    stickerSpamLimit: 3,
+    banLogChannel: null,
+    kickLogChannel: null,
+    rolesCreateLogChannel: null,
+    rolesDeleteLogChannel: null,
+    channelsCreateLogChannel: null,
+    channelsDeleteLogChannel: null,
+    mentionLogChannel: null,
+    webhooksCreateLogChannel: null,
+    banLimitEnabled: true,
+    kickLimitEnabled: true,
+    rolesCreateLimitEnabled: true,
+    rolesDeleteLimitEnabled: true,
+    channelsCreateLimitEnabled: true,
+    channelsDeleteLimitEnabled: true,
+    webhooksCreateLimitEnabled: true,
+    messageRepeatEnabled: false,
+    emojiSpamEnabled: false,
+    stickerSpamEnabled: false,
+    messageRepeatDeleteMessage: true,
+    emojiSpamDeleteMessage: true,
+    stickerSpamDeleteMessage: true,
+    banAction: 'ban',
+    kickAction: 'kick',
+    rolesCreateAction: 'none',
+    rolesDeleteAction: 'none',
+    channelsCreateAction: 'none',
+    channelsDeleteAction: 'none',
+    mentionAction: 'none',
+    webhooksCreateAction: 'none',
+    antibotAction: 'kick',
+    disadminAction: 'none',
+    disdroleAction: 'none',
+    disdchannelAction: 'none',
+    disupserverAction: 'none',
+    antilinkAction: 'none',
+    messageRepeatAction: 'delete_message',
+    emojiSpamAction: 'delete_message',
+    stickerSpamAction: 'delete_message',
+    antibotLogChannel: null,
+    disadminLogChannel: null,
+    disdroleLogChannel: null,
+    disdchannelLogChannel: null,
+    disupserverLogChannel: null,
+    antilinkLogChannel: null
 };
+
+PROTECTION_INSTANT_FIELDS.forEach((definition) => {
+    if (!definition.hasIgnoreList) return;
+    const { roles, channels, categories } = getIgnoreFieldKeys(definition.key);
+    PROTECTION_DEFAULT_STATE[roles] = [];
+    PROTECTION_DEFAULT_STATE[channels] = [];
+    PROTECTION_DEFAULT_STATE[categories] = [];
+});
+
+[...PROTECTION_LIMIT_FIELDS, ...PROTECTION_INSTANT_FIELDS].forEach((definition) => {
+    if (!definition.actionKey) return;
+    const { value, unit } = getDurationFieldKeys(definition);
+    PROTECTION_DEFAULT_STATE[value] = 10;
+    PROTECTION_DEFAULT_STATE[unit] = 'minute';
+});
 
 const NEW_ACCOUNTS_MIN_DAYS = 1;
 const NEW_ACCOUNTS_MAX_DAYS = 200;
@@ -828,6 +1525,44 @@ function createEmptyEmbedDraft() {
     };
 }
 
+function normalizeReplyEmbed(embed) {
+    const draft = { ...REPLY_EMBED_DEFAULT, fields: [] };
+    if (!embed || typeof embed !== 'object') {
+        return { ...draft };
+    }
+
+    const normalized = {
+        title: embed.title ? String(embed.title) : '',
+        description: embed.description ? String(embed.description) : '',
+        color: /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
+            ? embed.color.startsWith('#') ? embed.color : `#${embed.color}`
+            : EMBED_COLOR_FALLBACK,
+        footerText: embed.footerText ? String(embed.footerText) : '',
+        footerIcon: embed.footerIcon ? String(embed.footerIcon) : '',
+        authorName: embed.authorName ? String(embed.authorName) : '',
+        authorIcon: embed.authorIcon ? String(embed.authorIcon) : '',
+        thumbnail: embed.thumbnail ? String(embed.thumbnail) : '',
+        image: embed.image ? String(embed.image) : '',
+        fields: Array.isArray(embed.fields)
+            ? embed.fields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
+                name: field?.name ? String(field.name) : '',
+                value: field?.value ? String(field.value) : '',
+                inline: coerceInlineFlag(field?.inline)
+            })).filter((field) => field.name || field.value)
+            : []
+    };
+
+    return normalized;
+}
+
+function isReplyEmbedEmpty(embed) {
+    if (!embed || typeof embed !== 'object') return true;
+    const hasFields = Array.isArray(embed.fields) && embed.fields.some((field) => field?.name || field?.value);
+    const hasMedia = Boolean(embed.thumbnail || embed.image || embed.footerIcon || embed.authorIcon);
+    const hasCore = Boolean(embed.title || embed.description || embed.footerText || embed.authorName);
+    return !(hasFields || hasMedia || hasCore);
+}
+
 function cloneEmbedBuilder(builder) {
     if (!builder) {
         return createEmptyEmbedDraft();
@@ -896,6 +1631,7 @@ function normalizeEmbedBuilder(builder) {
                 targetId: button.targetId ? String(button.targetId) : null,
                 url: button.url ? String(button.url) : null,
                 replyMessage: button.replyMessage ? String(button.replyMessage) : '',
+                replyEmbed: normalizeReplyEmbed(button.replyEmbed),
                 emoji: button.style === 'link' || button.action === 'link'
                     ? null
                     : mapEmoji(button.emoji)
@@ -919,6 +1655,7 @@ function normalizeEmbedBuilder(builder) {
                         action: option.action === 'reply' ? 'reply' : option.action === 'channel' ? 'reply' : 'role',
                         targetId: option.targetId ? String(option.targetId) : null,
                         replyMessage: option.replyMessage ? String(option.replyMessage) : '',
+                        replyEmbed: normalizeReplyEmbed(option.replyEmbed),
                         emoji: mapEmoji(option.emoji)
                     };
                     enforceSelectOptionDraftIntegrity(normalized);
@@ -973,8 +1710,10 @@ function enforceButtonDraftIntegrity(button) {
 
     if (button.action === 'reply') {
         button.replyMessage = button.replyMessage ? String(button.replyMessage) : '';
+        button.replyEmbed = normalizeReplyEmbed(button.replyEmbed);
     } else {
         button.replyMessage = '';
+        button.replyEmbed = { ...REPLY_EMBED_DEFAULT };
     }
 
     if (button.style === 'link') {
@@ -995,8 +1734,10 @@ function enforceSelectOptionDraftIntegrity(option) {
     }
     if (option.action === 'reply') {
         option.replyMessage = option.replyMessage ? String(option.replyMessage) : '';
+        option.replyEmbed = normalizeReplyEmbed(option.replyEmbed);
     } else {
         option.replyMessage = '';
+        option.replyEmbed = { ...REPLY_EMBED_DEFAULT };
     }
 }
 
@@ -1230,32 +1971,9 @@ function filterEmojiPicker(pickerElement, query = '') {
 
 function renderEmojiPicker(path, currentEmoji) {
     const emojis = Array.isArray(guildResources.emojis) ? guildResources.emojis : [];
-
-    const selectedEmojiLabel = (() => {
-        if (!currentEmoji || !currentEmoji.id || !currentEmoji.name) {
-            return '<span class="emoji-picker__placeholder">No emoji selected</span>';
-        }
-        const format = currentEmoji.animated ? 'gif' : 'png';
-        const safeName = escapeHtml(currentEmoji.name);
-        return `
-            <span class="emoji-picker__preview">
-                <img src="https://cdn.discordapp.com/emojis/${escapeHtml(currentEmoji.id)}.${format}" alt=":${safeName}:" loading="lazy">
-                <span> :${safeName}:</span>
-            </span>
-        `;
-    })();
-
-    if (!emojis.length) {
-        return `
-            <div class="emoji-picker" data-embed-path="${path}">
-                <div class="emoji-picker__header">
-                    ${selectedEmojiLabel}
-                    <button type="button" class="emoji-picker__clear" data-embed-action="clear-emoji" data-embed-path="${path}">Clear</button>
-                </div>
-                <p class="emoji-picker__empty">No server emojis available.</p>
-            </div>
-        `;
-    }
+    const selectedEmojiLabel = currentEmoji?.id && currentEmoji?.name
+        ? `<img src="https://cdn.discordapp.com/emojis/${escapeHtml(currentEmoji.id)}.${currentEmoji.animated ? 'gif' : 'png'}" alt=":${escapeHtml(currentEmoji.name)}:" loading="lazy">`
+        : '<span>🎫</span>';
 
     const items = emojis.map((emoji) => {
         const rawName = emoji?.name ? String(emoji.name) : 'emoji';
@@ -1273,18 +1991,18 @@ function renderEmojiPicker(path, currentEmoji) {
     }).join('');
 
     return `
-        <div class="emoji-picker" data-embed-path="${path}" data-emoji-picker>
-            <div class="emoji-picker__header">
-                ${selectedEmojiLabel}
+        <div class="emoji-picker emoji-picker--popover" data-embed-path="${path}" data-emoji-picker>
+            <button type="button" class="emoji-picker__trigger" data-emoji-picker-toggle aria-label="Choose server emoji" title="Choose server emoji" ${emojis.length ? '' : 'disabled'}>${selectedEmojiLabel}</button>
+            <div class="emoji-picker__dropdown hidden" data-emoji-picker-dropdown>
                 <div class="emoji-picker__actions">
                     <input type="text" class="emoji-picker__search" placeholder="Search emoji" maxlength="32" data-emoji-search>
                     <button type="button" class="emoji-picker__clear" data-embed-action="clear-emoji" data-embed-path="${path}">Clear</button>
                 </div>
+                <div class="emoji-grid" data-emoji-grid>
+                    ${items || '<p class="emoji-picker__empty">No server emojis available.</p>'}
+                </div>
+                <div class="emoji-picker__empty" data-emoji-empty hidden>No emojis match that search.</div>
             </div>
-            <div class="emoji-grid" data-emoji-grid>
-                ${items}
-            </div>
-            <div class="emoji-picker__empty" data-emoji-empty hidden>No emojis match that search.</div>
         </div>
     `;
 }
@@ -1388,7 +2106,7 @@ function renderButtonRow(button, index) {
         targetFieldMarkup = `
             <label class="embed-form-control">
                 <span class="embed-form-label">Role</span>
-                <select class="embed-input" data-embed-field="buttons[${index}].targetId" required>
+                <select class="embed-input" data-embed-field="buttons[${index}].targetId" data-embed-role-select required>
                     ${buildRoleOptions(button.targetId)}
                 </select>
             </label>
@@ -1405,9 +2123,21 @@ function renderButtonRow(button, index) {
     const messageFieldMarkup = button.action === 'reply'
         ? `
             <label class="embed-form-control embed-form-control--stack">
-                <span class="embed-form-label">Reply message <span class="embed-form-hint">Required</span></span>
-                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="buttons[${index}].replyMessage" placeholder="Ephemeral reply shown after pressing this button" required>${escapeHtml(button.replyMessage || '')}</textarea>
+                <span class="embed-form-label">Reply message <span class="embed-form-hint">Optional when embed is provided</span></span>
+                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="buttons[${index}].replyMessage" placeholder="Ephemeral reply shown after pressing this button">${escapeHtml(button.replyMessage || '')}</textarea>
             </label>
+        `
+        : '';
+
+    const replyEmbedMarkup = button.action === 'reply'
+        ? `
+            <fieldset class="embed-reply-embed">
+                <legend>Reply embed (optional)</legend>
+                <div class="embed-reply-embed__actions">
+                    <button type="button" class="command-button" data-embed-action="open-reply-embed" data-embed-path="buttons[${index}].replyEmbed">Edit embed</button>
+                </div>
+
+            </fieldset>
         `
         : '';
 
@@ -1469,6 +2199,7 @@ function renderButtonRow(button, index) {
                     </label>
                 </div>
                 ${actionFields.join('')}
+                ${replyEmbedMarkup}
                 ${emojiMarkup}
             </div>
         </article>
@@ -1477,15 +2208,27 @@ function renderButtonRow(button, index) {
 
 function renderSelectOption(option, menuIndex, optionIndex) {
     const targetField = option.action === 'role'
-        ? `<label class="embed-form-control"><span class="embed-form-label">Role</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId" required>${buildRoleOptions(option.targetId)}</select></label>`
+        ? `<label class="embed-form-control"><span class="embed-form-label">Role</span><select class="embed-input" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].targetId" data-embed-role-select required>${buildRoleOptions(option.targetId)}</select></label>`
         : '';
 
     const replyField = option.action === 'reply'
         ? `
             <label class="embed-form-control embed-form-control--stack">
-                <span class="embed-form-label">Reply message <span class="embed-form-hint">Required</span></span>
-                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].replyMessage" placeholder="Ephemeral reply shown after choosing this option" required>${escapeHtml(option.replyMessage || '')}</textarea>
+                <span class="embed-form-label">Reply message <span class="embed-form-hint">Optional when embed is provided</span></span>
+                <textarea class="embed-input embed-input--textarea" rows="2" maxlength="2000" data-embed-field="selectMenus[${menuIndex}].options[${optionIndex}].replyMessage" placeholder="Ephemeral reply shown after choosing this option">${escapeHtml(option.replyMessage || '')}</textarea>
             </label>
+        `
+        : '';
+
+    const replyEmbed = option.action === 'reply'
+        ? `
+            <fieldset class="embed-reply-embed">
+                <legend>Reply embed (optional)</legend>
+                <div class="embed-reply-embed__actions">
+                    <button type="button" class="command-button" data-embed-action="open-reply-embed" data-embed-path="selectMenus[${menuIndex}].options[${optionIndex}].replyEmbed">Edit embed</button>
+                </div>
+
+            </fieldset>
         `
         : '';
 
@@ -1514,6 +2257,7 @@ function renderSelectOption(option, menuIndex, optionIndex) {
                     ${targetField}
                 </div>
                 ${replyField}
+                ${replyEmbed}
                 <div class="embed-form-control">
                     <span class="embed-form-label">Emoji</span>
                     ${renderEmojiPicker(`selectMenus[${menuIndex}].options[${optionIndex}].emoji`, option.emoji)}
@@ -1594,6 +2338,581 @@ function setEmbedMediaFeedback(path, message = '', tone = 'neutral') {
     } else if (tone === 'error') {
         feedback.classList.add('is-error');
     }
+}
+
+// -----------------------------------------------------------------------------
+// Reply embed modal (for button/select reply embeds)
+// -----------------------------------------------------------------------------
+
+function getReplyEmbedMediaCard(path) {
+    if (!replyEmbedModalEl || !path) return null;
+    const safe = escapeCssSelector(path);
+    return replyEmbedModalEl.querySelector(`[data-reply-embed-media-field="${safe}"]`);
+}
+
+function setReplyEmbedMediaFeedback(path, message = '', tone = 'neutral') {
+    const card = getReplyEmbedMediaCard(path);
+    if (!card) return;
+    const feedback = card.querySelector('[data-reply-embed-media-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    feedback.classList.remove('is-success', 'is-error');
+    if (tone === 'success') {
+        feedback.classList.add('is-success');
+    } else if (tone === 'error') {
+        feedback.classList.add('is-error');
+    }
+}
+
+function setReplyEmbedMediaUploading(path, uploading) {
+    const card = getReplyEmbedMediaCard(path);
+    if (!card) return;
+    if (uploading) {
+        card.dataset.uploading = 'true';
+    } else {
+        delete card.dataset.uploading;
+    }
+
+    const uploadButton = card.querySelector('[data-reply-embed-action="trigger-upload"]');
+    if (uploadButton) {
+        if (!uploadButton.dataset.uploadLabel) {
+            uploadButton.dataset.uploadLabel = uploadButton.textContent.trim();
+        }
+        uploadButton.textContent = uploading ? 'Uploading…' : uploadButton.dataset.uploadLabel;
+    }
+
+    const removeButton = card.querySelector('[data-reply-embed-action="clear-media"]');
+    if (removeButton) {
+        removeButton.disabled = uploading ? true : !replyEmbedDraft?.[path];
+    }
+}
+
+function updateReplyEmbedMediaCard(path, value) {
+    const card = getReplyEmbedMediaCard(path);
+    if (!card) return;
+    const resolvedValue = value !== undefined ? value : replyEmbedDraft?.[path];
+    const preview = card.querySelector('[data-reply-embed-media-preview]');
+    if (preview) {
+        if (resolvedValue) {
+            const label = card.dataset.replyEmbedMediaLabel || 'Embed media preview';
+            preview.innerHTML = `<img src="${escapeHtml(resolvedValue)}" alt="${escapeHtml(label)}" loading="lazy">`;
+            preview.removeAttribute('data-empty');
+        } else {
+            preview.innerHTML = '<span class="embed-media-preview__placeholder">No image selected</span>';
+            preview.setAttribute('data-empty', '');
+        }
+    }
+
+    const removeButton = card.querySelector('[data-reply-embed-action="clear-media"]');
+    if (removeButton) {
+        removeButton.disabled = !resolvedValue;
+    }
+
+    const uploadButton = card.querySelector('[data-reply-embed-action="trigger-upload"]');
+    if (uploadButton && uploadButton.dataset.uploadLabel) {
+        uploadButton.textContent = uploadButton.dataset.uploadLabel;
+    }
+}
+
+function renderReplyEmbedMediaControl({ field, value, heading, hint = '', buttonLabel = 'Upload image', aspect = 'square', shape = 'square' }) {
+    const escapedField = escapeHtml(field);
+    const previewClasses = ['embed-media-preview'];
+    if (aspect === 'landscape') {
+        previewClasses.push('embed-media-preview--landscape');
+    } else {
+        previewClasses.push('embed-media-preview--square');
+    }
+    if (shape === 'circle') {
+        previewClasses.push('embed-media-preview--circle');
+    }
+
+    const hasValue = Boolean(value);
+    const previewHtml = hasValue
+        ? `<img src="${escapeHtml(value)}" alt="${escapeHtml(heading)}" loading="lazy">`
+        : '<span class="embed-media-preview__placeholder">No image selected</span>';
+
+    return `
+        <div class="embed-media-control" data-reply-embed-media-field="${escapedField}" data-reply-embed-media-label="${escapeHtml(heading)}">
+            <header class="embed-media-control__header">
+                <span>${escapeHtml(heading)}</span>
+                ${hint ? `<p>${escapeHtml(hint)}</p>` : ''}
+            </header>
+            <div class="embed-media-control__body">
+                <div class="${previewClasses.join(' ')}" data-reply-embed-media-preview ${hasValue ? '' : 'data-empty'}>
+                    ${previewHtml}
+                </div>
+                <div class="embed-media-control__inputs">
+                    <label class="embed-form-control">
+                        <span class="embed-form-label">Image URL</span>
+                        <input class="embed-input" type="url" data-reply-embed-input="${escapedField}" value="${escapeHtml(value || '')}" placeholder="https://...">
+                    </label>
+                    <div class="embed-media-actions">
+                        <button type="button" class="embed-media-button" data-reply-embed-action="trigger-upload" data-reply-embed-path="${escapedField}" data-upload-label="${escapeHtml(buttonLabel)}">${escapeHtml(buttonLabel)}</button>
+                        <button type="button" class="embed-media-button embed-media-button--ghost" data-reply-embed-action="clear-media" data-reply-embed-path="${escapedField}" ${hasValue ? '' : 'disabled'}>Remove</button>
+                        <input type="file" accept="image/*" data-reply-embed-upload-input data-reply-embed-path="${escapedField}" hidden>
+                    </div>
+                    <p class="embed-media-feedback" data-reply-embed-media-feedback></p>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderReplyEmbedFields() {
+    if (!replyEmbedModalFieldsEl) return;
+    const fields = Array.isArray(replyEmbedDraft?.fields) ? replyEmbedDraft.fields : [];
+    if (!fields.length) {
+        replyEmbedModalFieldsEl.innerHTML = '<div class="ticket-embed-empty">No fields yet. Add up to 25.</div>';
+        return;
+    }
+
+    const cards = fields.map((field, index) => `
+        <article class="ticket-embed-field" data-reply-embed-field-index="${index}">
+            <header class="ticket-embed-field__header">
+                <div>
+                    <p class="ticket-embed-field__eyebrow">Field ${index + 1}</p>
+                    <h5 class="ticket-embed-field__title">${escapeHtml(field.name || 'Field title')}</h5>
+                </div>
+                <button type="button" class="ticket-embed-field__remove" data-reply-embed-remove-field data-reply-embed-field-index="${index}">Remove</button>
+            </header>
+            <div class="ticket-embed-form-grid ticket-embed-form-grid--2">
+                <label class="ticket-embed-form-control">
+                    <span class="ticket-embed-form-label">Title</span>
+                    <input type="text" maxlength="256" data-reply-embed-field-input="name" data-reply-embed-field-index="${index}" value="${escapeHtml(field.name || '')}">
+                </label>
+                <label class="ticket-embed-form-control ticket-embed-form-control--inline">
+                    <span class="ticket-embed-form-label">Display</span>
+                    <label class="ticket-embed-inline">
+                        <input type="checkbox" data-reply-embed-field-input="inline" data-reply-embed-field-index="${index}" ${field.inline ? 'checked' : ''}>
+                        <span>Inline</span>
+                    </label>
+                </label>
+            </div>
+            <label class="ticket-embed-form-control ticket-embed-form-control--stack">
+                <span class="ticket-embed-form-label">Value</span>
+                <textarea rows="3" maxlength="1024" data-reply-embed-field-input="value" data-reply-embed-field-index="${index}" placeholder="Field value supports up to 1024 characters">${escapeHtml(field.value || '')}</textarea>
+            </label>
+        </article>
+    `).join('');
+
+    replyEmbedModalFieldsEl.innerHTML = cards;
+}
+
+function renderReplyEmbedPreview() {
+    if (!replyEmbedModalPreviewEl) return;
+    const embed = replyEmbedDraft || normalizeReplyEmbed();
+    const previewParts = [];
+
+    if (embed.authorName || embed.authorIcon) {
+        const icon = embed.authorIcon ? `<img src="${escapeHtml(embed.authorIcon)}" alt="Author icon">` : '';
+        previewParts.push(`<div class="ticket-preview__author">${icon}<span>${escapeHtml(embed.authorName || '')}</span></div>`);
+    }
+    if (embed.title) {
+        previewParts.push(`<div class="ticket-preview__title">${escapeHtml(embed.title)}</div>`);
+    }
+    if (embed.description) {
+        previewParts.push(`<div class="ticket-preview__description">${escapeHtml(embed.description).replace(/\n/g, '<br>')}</div>`);
+    }
+
+    const fields = Array.isArray(embed.fields) ? embed.fields.filter((f) => f && (f.name || f.value)) : [];
+    if (fields.length) {
+        const rows = [];
+        let inlineBuffer = [];
+        const flushInline = () => {
+            if (!inlineBuffer.length) return;
+            const row = inlineBuffer.map((field) => `
+                <div class="ticket-preview__field ticket-preview__field--inline">
+                    <div class="ticket-preview__field-name">${escapeHtml(field.name)}</div>
+                    <div class="ticket-preview__field-value">${escapeHtml(field.value).replace(/\n/g, '<br>')}</div>
+                </div>
+            `).join('');
+            rows.push(`<div class="ticket-preview__field-row">${row}</div>`);
+            inlineBuffer = [];
+        };
+
+        fields.forEach((field) => {
+            const safeField = {
+                name: typeof field.name === 'string' ? field.name : '',
+                value: typeof field.value === 'string' ? field.value : '',
+                inline: field.inline === true
+            };
+            if (safeField.inline) {
+                inlineBuffer.push(safeField);
+                if (inlineBuffer.length === 3) {
+                    flushInline();
+                }
+            } else {
+                flushInline();
+                rows.push(`
+                    <div class="ticket-preview__field">
+                        <div class="ticket-preview__field-name">${escapeHtml(safeField.name || 'Field')}</div>
+                        <div class="ticket-preview__field-value">${escapeHtml(safeField.value || '').replace(/\n/g, '<br>')}</div>
+                    </div>
+                `);
+            }
+        });
+        flushInline();
+        if (rows.length) {
+            previewParts.push(`<div class="ticket-preview__fields">${rows.join('')}</div>`);
+        }
+    }
+
+    if (embed.image) {
+        previewParts.push(`<div class="ticket-preview__image"><img src="${escapeHtml(embed.image)}" alt="Embed image"></div>`);
+    }
+
+    if (embed.footerText || embed.footerIcon) {
+        const footerIcon = embed.footerIcon ? `<img src="${escapeHtml(embed.footerIcon)}" alt="Footer icon">` : '';
+        previewParts.push(`<div class="ticket-preview__footer">${footerIcon}<span>${escapeHtml(embed.footerText || '')}</span></div>`);
+    }
+
+    replyEmbedModalPreviewEl.innerHTML = `
+        <div class="ticket-preview" style="--ticket-embed-accent:${escapeHtml(embed.color || EMBED_COLOR_FALLBACK)};">
+            <div class="ticket-preview__body">
+                ${previewParts.join('') || '<div class="ticket-preview__placeholder">Add content to see your embed.</div>'}
+            </div>
+            ${embed.thumbnail ? `<div class="ticket-preview__thumb"><img src="${escapeHtml(embed.thumbnail)}" alt="Thumbnail"></div>` : ''}
+        </div>
+    `;
+}
+
+function renderReplyEmbedEditor() {
+    if (!replyEmbedModalEl) return;
+    if (!replyEmbedDraft) {
+        replyEmbedDraft = normalizeReplyEmbed();
+    }
+    const inputs = replyEmbedModalEl.querySelectorAll('[data-reply-embed-input]');
+    inputs.forEach((input) => {
+        const key = input.dataset.replyEmbedInput;
+        if (!key) return;
+        const value = replyEmbedDraft?.[key] ?? '';
+        if (input.type === 'color' && typeof value === 'string') {
+            input.value = value || EMBED_COLOR_FALLBACK;
+        } else {
+            input.value = value || '';
+        }
+    });
+
+    ['authorIcon', 'thumbnail', 'image', 'footerIcon'].forEach((field) => updateReplyEmbedMediaCard(field));
+    renderReplyEmbedFields();
+    renderReplyEmbedPreview();
+}
+
+function ensureReplyEmbedModal() {
+    if (replyEmbedModalEl) return replyEmbedModalEl;
+    const modal = document.createElement('div');
+    modal.className = 'ticket-embed-modal reply-embed-modal';
+    modal.setAttribute('data-reply-embed-modal', '');
+    modal.setAttribute('hidden', '');
+
+    const authorIconControl = renderReplyEmbedMediaControl({
+        field: 'authorIcon',
+        value: '',
+        heading: 'Author icon',
+        hint: 'Shown to the left of the author name.',
+        buttonLabel: 'Upload icon',
+        aspect: 'square',
+        shape: 'circle'
+    });
+
+    const mediaControlsHtml = [
+        renderReplyEmbedMediaControl({
+            field: 'thumbnail',
+            value: '',
+            heading: 'Thumbnail',
+            hint: 'Appears on the right edge of the embed.',
+            buttonLabel: 'Upload thumbnail',
+            aspect: 'square'
+        }),
+        renderReplyEmbedMediaControl({
+            field: 'image',
+            value: '',
+            heading: 'Main image',
+            hint: 'Large banner shown beneath your embed content.',
+            buttonLabel: 'Upload image',
+            aspect: 'landscape'
+        })
+    ].join('');
+
+    const footerIconControl = renderReplyEmbedMediaControl({
+        field: 'footerIcon',
+        value: '',
+        heading: 'Footer icon',
+        hint: 'Sits beside the footer text in Discord.',
+        buttonLabel: 'Upload icon',
+        aspect: 'square',
+        shape: 'circle'
+    });
+
+    modal.innerHTML = `
+        <div class="ticket-embed-modal__backdrop" data-reply-embed-dismiss></div>
+        <div class="ticket-embed-modal__dialog reply-embed-modal__dialog" data-reply-embed-dialog>
+            <header class="ticket-embed-modal__header">
+                <div>
+                    <p class="ticket-embed-modal__eyebrow">Reply embed</p>
+                    <h3 class="ticket-embed-modal__title">Edit reply embed</h3>
+                    <p class="ticket-embed-modal__hint">Set an optional embed that sends with this reply action.</p>
+                </div>
+                <div class="ticket-embed-modal__actions">
+                    <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-reply-embed-dismiss>Cancel</button>
+                    <button type="button" class="ticket-embed-button" data-reply-embed-save>Save</button>
+                </div>
+            </header>
+            <div class="ticket-embed-modal__body reply-embed-modal__body">
+                <div class="ticket-embed-editor reply-embed-editor" data-reply-embed-editor>
+                    <section class="ticket-embed-panel">
+                        <header class="ticket-embed-panel__header">
+                            <div>
+                                <span class="ticket-embed-panel__eyebrow">Embed</span>
+                                <h4 class="ticket-embed-panel__title">Embed appearance</h4>
+                                <p class="ticket-embed-panel__hint">Match Discord's embed composer with full author, media, footer, and fields.</p>
+                            </div>
+                        </header>
+                        <div class="ticket-embed-panel__body">
+                            <div class="ticket-embed-form-grid ticket-embed-form-grid--2">
+                                <label class="ticket-embed-form-control">
+                                    <span class="ticket-embed-form-label">Title</span>
+                                    <input type="text" maxlength="256" data-reply-embed-input="title" placeholder="Embed title">
+                                </label>
+                                <label class="ticket-embed-form-control">
+                                    <span class="ticket-embed-form-label">Colour</span>
+                                    <input type="color" data-reply-embed-input="color">
+                                </label>
+                            </div>
+                            <label class="ticket-embed-form-control ticket-embed-form-control--stack">
+                                <span class="ticket-embed-form-label">Description</span>
+                                <textarea rows="4" maxlength="4096" data-reply-embed-input="description" placeholder="Optional embed description"></textarea>
+                            </label>
+                            <article class="embed-meta-card embed-meta-card--author">
+                                <div class="embed-meta-card__header">
+                                    <span class="embed-meta-card__title">Author</span>
+                                    <p class="embed-meta-card__hint">Optional metadata that appears above your embed content.</p>
+                                </div>
+                                <div class="embed-meta-card__fields embed-meta-card__fields--split">
+                                    <label class="embed-form-control">
+                                        <span class="embed-form-label">Author name</span>
+                                        <input class="embed-input" type="text" maxlength="256" data-reply-embed-input="authorName">
+                                    </label>
+                                </div>
+                                ${authorIconControl}
+                            </article>
+                            <div class="ticket-embed-media-grid" data-reply-embed-media>
+                                ${mediaControlsHtml}
+                            </div>
+                            <article class="embed-meta-card embed-meta-card--footer">
+                                <div class="embed-meta-card__header">
+                                    <span class="embed-meta-card__title">Footer</span>
+                                    <p class="embed-meta-card__hint">Displayed at the base of the embed to add signature text.</p>
+                                </div>
+                                <div class="embed-meta-card__fields">
+                                    <label class="embed-form-control">
+                                        <span class="embed-form-label">Footer text</span>
+                                        <input class="embed-input" type="text" maxlength="2048" data-reply-embed-input="footerText">
+                                    </label>
+                                </div>
+                                ${footerIconControl}
+                            </article>
+                        </div>
+                    </section>
+
+                    <section class="ticket-embed-panel ticket-embed-panel--fields">
+                        <header class="ticket-embed-panel__header">
+                            <div>
+                                <span class="ticket-embed-panel__eyebrow">Fields</span>
+                                <h4 class="ticket-embed-panel__title">Embed fields</h4>
+                                <p class="ticket-embed-panel__hint">Add up to twenty-five title/value pairs. Inline fields sit next to each other.</p>
+                            </div>
+                            <button type="button" class="ticket-embed-add" data-reply-embed-add-field>Add field</button>
+                        </header>
+                        <div class="ticket-embed-fields" data-reply-embed-fields></div>
+                        <p class="reply-embed-modal__note">Leave all fields blank to clear the reply embed.</p>
+                    </section>
+                </div>
+                <div class="ticket-embed-preview" data-reply-embed-preview></div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    replyEmbedModalEl = modal;
+    replyEmbedModalFieldsEl = modal.querySelector('[data-reply-embed-fields]');
+    replyEmbedModalPreviewEl = modal.querySelector('[data-reply-embed-preview]');
+
+    const closeModal = () => {
+        modal.setAttribute('hidden', '');
+        document.body.classList.remove('ticket-embed-modal-open');
+        replyEmbedModalPath = null;
+        replyEmbedDraft = null;
+    };
+
+    modal.addEventListener('click', (event) => {
+        if (event.target.closest('[data-reply-embed-dismiss]') || event.target === modal.querySelector('.ticket-embed-modal__backdrop')) {
+            closeModal();
+            return;
+        }
+
+        if (event.target.matches('[data-reply-embed-add-field]')) {
+            event.preventDefault();
+            if (!replyEmbedDraft) return;
+            if (!replyEmbedDraft.fields) replyEmbedDraft.fields = [];
+            if (replyEmbedDraft.fields.length >= EMBED_FIELD_LIMIT) return;
+            replyEmbedDraft.fields.push({ name: '', value: '', inline: false });
+            renderReplyEmbedFields();
+            renderReplyEmbedPreview();
+            return;
+        }
+
+        if (event.target.matches('[data-reply-embed-remove-field]')) {
+            event.preventDefault();
+            if (!replyEmbedDraft) return;
+            const index = Number(event.target.dataset.replyEmbedFieldIndex);
+            replyEmbedDraft.fields.splice(index, 1);
+            renderReplyEmbedFields();
+            renderReplyEmbedPreview();
+            return;
+        }
+
+        const actionButton = event.target.closest('[data-reply-embed-action]');
+        if (actionButton) {
+            const action = actionButton.dataset.replyEmbedAction;
+            const path = actionButton.dataset.replyEmbedPath;
+            if (action === 'trigger-upload' && path) {
+                const uploadCard = getReplyEmbedMediaCard(path);
+                const inputEl = uploadCard?.querySelector('[data-reply-embed-upload-input]');
+                inputEl?.click();
+                return;
+            }
+            if (action === 'clear-media' && path) {
+                replyEmbedDraft[path] = '';
+                updateReplyEmbedMediaCard(path, '');
+                renderReplyEmbedPreview();
+                setReplyEmbedMediaFeedback(path, 'Media removed. Save to keep changes.');
+                return;
+            }
+        }
+
+        if (event.target.closest('[data-reply-embed-save]')) {
+            if (!replyEmbedModalPath) {
+                closeModal();
+                return;
+            }
+
+            const sanitized = normalizeReplyEmbed(replyEmbedDraft);
+            const valueToSave = isReplyEmbedEmpty(sanitized) ? { ...REPLY_EMBED_DEFAULT } : sanitized;
+            if (replyEmbedModalPath === '__application-panel__' && applicationPanelDraft) {
+                applicationPanelDraft.embed = { enabled: !isReplyEmbedEmpty(sanitized), ...valueToSave };
+                renderApplicationPanelEditor();
+            } else {
+                setEmbedDraftValue(replyEmbedModalPath, valueToSave);
+                renderEmbedBuilderEditor();
+            }
+            closeModal();
+        }
+    });
+
+    modal.addEventListener('change', (event) => {
+        if (event.target.matches('[data-reply-embed-upload-input]')) {
+            handleReplyEmbedMediaUploadInput(event);
+            return;
+        }
+    });
+
+    modal.addEventListener('input', (event) => {
+        const input = event.target.closest('[data-reply-embed-input]');
+        if (input && replyEmbedDraft) {
+            const key = input.dataset.replyEmbedInput;
+            let nextValue = input.value;
+            if (input.type === 'color') {
+                nextValue = /^#?[0-9A-Fa-f]{6}$/.test(nextValue)
+                    ? (nextValue.startsWith('#') ? nextValue : `#${nextValue}`)
+                    : EMBED_COLOR_FALLBACK;
+            } else if (input.type === 'checkbox') {
+                nextValue = input.checked;
+            }
+            replyEmbedDraft[key] = nextValue;
+            if (input.closest('[data-reply-embed-media-field]')) {
+                updateReplyEmbedMediaCard(key, nextValue);
+                setReplyEmbedMediaFeedback(key, '');
+            }
+            renderReplyEmbedPreview();
+            return;
+        }
+
+        const fieldInput = event.target.closest('[data-reply-embed-field-input]');
+        if (fieldInput && replyEmbedDraft) {
+            const index = Number(fieldInput.dataset.replyEmbedFieldIndex);
+            const key = fieldInput.dataset.replyEmbedFieldInput;
+            const nextValue = fieldInput.type === 'checkbox' ? fieldInput.checked : fieldInput.value;
+            if (!replyEmbedDraft.fields[index]) return;
+            replyEmbedDraft.fields[index][key] = nextValue;
+            const title = replyEmbedModalFieldsEl?.querySelector(`[data-reply-embed-field-index="${index}"] .ticket-embed-field__title`);
+            if (title && key === 'name') {
+                title.textContent = nextValue ? String(nextValue) : 'Field title';
+            }
+            renderReplyEmbedPreview();
+        }
+    });
+
+    replyEmbedModalEl = modal;
+    return modal;
+}
+
+async function handleReplyEmbedMediaUploadInput(event) {
+    const input = event.target;
+    if (!input?.dataset?.replyEmbedPath) return;
+    const path = input.dataset.replyEmbedPath;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    if (file.size > EMBED_MEDIA_MAX_SIZE) {
+        setReplyEmbedMediaFeedback(path, 'Image is too large. Choose a file under 8 MB.', 'error');
+        return;
+    }
+
+    if (file.type && EMBED_MEDIA_ALLOWED_TYPES.length && !EMBED_MEDIA_ALLOWED_TYPES.includes(file.type)) {
+        setReplyEmbedMediaFeedback(path, 'Unsupported file type. Use PNG, JPG, GIF, or WEBP.', 'error');
+        return;
+    }
+
+    setReplyEmbedMediaFeedback(path, 'Uploading image...', 'neutral');
+    setReplyEmbedMediaUploading(path, true);
+
+    try {
+        const url = await uploadEmbedMedia(file);
+        if (!replyEmbedDraft) {
+            replyEmbedDraft = normalizeReplyEmbed();
+        }
+        replyEmbedDraft[path] = url;
+        updateReplyEmbedMediaCard(path, url);
+        renderReplyEmbedPreview();
+        setReplyEmbedMediaFeedback(path, 'Image uploaded. Save to keep changes.', 'success');
+    } catch (error) {
+        console.error('[reply-embed] Failed to upload media:', error);
+        const message = error?.message && typeof error.message === 'string'
+            ? error.message
+            : 'Upload failed. Please try again.';
+        setReplyEmbedMediaFeedback(path, message, 'error');
+    } finally {
+        setReplyEmbedMediaUploading(path, false);
+    }
+}
+
+function openReplyEmbedModal(path) {
+    ensureReplyEmbedModal();
+    if (!replyEmbedModalEl) return;
+
+    replyEmbedModalPath = path;
+    replyEmbedDraft = normalizeReplyEmbed(getEmbedDraftValue(path));
+    const title = replyEmbedModalEl.querySelector('.ticket-embed-modal__title');
+    const hint = replyEmbedModalEl.querySelector('.ticket-embed-modal__hint');
+    if (title) title.textContent = 'Edit reply embed';
+    if (hint) hint.textContent = 'Set an optional embed that sends with this reply action.';
+
+    renderReplyEmbedEditor();
+    replyEmbedModalEl.removeAttribute('hidden');
+    document.body.classList.add('ticket-embed-modal-open');
 }
 
 function setEmbedMediaUploading(path, uploading) {
@@ -1941,6 +3260,10 @@ function renderEmbedBuilderEditor() {
             </footer>
         </form>
     `;
+
+    embedEditorContainer.querySelectorAll('[data-embed-role-select]').forEach((select) => {
+        enhanceSelectAsCombo(select, { kind: 'role', searchPlaceholder: 'Search roles...', placeholder: 'Select a role' });
+    });
 }
 
 function updateEmbedEditorFooter(message = '', tone = 'neutral') {
@@ -2473,6 +3796,11 @@ function renderEmbedSendControls() {
         const channelOptions = buildChannelOptions();
         embedSendChannelSelect.innerHTML = channelOptions;
         embedSendChannelSelect.disabled = !guildResources.channels.length;
+        enhanceSelectAsCombo(embedSendChannelSelect, {
+            kind: 'channel',
+            placeholder: 'Select a channel',
+            searchPlaceholder: 'Search channels...'
+        });
     }
 
     if (embedSendButton) {
@@ -2771,6 +4099,32 @@ function clearEmojiSelection(path) {
     applyEmojiSelection(path, null);
 }
 
+function buildReplyEmbedPayload(embed) {
+    const normalized = normalizeReplyEmbed(embed);
+    if (!normalized || isReplyEmbedEmpty(normalized)) return null;
+
+    const filteredFields = Array.isArray(normalized.fields)
+        ? normalized.fields.filter((field) => field && (field.name || field.value))
+        : [];
+
+    return {
+        title: normalized.title || '',
+        description: normalized.description || '',
+        color: normalized.color || EMBED_COLOR_FALLBACK,
+        footerText: normalized.footerText || '',
+        footerIcon: normalized.footerIcon || '',
+        authorName: normalized.authorName || '',
+        authorIcon: normalized.authorIcon || '',
+        thumbnail: normalized.thumbnail || '',
+        image: normalized.image || '',
+        fields: filteredFields.slice(0, EMBED_FIELD_LIMIT).map((field) => ({
+            name: field?.name || '',
+            value: field?.value || '',
+            inline: coerceInlineFlag(field?.inline)
+        }))
+    };
+}
+
 function buildEmbedPayloadForRequest(draft) {
     return {
         name: draft.name,
@@ -2802,6 +4156,7 @@ function buildEmbedPayloadForRequest(draft) {
             targetId: button.targetId,
             url: button.url,
             replyMessage: button.replyMessage,
+            replyEmbed: buildReplyEmbedPayload(button.replyEmbed),
             emoji: button.emoji ? { ...button.emoji } : null
         })),
         selectMenus: (draft.selectMenus || []).map((menu) => ({
@@ -2815,6 +4170,7 @@ function buildEmbedPayloadForRequest(draft) {
                 action: option.action,
                 targetId: option.targetId,
                 replyMessage: option.replyMessage,
+                replyEmbed: buildReplyEmbedPayload(option.replyEmbed),
                 emoji: option.emoji ? { ...option.emoji } : null
             }))
         }))
@@ -2959,6 +4315,16 @@ async function sendEmbedBuilder() {
 }
 
 function handleEmbedPanelClick(event) {
+    const emojiToggle = event.target.closest('[data-emoji-picker-toggle]');
+    if (emojiToggle) {
+        const picker = emojiToggle.closest('[data-emoji-picker]');
+        const dropdown = picker?.querySelector('[data-emoji-picker-dropdown]');
+        if (dropdown) {
+            document.querySelectorAll('[data-emoji-picker-dropdown]').forEach((item) => { if (item !== dropdown) item.classList.add('hidden'); });
+            dropdown.classList.toggle('hidden');
+        }
+        return;
+    }
     const target = event.target.closest('[data-embed-action]');
     if (!target) return;
 
@@ -3013,6 +4379,9 @@ function handleEmbedPanelClick(event) {
             break;
         case 'add-select':
             addEmbedSelectMenu();
+            break;
+        case 'open-reply-embed':
+            if (path) openReplyEmbedModal(path);
             break;
         case 'remove-select':
             removeEmbedSelectMenu(index);
@@ -3190,19 +4559,82 @@ function sanitizeProtectionLimitValue(value, fallback) {
     return baseline;
 }
 
+function sanitizeSnowflakeList(values) {
+    if (!values) return [];
+    const list = Array.isArray(values)
+        ? values
+        : String(values ?? '')
+            .split(/[\s,]+/)
+            .filter(Boolean);
+
+    const unique = new Set();
+    list.forEach((value) => {
+        const normalized = typeof value === 'number'
+            ? String(Math.trunc(value))
+            : String(value || '').trim();
+        if (/^\d{5,}$/.test(normalized)) {
+            unique.add(normalized);
+        }
+    });
+    return Array.from(unique);
+}
+
+function sanitizeSingleSnowflake(value) {
+    if (value === null || value === undefined) return null;
+    const normalized = typeof value === 'number' ? String(Math.trunc(value)) : String(value).trim();
+    return /^\d{5,}$/.test(normalized) ? normalized : null;
+}
+
+function sanitizeProtectionActionValue(value, fallback) {
+    const normalized = typeof value === 'string' ? value.toLowerCase() : '';
+    return PROTECTION_ACTION_OPTIONS.some((option) => option.value === normalized) ? normalized : fallback;
+}
+
 function cloneProtectionState(source = {}) {
     const state = buildDefaultProtectionState();
-    const actionValue = typeof source.action === 'string' ? source.action.toLowerCase() : '';
-    state.action = PROTECTION_ACTION_OPTIONS.some((option) => option.value === actionValue)
-        ? actionValue
-        : PROTECTION_DEFAULT_STATE.action;
+    state.action = sanitizeProtectionActionValue(source.action, PROTECTION_DEFAULT_STATE.action);
+    state.warnEscalations = source.warnEscalations && typeof source.warnEscalations === 'object' ? source.warnEscalations : {};
 
     PROTECTION_BOOLEAN_FIELDS.forEach(({ key }) => {
         state[key] = Boolean(source[key]);
     });
 
-    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+    PROTECTION_LIMIT_FIELDS.forEach(({ key, logChannelKey, enabledKey, actionKey }) => {
         state[key] = sanitizeProtectionLimitValue(source[key], PROTECTION_DEFAULT_STATE[key]);
+        if (logChannelKey) {
+            state[logChannelKey] = sanitizeSingleSnowflake(source[logChannelKey]);
+        }
+        if (enabledKey) {
+            const fallback = PROTECTION_DEFAULT_STATE[enabledKey] !== undefined ? PROTECTION_DEFAULT_STATE[enabledKey] : true;
+            state[enabledKey] = source[enabledKey] === undefined ? fallback : Boolean(source[enabledKey]);
+        }
+        if (actionKey) {
+            state[actionKey] = sanitizeProtectionActionValue(source[actionKey], PROTECTION_DEFAULT_STATE[actionKey]);
+        }
+    });
+
+    PROTECTION_INSTANT_FIELDS.forEach(({ actionKey, logChannelKey }) => {
+        if (actionKey) {
+            state[actionKey] = sanitizeProtectionActionValue(source[actionKey], PROTECTION_DEFAULT_STATE[actionKey]);
+        }
+        if (logChannelKey) {
+            state[logChannelKey] = sanitizeSingleSnowflake(source[logChannelKey]);
+        }
+    });
+
+    [...PROTECTION_LIMIT_FIELDS, ...PROTECTION_INSTANT_FIELDS].forEach((definition) => {
+        if (!definition.actionKey) return;
+        const { value, unit } = getDurationFieldKeys(definition);
+        state[value] = sanitizeProtectionDurationValue(source[value], PROTECTION_DEFAULT_STATE[value]);
+        state[unit] = sanitizeProtectionDurationUnit(source[unit], PROTECTION_DEFAULT_STATE[unit]);
+    });
+
+    PROTECTION_INSTANT_FIELDS.forEach((definition) => {
+        if (!definition.hasIgnoreList) return;
+        const { roles, channels, categories } = getIgnoreFieldKeys(definition.key);
+        state[roles] = sanitizeSnowflakeList(source[roles]);
+        state[channels] = sanitizeSnowflakeList(source[channels]);
+        state[categories] = sanitizeSnowflakeList(source[categories]);
     });
 
     return state;
@@ -3216,12 +4648,42 @@ function describeLimitStrictness(value) {
 
 function serializeProtectionState(state) {
     if (!state) return '';
-    const snapshot = { action: state.action };
+    const snapshot = { action: state.action, warnEscalations: state.warnEscalations || {} };
     PROTECTION_BOOLEAN_FIELDS.forEach(({ key }) => {
         snapshot[key] = Boolean(state[key]);
     });
-    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+    PROTECTION_LIMIT_FIELDS.forEach(({ key, logChannelKey, enabledKey, actionKey }) => {
         snapshot[key] = Number(state[key]);
+        if (logChannelKey) {
+            snapshot[logChannelKey] = sanitizeSingleSnowflake(state[logChannelKey]);
+        }
+        if (enabledKey) {
+            snapshot[enabledKey] = Boolean(state[enabledKey]);
+        }
+        if (actionKey) {
+            snapshot[actionKey] = state[actionKey];
+        }
+    });
+    PROTECTION_INSTANT_FIELDS.forEach(({ actionKey, logChannelKey }) => {
+        if (actionKey) {
+            snapshot[actionKey] = state[actionKey];
+        }
+        if (logChannelKey) {
+            snapshot[logChannelKey] = sanitizeSingleSnowflake(state[logChannelKey]);
+        }
+    });
+    [...PROTECTION_LIMIT_FIELDS, ...PROTECTION_INSTANT_FIELDS].forEach((definition) => {
+        if (!definition.actionKey) return;
+        const { value, unit } = getDurationFieldKeys(definition);
+        snapshot[value] = sanitizeProtectionDurationValue(state[value], PROTECTION_DEFAULT_STATE[value]);
+        snapshot[unit] = sanitizeProtectionDurationUnit(state[unit], PROTECTION_DEFAULT_STATE[unit]);
+    });
+    PROTECTION_INSTANT_FIELDS.forEach((definition) => {
+        if (!definition.hasIgnoreList) return;
+        const { roles, channels, categories } = getIgnoreFieldKeys(definition.key);
+        snapshot[roles] = sanitizeSnowflakeList(state[roles]).sort();
+        snapshot[channels] = sanitizeSnowflakeList(state[channels]).sort();
+        snapshot[categories] = sanitizeSnowflakeList(state[categories]).sort();
     });
     return JSON.stringify(snapshot);
 }
@@ -3319,12 +4781,16 @@ function renderRoleOptions(roleKey, selectedRoleId) {
 
 function renderRoleCard(field, state) {
     const currentRoleId = state?.[field.key] || null;
-    const selection = getRoleSelectionDisplay(currentRoleId);
-    const triggerClasses = ['role-selector__trigger'];
-    if (selection.isNone || selection.isUnknown) {
-        triggerClasses.push('role-selector__trigger--empty');
-    }
-    const colorStyle = selection.color ? ` style="--role-color:${escapeHtml(selection.color)};"` : '';
+    const options = [
+        '<option value="">No role selected</option>',
+        ...getSortedRoles()
+            .filter((role) => role?.id)
+            .map((role) => {
+                const roleId = String(role.id);
+                const selected = roleId === String(currentRoleId || '') ? ' selected' : '';
+                return `<option value="${escapeHtml(roleId)}"${selected}>${escapeHtml(role.name || roleId)}</option>`;
+            })
+    ].join('');
 
     return `
         <div class="role-card" data-role-card="${field.key}">
@@ -3332,18 +4798,7 @@ function renderRoleCard(field, state) {
                 <h3>${escapeHtml(field.label)}</h3>
                 <p class="role-card__hint">${escapeHtml(field.hint)}</p>
             </div>
-            <div class="role-selector">
-                <button type="button" class="${triggerClasses.join(' ')}" data-role-trigger="${field.key}" data-role-selected="${selection.id ?? ''}" aria-haspopup="listbox" aria-expanded="false"${colorStyle}>
-                    <span class="role-selector__swatch"></span>
-                    <span class="role-selector__value">${escapeHtml(selection.label)}</span>
-                    <span class="role-selector__chevron"></span>
-                </button>
-                <div class="role-dropdown" data-selector="role-single" data-role-selector="${field.key}">
-                    <div class="role-dropdown__list" data-selector-list aria-hidden="true">
-                        ${renderRoleOptions(field.key, selection.id)}
-                    </div>
-                </div>
-            </div>
+            <select class="role-settings-select" data-role-setting-select="${field.key}" aria-label="${escapeHtml(field.label)}">${options}</select>
         </div>
     `;
 }
@@ -3357,6 +4812,13 @@ function renderRoleSettings() {
 
     const cards = ROLE_SETTINGS_FIELDS.map((field) => renderRoleCard(field, roleSettingsState)).join('');
     roleSettingsContainer.innerHTML = cards;
+    roleSettingsContainer.querySelectorAll('[data-role-setting-select]').forEach((select) => {
+        enhanceSelectAsCombo(select, {
+            kind: 'role',
+            placeholder: 'No role selected',
+            searchPlaceholder: 'Search roles...'
+        });
+    });
 }
 
 function setRoleSettingsFeedback(message = '', tone = 'neutral') {
@@ -3392,6 +4854,7 @@ function openSelectorDropdown(selector) {
     if (list) {
         list.setAttribute('aria-hidden', 'false');
     }
+    selector.querySelector('[data-command-selector-trigger]')?.setAttribute('aria-expanded', 'true');
     const roleKey = selector.dataset.roleSelector || '';
     if (roleKey) {
         const trigger = findRoleTrigger(roleKey);
@@ -3404,12 +4867,14 @@ function openSelectorDropdown(selector) {
 
 function closeSelectorDropdown(selector) {
     if (!selector) return;
+    if (selector.classList.contains('multi-selector--inline')) return;
     const isRoleDropdown = selector.classList.contains('role-dropdown');
     selector.classList.remove(isRoleDropdown ? 'role-dropdown--open' : 'multi-selector--open');
     const list = selector.querySelector('[data-selector-list]');
     if (list) {
         list.setAttribute('aria-hidden', 'true');
     }
+    selector.querySelector('[data-command-selector-trigger]')?.setAttribute('aria-expanded', 'false');
     const roleKey = selector.dataset.roleSelector || '';
     if (roleKey) {
         const trigger = findRoleTrigger(roleKey);
@@ -3560,6 +5025,209 @@ function escapeHtml(text = '') {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+/* ══════════════════════ Searchable combo-select (ZMN style) ══════════════════════
+ * Enhances a plain <select> into a Radix/shadcn-style searchable combobox trigger
+ * while keeping the underlying <select> as the single source of truth (value +
+ * change events), so all existing read/write/listener code keeps working untouched.
+ */
+const COMBO_SELECT_REGISTRY = new WeakMap();
+
+const COMBO_SELECT_ICONS = {
+    channel: '<line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line>',
+    role: '<path d="M2 21a8 8 0 0 1 13.292-6"></path><circle cx="10" cy="8" r="5"></circle><path d="M19 16v6"></path><path d="M22 19h-6"></path>'
+};
+
+function closeAllComboSelects(except = null) {
+    document.querySelectorAll('.combo-select.is-open').forEach((wrapper) => {
+        if (wrapper !== except) wrapper.__comboClose?.();
+    });
+}
+
+function filterComboSelectList(panel, query) {
+    const normalized = query.trim().toLowerCase();
+    const items = panel.querySelectorAll('[data-combo-option]');
+    let anyVisible = false;
+    items.forEach((item) => {
+        const haystack = item.dataset.comboSearch || '';
+        const visible = !normalized || haystack.includes(normalized);
+        item.hidden = !visible;
+        if (visible) anyVisible = true;
+    });
+    const empty = panel.querySelector('[data-combo-empty]');
+    if (empty) empty.hidden = anyVisible;
+}
+
+function syncComboSelect(selectEl) {
+    const entry = COMBO_SELECT_REGISTRY.get(selectEl);
+    if (!entry) return;
+    const kind = selectEl.dataset.comboKind || 'channel';
+    const iconMarkup = COMBO_SELECT_ICONS[kind] || COMBO_SELECT_ICONS.channel;
+    const options = Array.from(selectEl.options || []);
+    const selected = options.find((option) => option.selected) || options[0] || null;
+
+    const valueEl = entry.trigger.querySelector('[data-combo-value]');
+    if (valueEl) {
+        valueEl.textContent = selected ? selected.textContent.trim() : (selectEl.dataset.comboPlaceholder || 'Select an option');
+    }
+    entry.trigger.classList.toggle('combo-select__trigger--placeholder', !selected || selected.value === '');
+    entry.trigger.disabled = Boolean(selectEl.disabled);
+    entry.wrapper.classList.toggle('combo-select--disabled', Boolean(selectEl.disabled));
+
+    const selectedRole = kind === 'role' && selected?.value
+        ? (guildResources.roles || []).find((item) => String(item?.id) === String(selected.value))
+        : null;
+    const rawSelectedRoleColor = selectedRole?.color;
+    const selectedRoleColor = /^#[0-9a-f]{6}$/i.test(String(rawSelectedRoleColor || ''))
+        ? rawSelectedRoleColor
+        : (Number.isFinite(Number(rawSelectedRoleColor)) && Number(rawSelectedRoleColor) > 0
+            ? `#${Number(rawSelectedRoleColor).toString(16).padStart(6, '0').slice(-6)}`
+            : '#7f8aa8');
+    const triggerRoleSwatch = entry.trigger.querySelector('[data-combo-role-swatch]');
+    if (triggerRoleSwatch) {
+        triggerRoleSwatch.hidden = !selectedRole;
+        triggerRoleSwatch.style.setProperty('--combo-role-color', selectedRoleColor);
+    }
+
+    const list = entry.panel.querySelector('[data-combo-list]');
+    const itemsHtml = options.map((option) => {
+        const isSelected = option.value === selectEl.value;
+        const label = option.textContent.trim();
+        const role = kind === 'role'
+            ? (guildResources.roles || []).find((item) => String(item?.id) === String(option.value))
+            : null;
+        const rawRoleColor = role?.color;
+        const roleColor = /^#[0-9a-f]{6}$/i.test(String(rawRoleColor || ''))
+            ? rawRoleColor
+            : (Number.isFinite(Number(rawRoleColor)) && Number(rawRoleColor) > 0
+                ? `#${Number(rawRoleColor).toString(16).padStart(6, '0').slice(-6)}`
+                : '#7f8aa8');
+        const optionLeading = option.value
+            ? (kind === 'role'
+                ? `<i class="combo-select__role-swatch" style="--combo-role-color:${escapeHtml(roleColor)}" aria-hidden="true"></i>`
+                : `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="combo-select__option-icon" aria-hidden="true">${iconMarkup}</svg>`)
+            : '';
+        return `
+            <button type="button" class="combo-select__option ${isSelected ? 'is-selected' : ''}" data-combo-option="${escapeHtml(option.value)}" data-combo-search="${escapeHtml(label.toLowerCase())}" role="option" aria-selected="${isSelected}">
+                ${optionLeading}
+                <span class="combo-select__option-label">${escapeHtml(label)}</span>
+                ${isSelected ? '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="combo-select__check" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>' : ''}
+            </button>
+        `;
+    }).join('');
+
+    list.innerHTML = `${itemsHtml}<div class="combo-select__empty" data-combo-empty hidden>No matches found.</div>`;
+}
+
+function enhanceSelectAsCombo(selectEl, options = {}) {
+    if (!selectEl) return;
+    const { kind = 'channel', searchPlaceholder = 'Search...', placeholder = 'Select an option' } = options;
+
+    selectEl.dataset.comboKind = kind;
+    selectEl.dataset.comboPlaceholder = placeholder;
+
+    let entry = COMBO_SELECT_REGISTRY.get(selectEl);
+    if (!entry) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'combo-select';
+        selectEl.parentNode.insertBefore(wrapper, selectEl);
+        wrapper.appendChild(selectEl);
+        selectEl.classList.add('combo-select__native');
+        selectEl.tabIndex = -1;
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'combo-select__trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.innerHTML = `
+            <i class="combo-select__role-swatch" data-combo-role-swatch hidden aria-hidden="true"></i>
+            <span class="combo-select__value" data-combo-value></span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="combo-select__chevron" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+        `;
+
+        const panel = document.createElement('div');
+        panel.className = 'combo-select__panel';
+        panel.setAttribute('role', 'listbox');
+        panel.hidden = true;
+        panel.innerHTML = `
+            <div class="combo-select__search-wrap">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="combo-select__search-icon" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                <input type="text" class="combo-select__search" data-combo-search placeholder="${escapeHtml(searchPlaceholder)}" autocomplete="off">
+            </div>
+            <div class="combo-select__list" data-combo-list></div>
+        `;
+
+        wrapper.appendChild(trigger);
+        wrapper.appendChild(panel);
+
+        const closePanel = () => {
+            if (panel.hidden) return;
+            panel.hidden = true;
+            wrapper.classList.remove('is-open');
+            wrapper.closest('.log-card')?.classList.remove('is-selector-open');
+            wrapper.closest('.leveling-table-wrapper')?.classList.remove('is-selector-open');
+            wrapper.closest('.leveling-table-scroll')?.classList.remove('is-selector-open');
+            trigger.setAttribute('aria-expanded', 'false');
+        };
+
+        const openPanel = () => {
+            if (selectEl.disabled) return;
+            closeAllComboSelects(wrapper);
+            panel.hidden = false;
+            wrapper.classList.add('is-open');
+            wrapper.closest('.log-card')?.classList.add('is-selector-open');
+            wrapper.closest('.leveling-table-wrapper')?.classList.add('is-selector-open');
+            wrapper.closest('.leveling-table-scroll')?.classList.add('is-selector-open');
+            trigger.setAttribute('aria-expanded', 'true');
+            const search = panel.querySelector('[data-combo-search]');
+            if (search) {
+                search.value = '';
+                filterComboSelectList(panel, '');
+                requestAnimationFrame(() => search.focus({ preventScroll: true }));
+            }
+        };
+
+        wrapper.__comboClose = closePanel;
+
+        trigger.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (panel.hidden) openPanel(); else closePanel();
+        });
+
+        panel.addEventListener('click', (event) => {
+            const optionButton = event.target.closest('[data-combo-option]');
+            if (!optionButton) return;
+            const nextValue = optionButton.dataset.comboOption;
+            if (selectEl.value !== nextValue) {
+                selectEl.value = nextValue;
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            syncComboSelect(selectEl);
+            closePanel();
+        });
+
+        panel.querySelector('[data-combo-search]')?.addEventListener('input', (event) => {
+            filterComboSelectList(panel, event.target.value);
+        });
+
+        document.addEventListener('click', (event) => {
+            if (!wrapper.contains(event.target)) closePanel();
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !panel.hidden) {
+                closePanel();
+                trigger.focus({ preventScroll: true });
+            }
+        });
+
+        entry = { wrapper, trigger, panel };
+        COMBO_SELECT_REGISTRY.set(selectEl, entry);
+    }
+
+    syncComboSelect(selectEl);
 }
 
 function cloneLevelingRoleState(source = {}) {
@@ -3764,29 +5432,22 @@ function renderLevelingRoleOptions(entryId, selectedRoleId) {
 
 function renderLevelingRoleCell(entry) {
     const entryId = String(entry.id);
-    const dropdownKey = `leveling-${entryId}`;
-    const selection = getRoleSelectionDisplay(entry.roleId);
-    const triggerClasses = ['role-selector__trigger', 'leveling-role-trigger'];
-    if (!selection.id) {
-        triggerClasses.push('role-selector__trigger--empty');
-    }
-    const colorStyle = selection.color ? ` style="--role-color:${selection.color};"` : '';
-
-    const selectedAttr = selection.id ? ` data-role-selected="${escapeHtml(selection.id)}"` : ' data-role-selected=""';
+    const selectedRoleId = String(entry.roleId || '');
+    const sortedRoles = getSortedRoles().filter((role) => role?.id);
+    const hasSelectedRole = sortedRoles.some((role) => String(role.id) === selectedRoleId);
+    const options = [
+        '<option value="">No role selected</option>',
+        ...sortedRoles.map((role) => {
+            const roleId = String(role.id);
+            return `<option value="${escapeHtml(roleId)}"${roleId === selectedRoleId ? ' selected' : ''}>${escapeHtml(role.name || roleId)}</option>`;
+        }),
+        ...(selectedRoleId && !hasSelectedRole ? [`<option value="${escapeHtml(selectedRoleId)}" selected>Unknown role (${escapeHtml(selectedRoleId)})</option>`] : [])
+    ].join('');
     const description = buildRoleRequirementDescription(entry);
 
     return `
         <div class="leveling-role-selector" data-leveling-role="${escapeHtml(entryId)}">
-            <button type="button" class="${triggerClasses.join(' ')}" data-role-trigger="${escapeHtml(dropdownKey)}" data-leveling-entry="${escapeHtml(entryId)}" aria-haspopup="listbox" aria-expanded="false"${selectedAttr}${colorStyle}>
-                <span class="role-selector__swatch"></span>
-                <span class="role-selector__value">${escapeHtml(selection.label)}</span>
-                <span class="role-selector__chevron"></span>
-            </button>
-            <div class="role-dropdown leveling-role-dropdown" data-selector="role-single" data-role-selector="${escapeHtml(dropdownKey)}" data-leveling-entry="${escapeHtml(entryId)}">
-                <div class="role-dropdown__list" data-selector-list aria-hidden="true">
-                    ${renderLevelingRoleOptions(entryId, selection.id)}
-                </div>
-            </div>
+            <select class="leveling-role-select" data-leveling-role-select data-leveling-entry="${escapeHtml(entryId)}" aria-label="Level reward role">${options}</select>
             <p class="leveling-role-hint">${escapeHtml(description)}</p>
         </div>
     `;
@@ -3883,6 +5544,14 @@ function renderLevelingTable() {
         </div>
     `;
 
+    levelingTableWrapper.querySelectorAll('[data-leveling-role-select]').forEach((select) => {
+        enhanceSelectAsCombo(select, {
+            kind: 'role',
+            placeholder: 'No role selected',
+            searchPlaceholder: 'Search roles...'
+        });
+    });
+
     if (activeRoleTrigger) {
         const nextTrigger = levelingTableWrapper.querySelector(`[data-role-trigger="${escapeCssSelector(activeRoleTrigger)}"]`);
         if (nextTrigger instanceof HTMLElement) {
@@ -3928,7 +5597,8 @@ function applyLevelingValidation() {
         if (!entry) return;
         const textLevel = entry.textLevel != null ? clampLevelValue(entry.textLevel) : null;
         const voiceLevel = entry.voiceLevel != null ? clampLevelValue(entry.voiceLevel) : null;
-        const roleTrigger = row.querySelector('[data-role-trigger]');
+        const roleSelect = row.querySelector('[data-leveling-role-select]');
+        const roleTrigger = roleSelect ? COMBO_SELECT_REGISTRY.get(roleSelect)?.trigger : null;
         const textStepper = row.querySelector('[data-leveling-field="text"] .leveling-stepper');
         const voiceStepper = row.querySelector('[data-leveling-field="voice"] .leveling-stepper');
 
@@ -4714,6 +6384,13 @@ function renderNewAccountsCard() {
     counterButtons.forEach((button) => {
         button.addEventListener('click', handleNewAccountsDaysStep);
     });
+    if (modlogSelect) {
+        enhanceSelectAsCombo(modlogSelect, {
+            kind: 'channel',
+            placeholder: 'No channel selected',
+            searchPlaceholder: 'Search channels...'
+        });
+    }
 
     newAccountsCard.classList.toggle('is-disabled', isDisabled);
     updateNewAccountsDaysUI();
@@ -4885,29 +6562,776 @@ function renderProtectionToggle(definition, options = {}) {
     `;
 }
 
+const PROTECTION_FEATURE_ICONS = {
+    gavel: '<path d="m14.5 12.5-8 8a2.119 2.119 0 1 1-3-3l8-8"></path><path d="m16 16 6-6"></path><path d="m8 8 6-6"></path><path d="m9 7 8 8"></path><path d="m21 11-8-8"></path>',
+    boot: '<path d="M17 5V3H7v4L2.4 20.1a1 1 0 0 0 .95 1.9h17.3a1 1 0 0 0 .95-1.9L17 7"></path><path d="M7 7h10"></path>',
+    'role-plus': '<path d="M2 21a8 8 0 0 1 13.292-6"></path><circle cx="10" cy="8" r="5"></circle><path d="M19 16v6"></path><path d="M22 19h-6"></path>',
+    'role-minus': '<path d="M2 21a8 8 0 0 1 13.292-6"></path><circle cx="10" cy="8" r="5"></circle><path d="M22 19h-6"></path>',
+    'channel-plus': '<line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line>',
+    'channel-minus': '<line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line>',
+    'at-sign': '<circle cx="12" cy="12" r="4"></circle><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-5.5 8.28"></path>',
+    bot: '<path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path>',
+    'user-cog': '<path d="M10 15H6a4 4 0 0 0-4 4v2"></path><path d="m14.305 16.53.923-.382"></path><path d="m15.228 13.852-.923-.383"></path><path d="m16.852 12.228-.383-.923"></path><path d="m16.852 17.772-.383.924"></path><path d="m19.148 12.228.383-.923"></path><path d="m19.53 18.696-.382-.924"></path><path d="m20.772 13.852.924-.383"></path><path d="m20.772 16.148.924.383"></path><circle cx="18" cy="15" r="3"></circle><circle cx="9" cy="7" r="4"></circle>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>',
+    trash2: '<path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>',
+    link2: '<path d="M9 17H7A5 5 0 0 1 7 7h2"></path><path d="M15 7h2a5 5 0 1 1 0 10h-2"></path><line x1="8" x2="16" y1="12" y2="12"></line>',
+    'pen-line': '<path d="M13 21h8"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path>'
+};
+
+function renderProtectionFeatureIcon(iconKey) {
+    const paths = PROTECTION_FEATURE_ICONS[iconKey] || PROTECTION_FEATURE_ICONS['at-sign'];
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-feature-card__icon-svg" aria-hidden="true">${paths}</svg>`;
+}
+
+function renderProtectionSwitch(checked, dataAttrs = '') {
+    return `
+        <button type="button" role="switch" aria-checked="${checked ? 'true' : 'false'}" data-state="${checked ? 'checked' : 'unchecked'}" class="protection-switch" ${dataAttrs}>
+            <span class="protection-switch__thumb" data-state="${checked ? 'checked' : 'unchecked'}"></span>
+        </button>
+    `;
+}
+
 function renderProtectionLimit(definition) {
     if (!definition || !protectionState) return '';
     const value = sanitizeProtectionLimitValue(protectionState[definition.key], PROTECTION_DEFAULT_STATE[definition.key]);
-    const minReached = value <= PROTECTION_LIMIT_MIN;
-    const maxReached = value >= PROTECTION_LIMIT_MAX;
+    const logChannelId = definition.logChannelKey ? protectionState[definition.logChannelKey] : null;
+    const logChannel = logChannelId ? (guildResources.channels || []).find((channel) => channel.id === logChannelId) : null;
+    const logLabel = logChannel ? `#${logChannel.name}` : 'No log channel';
+    const enabled = definition.enabledKey ? protectionState[definition.enabledKey] !== false : true;
+    const actionValue = definition.actionKey ? protectionState[definition.actionKey] : protectionState.action;
+    const actionLabel = PROTECTION_ACTION_OPTIONS.find((option) => option.value === actionValue)?.label || 'No automatic action';
+
     return `
-        <div class="protection-limit" data-protection-limit="${definition.key}">
-            <div class="protection-limit__info">
-                <div class="protection-limit__text">
-                    <h4 class="protection-limit__title">${escapeHtml(definition.label)}</h4>
-                    <p class="protection-limit__hint">${escapeHtml(definition.hint)}</p>
+        <article class="protection-feature-card protection-feature-card--${definition.priority || 'standard'} ${enabled ? '' : 'is-disabled'}" data-protection-limit="${definition.key}">
+            <div class="protection-feature-card__body">
+                <span class="protection-feature-card__icon" aria-hidden="true">${renderProtectionFeatureIcon(definition.icon)}</span>
+                <div class="protection-feature-card__text">
+                    <h4 class="protection-feature-card__title">${escapeHtml(definition.label)}</h4>
+                    <p class="protection-feature-card__hint">${escapeHtml(definition.hint)}</p>
+                    <div class="protection-feature-card__meta">
+                        <span class="protection-feature-card__chip protection-feature-card__chip--mode">Threshold</span>
+                        <span class="protection-feature-card__chip">Limit: ${value}</span>
+                        <span class="protection-feature-card__chip">Log: ${escapeHtml(logLabel)}</span>
+                        <span class="protection-feature-card__chip protection-feature-card__chip--action">${escapeHtml(actionLabel)}</span>
+                    </div>
                 </div>
-                <div class="counter-control">
-                    <button type="button" class="counter-button" data-limit-action="-1" data-limit-key="${definition.key}" ${minReached ? 'disabled' : ''} aria-label="Decrease ${escapeHtml(definition.label)}">
-                        &minus;
-                    </button>
-                    <span class="counter-value" data-counter-value>${value}</span>
-                    <button type="button" class="counter-button" data-limit-action="1" data-limit-key="${definition.key}" ${maxReached ? 'disabled' : ''} aria-label="Increase ${escapeHtml(definition.label)}">
-                        +
-                    </button>
+                ${definition.enabledKey ? renderProtectionSwitch(enabled, `data-limit-toggle="${definition.enabledKey}"`) : ''}
+            </div>
+            <button type="button" class="protection-feature-card__manage" data-feature-manage="${definition.key}">
+                <span class="protection-feature-card__manage-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-feature-card__manage-icon" aria-hidden="true"><path d="M14 17H5"></path><path d="M19 7h-9"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>
+                    Configure safeguard
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-feature-card__manage-arrow" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+            </button>
+        </article>
+    `;
+}
+
+function renderProtectionInstantCard(definition) {
+    if (!definition || !protectionState) return '';
+    const enabled = Boolean(protectionState[definition.key]);
+    const actionValue = definition.actionKey ? protectionState[definition.actionKey] : protectionState.action;
+    const actionLabel = PROTECTION_ACTION_OPTIONS.find((option) => option.value === actionValue)?.label || 'No automatic action';
+    const logChannelId = definition.logChannelKey ? protectionState[definition.logChannelKey] : null;
+    const logChannel = logChannelId ? (guildResources.channels || []).find((channel) => channel.id === logChannelId) : null;
+    const logLabel = logChannel ? `#${logChannel.name}` : 'No log channel';
+    const relatedLimit = definition.relatedLimitKey
+        ? PROTECTION_LIMIT_FIELDS.find((field) => field.key === definition.relatedLimitKey)
+        : null;
+    const relatedLimitValue = relatedLimit
+        ? sanitizeProtectionLimitValue(protectionState[relatedLimit.key], PROTECTION_DEFAULT_STATE[relatedLimit.key])
+        : null;
+    const relatedLimitEnabled = relatedLimit?.enabledKey ? protectionState[relatedLimit.enabledKey] !== false : false;
+
+    return `
+        <article class="protection-feature-card protection-feature-card--${definition.priority || 'standard'} ${enabled ? '' : 'is-disabled'}" data-protection-instant="${definition.key}">
+            <div class="protection-feature-card__body">
+                <span class="protection-feature-card__icon" aria-hidden="true">${renderProtectionFeatureIcon(definition.icon)}</span>
+                <div class="protection-feature-card__text">
+                    <h4 class="protection-feature-card__title">${escapeHtml(definition.label)}</h4>
+                    <p class="protection-feature-card__hint">${escapeHtml(definition.hint)}</p>
+                    <div class="protection-feature-card__meta">
+                        <span class="protection-feature-card__chip protection-feature-card__chip--mode">Instant</span>
+                        <span class="protection-feature-card__chip protection-feature-card__chip--action">${escapeHtml(actionLabel)}</span>
+                        ${definition.logChannelKey ? `<span class="protection-feature-card__chip">Log: ${escapeHtml(logLabel)}</span>` : ''}
+                        ${relatedLimit ? `<span class="protection-feature-card__chip">Repeated delete limit: ${relatedLimitEnabled ? relatedLimitValue : 'off'}</span>` : ''}
+                    </div>
                 </div>
+                ${renderProtectionSwitch(enabled, `data-instant-toggle="${definition.key}"`)}
+            </div>
+            <div class="protection-feature-card__manage-row">
+                <button type="button" class="protection-feature-card__manage" data-instant-manage="${definition.key}">
+                    <span class="protection-feature-card__manage-label">Configure recovery</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-feature-card__manage-arrow" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+                </button>
+                ${relatedLimit ? `<button type="button" class="protection-feature-card__manage protection-feature-card__manage--secondary" data-feature-manage="${relatedLimit.key}">Set repeated-delete limit</button>` : ''}
+            </div>
+        </article>
+    `;
+}
+
+
+function resolveResourceNames(ids = [], collection = [], options = {}) {
+    const { prefix = '', max = 3 } = options;
+    const map = Array.isArray(collection) ? collection : [];
+    const resolved = [];
+    ids.forEach((id) => {
+        const match = map.find((item) => item?.id === id);
+        if (match?.name) {
+            resolved.push(`${prefix}${match.name}`);
+        }
+    });
+    if (resolved.length > max) {
+        const extra = resolved.length - max;
+        return [...resolved.slice(0, max), `+${extra} more`];
+    }
+    return resolved;
+}
+
+function describeAntilinkIgnores(roleIds = [], channelIds = [], categoryIds = []) {
+    const roleCount = roleIds.length;
+    const channelCount = channelIds.length;
+    const categoryCount = categoryIds.length;
+    const roleLabel = `${roleCount} role${roleCount === 1 ? '' : 's'}`;
+    const channelLabel = `${channelCount} channel${channelCount === 1 ? '' : 's'}`;
+    const categoryLabel = `${categoryCount} categor${categoryCount === 1 ? 'y' : 'ies'}`;
+    const highlights = [];
+    const roleNames = resolveResourceNames(roleIds, guildResources.roles, { max: 2 });
+    const channelNames = resolveResourceNames(channelIds, guildResources.channels, { prefix: '#', max: 2 });
+    const categoryNames = resolveResourceNames(categoryIds, guildResources.categories, { max: 2 });
+    if (roleNames.length) {
+        highlights.push(`Roles: ${roleNames.join(', ')}`);
+    }
+    if (channelNames.length) {
+        highlights.push(`Channels: ${channelNames.join(', ')}`);
+    }
+    if (categoryNames.length) {
+        highlights.push(`Categories: ${categoryNames.join(', ')}`);
+    }
+    const hint = highlights.length ? highlights.join(' · ') : 'No ignores configured yet.';
+
+    return {
+        summary: `${roleLabel} · ${channelLabel} · ${categoryLabel} ignored`,
+        hint
+    };
+}
+
+function renderAntilinkInlineCard(roleIds = [], channelIds = [], categoryIds = []) {
+    const { summary, hint } = describeAntilinkIgnores(roleIds, channelIds, categoryIds);
+    return `
+        <div class="protection-inline-card" data-antilink-inline>
+            <div class="protection-inline-card__text">
+                <h4 class="protection-inline-card__title">Anti-link filters</h4>
+                <p class="protection-inline-card__hint">${escapeHtml(summary)}</p>
+                <p class="protection-inline-card__detail">${escapeHtml(hint)}</p>
+            </div>
+            <button type="button" class="protection-inline-card__button" data-antilink-editor>
+                Edit ignores
+            </button>
+        </div>
+    `;
+}
+
+function renderAntilinkRoleSelector(selectedIds = []) {
+    const selected = new Set(selectedIds);
+    const roles = guildResources.roles || [];
+
+    const options = roles.map((role) => {
+        const color = role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99a1ba';
+        return `
+            <label class="multi-selector__option" data-option data-name="${escapeHtml(role.name)}" data-search="${escapeHtml(role.name.toLowerCase())}">
+                <input type="checkbox" data-role-id="${role.id}" ${selected.has(role.id) ? 'checked' : ''}>
+                <span class="role-swatch" style="color:${color}">${escapeHtml(role.name)}</span>
+            </label>
+        `;
+    }).join('');
+
+    const listMarkup = roles.length
+        ? `<div class="multi-selector__options" data-selector-options>${options}</div>`
+        : '<div class="command-hint">No roles found or the bot lacks permission to view roles.</div>';
+
+    return `
+        <div class="multi-selector command-editor-selector" data-selector="roles">
+            <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
+                <span data-command-selector-summary>${selected.size ? `${selected.size} role${selected.size === 1 ? '' : 's'} selected` : 'No role restriction'}</span>
+                <span aria-hidden="true">⌄</span>
+            </button>
+            <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                <div class="multi-selector__header">
+                    <input type="text" class="multi-selector__search" data-selector-search placeholder="Search roles">
+                    <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
+                </div>
+                ${listMarkup}
             </div>
         </div>
+    `;
+}
+
+function renderAntilinkChannelSelector(selectedIds = []) {
+    const selected = new Set(selectedIds);
+    const categories = guildResources.categories || [];
+    const channels = guildResources.channels || [];
+
+    const grouped = new Map();
+    grouped.set('uncategorized', []);
+
+    channels.forEach((channel) => {
+        const key = channel.parentId || 'uncategorized';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(channel);
+    });
+
+    const categoryMarkup = categories.map((category) => {
+        const children = grouped.get(category.id) || [];
+        if (!children.length) return '';
+        const allSelected = children.every((child) => selected.has(child.id));
+        const anySelected = children.some((child) => selected.has(child.id));
+
+        const optionMarkup = children.map((child) => `
+            <label class="multi-selector__option" data-option data-name="${escapeHtml(child.name)}" data-search="${escapeHtml(child.name.toLowerCase())}" data-parent="${category.id}">
+                <input type="checkbox" data-channel-id="${child.id}" data-parent-id="${category.id}" ${selected.has(child.id) ? 'checked' : ''}>
+                <span>#${escapeHtml(child.name)}</span>
+            </label>
+        `).join('');
+
+        return `
+            <div class="multi-selector__group" data-category="${category.id}" data-category-name="${escapeHtml(category.name.toLowerCase())}">
+                <div class="multi-selector__group-header">
+                    <label class="multi-selector__option" style="padding:0;">
+                        <input type="checkbox" data-category-checkbox data-category-id="${category.id}" ${allSelected ? 'checked' : ''} ${!allSelected && anySelected ? 'data-indeterminate="true"' : ''}>
+                        <span>${escapeHtml(category.name)}</span>
+                    </label>
+                    <span class="command-hint">${children.length} channel${children.length === 1 ? '' : 's'}</span>
+                </div>
+                <div class="multi-selector__options">
+                    ${optionMarkup}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const uncategorized = grouped.get('uncategorized') || [];
+    const uncategorizedMarkup = uncategorized.length ? `
+    <div class="multi-selector__group" data-category="uncategorized" data-category-name="uncategorized">
+            <div class="multi-selector__group-header">
+                <h4 class="multi-selector__group-title">No category</h4>
+                <span class="command-hint">${uncategorized.length} channel${uncategorized.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="multi-selector__options">
+                ${uncategorized.map((channel) => `
+                    <label class="multi-selector__option" data-option data-name="${escapeHtml(channel.name)}" data-search="${escapeHtml(channel.name.toLowerCase())}" data-parent="uncategorized">
+                        <input type="checkbox" data-channel-id="${channel.id}" data-parent-id="uncategorized" ${selected.has(channel.id) ? 'checked' : ''}>
+                        <span>#${escapeHtml(channel.name)}</span>
+                    </label>
+                `).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    const listMarkup = [categoryMarkup, uncategorizedMarkup].filter(Boolean).join('')
+        || '<div class="command-hint">No channels were fetched for this guild. Ensure the bot is online and has permissions.</div>';
+
+    return `
+        <div class="multi-selector command-editor-selector" data-selector="channels">
+            <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
+                <span data-command-selector-summary>${selected.size ? `${selected.size} channel${selected.size === 1 ? '' : 's'} selected` : 'No channel restriction'}</span>
+                <span aria-hidden="true">⌄</span>
+            </button>
+            <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                <div class="multi-selector__header">
+                    <input type="text" class="multi-selector__search" data-selector-search placeholder="Search channels">
+                    <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
+                </div>
+                ${listMarkup}
+            </div>
+        </div>
+    `;
+}
+
+function renderAntilinkCategorySelector(selectedIds = []) {
+    const selected = new Set(selectedIds);
+    const categories = guildResources.categories || [];
+
+    const options = categories.map((category) => `
+        <label class="multi-selector__option" data-option data-name="${escapeHtml(category.name)}" data-search="${escapeHtml(category.name.toLowerCase())}">
+            <input type="checkbox" data-category-id="${category.id}" ${selected.has(category.id) ? 'checked' : ''}>
+            <span>${escapeHtml(category.name)}</span>
+        </label>
+    `).join('');
+
+    const listMarkup = categories.length
+        ? `<div class="multi-selector__options" data-selector-options>${options}</div>`
+        : '<div class="command-hint">No categories were fetched for this guild.</div>';
+
+    return `
+        <div class="multi-selector command-editor-selector" data-selector="categories">
+            <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
+                <span data-command-selector-summary>${selected.size ? `${selected.size} categor${selected.size === 1 ? 'y' : 'ies'} selected` : 'No category restriction'}</span>
+                <span aria-hidden="true">⌄</span>
+            </button>
+            <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                <div class="multi-selector__header">
+                    <input type="text" class="multi-selector__search" data-selector-search placeholder="Search categories">
+                    <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
+                </div>
+                ${listMarkup}
+            </div>
+        </div>
+    `;
+}
+
+let featureModal = null;
+let featureModalKey = null;
+let featureModalMode = null;
+let featureModalDraft = null;
+
+function ensureFeatureModal() {
+    if (featureModal) return featureModal;
+
+    const modal = document.createElement('div');
+    modal.className = 'protection-modal';
+    modal.setAttribute('hidden', '');
+    modal.innerHTML = `
+        <div class="protection-modal__backdrop" data-feature-dismiss aria-hidden="true"></div>
+        <div class="protection-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="featureModalTitle" aria-describedby="featureModalSubtitle">
+            <button type="button" class="protection-modal__close" data-feature-dismiss aria-label="Close">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                <span class="sr-only">Close</span>
+            </button>
+            <header class="protection-modal__header">
+                <h2 class="protection-modal__title" id="featureModalTitle"></h2>
+                <p class="protection-modal__subtitle" id="featureModalSubtitle"></p>
+            </header>
+            <div class="protection-modal__body">
+                <section class="protection-modal__section" data-modal-section="limit">
+                    <div class="protection-modal__section-head">
+                        <h4>General</h4>
+                        <p>Threshold value that triggers the automatic action.</p>
+                    </div>
+                    <div class="protection-modal__grid">
+                        <div class="protection-modal__field">
+                            <div class="protection-modal__field-label">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-modal__field-icon" aria-hidden="true"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+                                <label for="featureModalLimit">Limit</label>
+                            </div>
+                            <input id="featureModalLimit" class="protection-modal__input" type="number" min="${PROTECTION_LIMIT_MIN}" max="${PROTECTION_LIMIT_MAX}" data-feature-limit>
+                        </div>
+                    </div>
+                </section>
+                <section class="protection-modal__section">
+                    <div class="protection-modal__section-head">
+                        <h4>Action</h4>
+                        <p>What happens when the condition is met.</p>
+                    </div>
+                    <div class="protection-modal__field">
+                        <div class="protection-modal__field-label">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-modal__field-icon" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></svg>
+                            <label for="featureModalAction">Action</label>
+                        </div>
+                        <select id="featureModalAction" class="protection-modal__select" data-feature-action></select>
+                    </div>
+                </section>
+                <section class="protection-modal__section" data-modal-section="duration" hidden>
+                    <div class="protection-modal__section-head">
+                        <h4>Action duration</h4>
+                        <p>Used only for Timeout or Mute. Use <code>1m</code>, <code>1h</code>, <code>1d</code>, <code>1w</code>, or <code>1M</code>. Discord timeouts are limited to 28 days.</p>
+                    </div>
+                    <div class="protection-modal__field">
+                        <div class="protection-modal__field-label">
+                            <label for="featureModalDuration">Duration</label>
+                        </div>
+                        <input id="featureModalDuration" class="protection-modal__input" type="text" inputmode="text" maxlength="6" placeholder="1h" data-feature-duration>
+                    </div>
+                </section>
+                <section class="protection-modal__section" data-modal-section="delete-message" hidden>
+                    <div class="protection-modal__section-head">
+                        <h4>Message cleanup</h4>
+                        <p>Optionally remove the message that triggered this Text Guard rule.</p>
+                    </div>
+                    <label class="embed-switch"><input type="checkbox" data-feature-delete-message><span>Delete triggering message</span></label>
+                </section>
+                <section class="protection-modal__section" data-modal-section="warn-escalation" hidden>
+                    <div class="protection-modal__section-head"><h4>Repeat offense</h4><p>When Warn is selected, a later Text Guard offense from the same member on the same day uses this action.</p></div>
+                    <div class="protection-modal__grid">
+                        <div class="protection-modal__field"><div class="protection-modal__field-label"><label for="featureModalWarnAction">Escalation action</label></div><select id="featureModalWarnAction" class="protection-modal__select" data-feature-warn-action></select></div>
+                        <div class="protection-modal__field" data-warn-duration-field hidden><div class="protection-modal__field-label"><label for="featureModalWarnDuration">Escalation duration</label></div><input id="featureModalWarnDuration" class="protection-modal__input" type="text" maxlength="6" placeholder="1h" data-feature-warn-duration></div>
+                    </div>
+                </section>
+                <section class="protection-modal__section" data-modal-section="log">
+                    <div class="protection-modal__section-head">
+                        <h4>Logging</h4>
+                        <p>Channel where incidents for this feature are recorded.</p>
+                    </div>
+                    <div class="protection-modal__field">
+                        <div class="protection-modal__field-label">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="protection-modal__field-icon" aria-hidden="true"><line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line></svg>
+                            <label for="featureModalLogChannel">Log Channel</label>
+                        </div>
+                        <select id="featureModalLogChannel" class="protection-modal__select" data-feature-log-channel></select>
+                    </div>
+                </section>
+                <section class="protection-modal__section protection-modal__section--antilink" data-modal-section="ignore">
+                    <div class="protection-modal__section-head">
+                        <h4>Ignore list</h4>
+                        <p data-ignore-section-hint>Trusted roles, categories, and channels exempt from this protection.</p>
+                    </div>
+                    <div class="protection-modal__antilink-groups">
+                        <div class="protection-modal__antilink-group">
+                            <h5>Ignore roles</h5>
+                            <div data-antilink-role-mount></div>
+                        </div>
+                        <div class="protection-modal__antilink-group">
+                            <h5>Ignore categories</h5>
+                            <div data-antilink-category-mount></div>
+                        </div>
+                        <div class="protection-modal__antilink-group">
+                            <h5>Ignore channels</h5>
+                            <div data-antilink-channel-mount></div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <footer class="protection-modal__footer">
+                <button type="button" class="protection-modal__button protection-modal__button--ghost" data-feature-dismiss>Cancel</button>
+                <button type="button" class="protection-modal__button protection-modal__button--primary" data-feature-save>Save</button>
+            </footer>
+        </div>
+    `;
+
+    modal.addEventListener('change', handleSelectorChange);
+    modal.addEventListener('input', handleSelectorSearch);
+    modal.addEventListener('focusin', handleSelectorFocusIn);
+    modal.addEventListener('focusout', handleSelectorFocusOut);
+    modal.addEventListener('keydown', handleSelectorKeydown);
+    modal.addEventListener('click', handleFeatureModalClick);
+    modal.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && modal.classList.contains('is-open')) {
+            event.preventDefault();
+            closeFeatureModal();
+        }
+    });
+
+    document.body.appendChild(modal);
+    featureModal = modal;
+    return modal;
+}
+
+function openFeatureModal(definitionKey, options = {}) {
+    if (!protectionState) return;
+    const { instant = false } = options;
+    const source = instant ? PROTECTION_INSTANT_FIELDS : PROTECTION_LIMIT_FIELDS;
+    const definition = source.find((entry) => entry.key === definitionKey);
+    if (!definition) return;
+
+    const modal = ensureFeatureModal();
+    featureModalKey = definitionKey;
+    featureModalMode = instant ? 'instant' : 'threshold';
+    featureModalDraft = instant ? {} : {
+        limit: sanitizeProtectionLimitValue(protectionState[definition.key], PROTECTION_DEFAULT_STATE[definition.key]),
+        logChannel: definition.logChannelKey ? sanitizeSingleSnowflake(protectionState[definition.logChannelKey]) : null
+    };
+
+    modal.querySelector('#featureModalTitle').textContent = definition.modalTitle || definition.label;
+    modal.querySelector('#featureModalSubtitle').textContent = definition.modalSubtitle || definition.hint;
+
+    const limitSection = modal.querySelector('[data-modal-section="limit"]');
+    const durationSection = modal.querySelector('[data-modal-section="duration"]');
+    const deleteMessageSection = modal.querySelector('[data-modal-section="delete-message"]');
+    const warnEscalationSection = modal.querySelector('[data-modal-section="warn-escalation"]');
+    const logSection = modal.querySelector('[data-modal-section="log"]');
+    const ignoreSection = modal.querySelector('[data-modal-section="ignore"]');
+    if (limitSection) limitSection.hidden = instant;
+    if (deleteMessageSection) deleteMessageSection.hidden = !definition.deleteMessageKey;
+    const deleteMessageToggle = modal.querySelector('[data-feature-delete-message]');
+    if (deleteMessageToggle) deleteMessageToggle.checked = definition.deleteMessageKey ? Boolean(protectionState[definition.deleteMessageKey]) : false;
+    if (logSection) logSection.hidden = !definition.logChannelKey;
+    if (ignoreSection) {
+        ignoreSection.hidden = !definition.hasIgnoreList;
+        if (definition.hasIgnoreList) {
+            const hint = ignoreSection.querySelector('[data-ignore-section-hint]');
+            if (hint) hint.textContent = `Trusted roles, categories, and channels exempt from ${definition.ignoreLabel || 'this protection'}.`;
+
+            const { roles: rolesKey, channels: channelsKey, categories: categoriesKey } = getIgnoreFieldKeys(definition.ignoreKey || definition.key);
+            const roleMount = ignoreSection.querySelector('[data-antilink-role-mount]');
+            const categoryMount = ignoreSection.querySelector('[data-antilink-category-mount]');
+            const channelMount = ignoreSection.querySelector('[data-antilink-channel-mount]');
+            if (roleMount) roleMount.innerHTML = renderAntilinkRoleSelector(protectionState[rolesKey]);
+            if (categoryMount) categoryMount.innerHTML = renderAntilinkCategorySelector(protectionState[categoriesKey]);
+            if (channelMount) channelMount.innerHTML = renderAntilinkChannelSelector(protectionState[channelsKey]);
+
+            const roleSelector = ignoreSection.querySelector('[data-selector="roles"]');
+            const categorySelector = ignoreSection.querySelector('[data-selector="categories"]');
+            const channelSelector = ignoreSection.querySelector('[data-selector="channels"]');
+            if (roleSelector) {
+                applyRoleSelection(roleSelector, protectionState[rolesKey]);
+                updateCommandSelectorSummary(roleSelector);
+            }
+            if (categorySelector) {
+                applyCategorySelection(categorySelector, protectionState[categoriesKey]);
+                updateCommandSelectorSummary(categorySelector);
+            }
+            if (channelSelector) {
+                applyChannelSelection(channelSelector, protectionState[channelsKey]);
+                updateCommandSelectorSummary(channelSelector);
+            }
+        }
+    }
+
+    const limitInput = modal.querySelector('[data-feature-limit]');
+    if (limitInput && !instant) limitInput.value = String(featureModalDraft.limit);
+
+    const actionSelect = modal.querySelector('[data-feature-action]');
+    if (actionSelect) {
+        const currentAction = definition.actionKey ? protectionState[definition.actionKey] : protectionState.action;
+        actionSelect.innerHTML = PROTECTION_ACTION_OPTIONS.map((option) => `
+            <option value="${option.value}" ${currentAction === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>
+        `).join('');
+        const { value, unit } = getDurationFieldKeys(definition);
+        const durationInput = modal.querySelector('[data-feature-duration]');
+        if (durationInput) {
+            durationInput.value = formatProtectionCompactDuration(protectionState[value], protectionState[unit]);
+        }
+        const updateDurationVisibility = () => {
+            if (durationSection) durationSection.hidden = !PROTECTION_TIMED_ACTIONS.has(actionSelect.value);
+            if (warnEscalationSection) warnEscalationSection.hidden = actionSelect.value !== 'warn';
+        };
+        actionSelect.onchange = updateDurationVisibility;
+        updateDurationVisibility();
+
+        const warnActionSelect = modal.querySelector('[data-feature-warn-action]');
+        const warnDurationField = modal.querySelector('[data-warn-duration-field]');
+        const warnDurationInput = modal.querySelector('[data-feature-warn-duration]');
+        const escalation = protectionState.warnEscalations?.[definition.actionKey] || { action: 'delete_message', duration: 1, durationUnit: 'hour' };
+        if (warnActionSelect) {
+            warnActionSelect.innerHTML = PROTECTION_ACTION_OPTIONS.filter((option) => option.value !== 'warn').map((option) => `<option value="${option.value}" ${option.value === escalation.action ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('');
+            if (warnDurationInput) warnDurationInput.value = formatProtectionCompactDuration(escalation.duration, escalation.durationUnit);
+            const updateWarnDuration = () => { if (warnDurationField) warnDurationField.hidden = !PROTECTION_TIMED_ACTIONS.has(warnActionSelect.value); };
+            warnActionSelect.onchange = updateWarnDuration;
+            updateWarnDuration();
+        }
+    }
+
+    const logChannelSelect = modal.querySelector('[data-feature-log-channel]');
+    if (logChannelSelect && definition.logChannelKey) {
+        const channels = Array.isArray(guildResources.channels) ? guildResources.channels : [];
+        const sortedChannels = [...channels].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        const currentLogChannel = instant
+            ? sanitizeSingleSnowflake(protectionState[definition.logChannelKey])
+            : featureModalDraft.logChannel;
+        const channelOptions = sortedChannels.map((channel) => `
+            <option value="${channel.id}" ${currentLogChannel === channel.id ? 'selected' : ''}>#${escapeHtml(channel.name)}</option>
+        `).join('');
+        logChannelSelect.innerHTML = `<option value="">No log channel</option>${channelOptions}`;
+        logChannelSelect.value = currentLogChannel || '';
+        enhanceSelectAsCombo(logChannelSelect, {
+            kind: 'channel',
+            placeholder: 'No log channel',
+            searchPlaceholder: 'Search channels...'
+        });
+    }
+
+    modal.classList.add('is-open');
+    modal.removeAttribute('hidden');
+    document.body.classList.add('protection-modal-open');
+    (instant ? actionSelect : limitInput)?.focus({ preventScroll: true });
+}
+
+function closeFeatureModal() {
+    if (!featureModal) return;
+    featureModal.classList.remove('is-open');
+    featureModal.setAttribute('hidden', '');
+    document.body.classList.remove('protection-modal-open');
+    featureModalKey = null;
+    featureModalMode = null;
+    featureModalDraft = null;
+}
+
+function handleFeatureModalSave() {
+    if (!protectionState || !featureModal || !featureModalKey) return;
+    const instant = featureModalMode === 'instant';
+    const source = instant ? PROTECTION_INSTANT_FIELDS : PROTECTION_LIMIT_FIELDS;
+    const definition = source.find((entry) => entry.key === featureModalKey);
+    if (!definition) return;
+
+    const actionSelect = featureModal.querySelector('[data-feature-action]');
+    const selectedAction = String(actionSelect?.value || '').toLowerCase();
+    const fallbackAction = definition.actionKey ? protectionState[definition.actionKey] : protectionState.action;
+    const nextAction = PROTECTION_ACTION_OPTIONS.some((option) => option.value === selectedAction)
+        ? selectedAction
+        : fallbackAction;
+    let durationFields = {};
+    let warnEscalationFields = {};
+    const deleteMessageFields = definition.deleteMessageKey
+        ? { [definition.deleteMessageKey]: Boolean(featureModal.querySelector('[data-feature-delete-message]')?.checked) }
+        : {};
+    if (definition.actionKey && PROTECTION_TIMED_ACTIONS.has(nextAction)) {
+        const { value, unit } = getDurationFieldKeys(definition);
+        const parsedDuration = parseProtectionCompactDuration(
+            featureModal.querySelector('[data-feature-duration]')?.value,
+            protectionState[value],
+            protectionState[unit]
+        );
+        if (!parsedDuration) {
+            setProtectionFeedback('Use a duration such as 1m, 1h, 1d, 1w, or 1M.', 'error');
+            featureModal.querySelector('[data-feature-duration]')?.focus();
+            return;
+        }
+        if (nextAction === 'timeout' && parsedDuration.value * PROTECTION_DURATION_MS[parsedDuration.unit] > 28 * PROTECTION_DURATION_MS.day) {
+            setProtectionFeedback('Discord timeouts cannot exceed 28 days. Use Mute for longer durations.', 'error');
+            featureModal.querySelector('[data-feature-duration]')?.focus();
+            return;
+        }
+        durationFields = { [value]: parsedDuration.value, [unit]: parsedDuration.unit };
+    }
+    if (definition.actionKey && nextAction === 'warn') {
+        const escalationAction = String(featureModal.querySelector('[data-feature-warn-action]')?.value || 'delete_message').toLowerCase();
+        const escalationDuration = parseProtectionCompactDuration(featureModal.querySelector('[data-feature-warn-duration]')?.value, 1, 'hour');
+        if (PROTECTION_TIMED_ACTIONS.has(escalationAction) && !escalationDuration) {
+            setProtectionFeedback('Use an escalation duration such as 1h.', 'error');
+            return;
+        }
+        warnEscalationFields = {
+            warnEscalations: {
+                ...(protectionState.warnEscalations || {}),
+                [definition.actionKey]: {
+                    action: PROTECTION_ACTION_OPTIONS.some((option) => option.value === escalationAction && escalationAction !== 'warn') ? escalationAction : 'delete_message',
+                    duration: escalationDuration?.value || 1,
+                    durationUnit: escalationDuration?.unit || 'hour'
+                }
+            }
+        };
+    }
+
+    if (instant) {
+        const logChannelSelect = featureModal.querySelector('[data-feature-log-channel]');
+        const nextLogChannel = definition.logChannelKey ? sanitizeSingleSnowflake(logChannelSelect?.value) : null;
+        let ignoreFields = {};
+        if (definition.hasIgnoreList) {
+            const { roles: rolesKey, channels: channelsKey, categories: categoriesKey } = getIgnoreFieldKeys(definition.ignoreKey || definition.key);
+            ignoreFields = {
+                [rolesKey]: sanitizeSnowflakeList(collectSelectedRoles(featureModal)),
+                [channelsKey]: sanitizeSnowflakeList(collectSelectedChannels(featureModal)),
+                [categoriesKey]: sanitizeSnowflakeList(collectSelectedCategories(featureModal))
+            };
+        }
+        protectionState = {
+            ...protectionState,
+            ...(definition.actionKey ? { [definition.actionKey]: nextAction } : { action: nextAction }),
+            ...(definition.logChannelKey ? { [definition.logChannelKey]: nextLogChannel } : {}),
+            ...durationFields,
+            ...warnEscalationFields,
+            ...deleteMessageFields,
+            ...ignoreFields
+        };
+    } else {
+        const limitInput = featureModal.querySelector('[data-feature-limit]');
+        const logChannelSelect = featureModal.querySelector('[data-feature-log-channel]');
+        const nextLimit = sanitizeProtectionLimitValue(limitInput?.value, PROTECTION_DEFAULT_STATE[definition.key]);
+        const nextLogChannel = definition.logChannelKey ? sanitizeSingleSnowflake(logChannelSelect?.value) : null;
+
+        let ignoreFields = {};
+        if (definition.hasIgnoreList) {
+            const { roles: rolesKey, channels: channelsKey, categories: categoriesKey } = getIgnoreFieldKeys(definition.ignoreKey || definition.key);
+            ignoreFields = {
+                [rolesKey]: sanitizeSnowflakeList(collectSelectedRoles(featureModal)),
+                [channelsKey]: sanitizeSnowflakeList(collectSelectedChannels(featureModal)),
+                [categoriesKey]: sanitizeSnowflakeList(collectSelectedCategories(featureModal))
+            };
+        }
+        protectionState = {
+            ...protectionState,
+            ...(definition.actionKey ? { [definition.actionKey]: nextAction } : { action: nextAction }),
+            [definition.key]: nextLimit,
+            ...(definition.logChannelKey ? { [definition.logChannelKey]: nextLogChannel } : {}),
+            ...durationFields,
+            ...warnEscalationFields,
+            ...deleteMessageFields,
+            ...ignoreFields
+        };
+    }
+
+    setProtectionFeedback(`${definition.label} settings updated.`, 'success');
+    renderProtectionSettings();
+    refreshChangeBar();
+    closeFeatureModal();
+}
+
+function handleFeatureModalClick(event) {
+    if (!featureModal) return;
+
+    if (event.target.closest('[data-feature-dismiss]')) {
+        closeFeatureModal();
+        return;
+    }
+
+    const clearButton = event.target.closest('[data-selector-clear]');
+    if (clearButton && featureModal.contains(clearButton)) {
+        handleSelectorClearClick(clearButton);
+        return;
+    }
+
+    if (event.target.closest('[data-feature-save]')) {
+        handleFeatureModalSave();
+    }
+}
+
+const PROTECTION_PRIORITY_GROUPS = [
+    {
+        key: 'critical',
+        eyebrow: 'PRIORITY 01',
+        title: 'Critical safeguards',
+        description: 'Protect access, administrator privileges, and destructive actions first.'
+    },
+    {
+        key: 'high',
+        eyebrow: 'PRIORITY 02',
+        title: 'High-risk abuse controls',
+        description: 'Control raids, mass mentions, suspicious links, and high-impact moderation actions.'
+    },
+    {
+        key: 'standard',
+        eyebrow: 'PRIORITY 03',
+        title: 'Server hygiene',
+        description: 'Monitor routine configuration changes before they become disruptive.'
+    }
+];
+
+function isProtectionDefinitionEnabled(definition, type) {
+    if (!definition || !protectionState) return false;
+    return type === 'instant'
+        ? Boolean(protectionState[definition.key])
+        : definition.enabledKey ? protectionState[definition.enabledKey] !== false : true;
+}
+
+function renderProtectionPriorityGroup(group, globalActive) {
+    const cards = [
+        ...PROTECTION_INSTANT_FIELDS
+            .filter((definition) => (definition.priority || 'standard') === group.key)
+            .map((definition) => ({ definition, type: 'instant' })),
+        ...PROTECTION_LIMIT_FIELDS
+            .filter((definition) => !definition.secondaryTo && (definition.priority || 'standard') === group.key)
+            .map((definition) => ({ definition, type: 'limit' }))
+    ];
+    const enabledCount = cards.filter(({ definition, type }) => isProtectionDefinitionEnabled(definition, type)).length;
+    const primaryCards = cards.filter(({ definition }) => !definition.textGuard);
+    const textGuardCards = cards.filter(({ definition }) => definition.textGuard);
+
+    return `
+        <section class="protection-priority-group protection-priority-group--${group.key}${globalActive ? '' : ' is-paused'}">
+            <header class="protection-priority-group__header">
+                <div>
+                    <span class="protection-priority-group__eyebrow">${group.eyebrow}</span>
+                    <h3>${group.title}</h3>
+                    <p>${group.description}</p>
+                </div>
+                <span class="protection-priority-group__count">${enabledCount}/${cards.length} ${globalActive ? 'active' : 'configured'}</span>
+            </header>
+            <div class="protection-limit-list protection-limit-list--priority">
+                ${primaryCards.map(({ definition, type }) => type === 'instant' ? renderProtectionInstantCard(definition) : renderProtectionLimit(definition)).join('')}
+            </div>
+            ${textGuardCards.length ? `<section class="protection-text-guard"><header><span>TEXT GUARD</span><div><h4>Message spam controls</h4><p>These safeguards inspect member messages only. Anti-link remains separate.</p></div></header><div class="protection-limit-list protection-limit-list--priority">${textGuardCards.map(({ definition, type }) => type === 'instant' ? renderProtectionInstantCard(definition) : renderProtectionLimit(definition)).join('')}</div></section>` : ''}
+        </section>
     `;
 }
 
@@ -4918,84 +7342,24 @@ function renderProtectionSettings() {
         return;
     }
 
-    const actionOptionsMarkup = PROTECTION_ACTION_OPTIONS.map((option) => `
-        <option value="${option.value}" ${protectionState.action === option.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>
-    `).join('');
-
-    const activeAction = PROTECTION_ACTION_OPTIONS.find((option) => option.value === protectionState.action);
-    const actionDescription = activeAction?.description || '';
-    const actionLabel = activeAction?.label || 'No automatic action';
-
-    const [primaryToggle, ...secondaryToggles] = PROTECTION_BOOLEAN_FIELDS;
-
-    const secondaryEnabled = secondaryToggles.filter((definition) => Boolean(protectionState[definition.key])).length;
-    const limitValues = PROTECTION_LIMIT_FIELDS.map((definition) => sanitizeProtectionLimitValue(protectionState[definition.key], PROTECTION_DEFAULT_STATE[definition.key]));
-    const averageLimit = Math.round(limitValues.reduce((sum, value) => sum + value, 0) / Math.max(1, limitValues.length));
-    const strictness = describeLimitStrictness(averageLimit);
+    const [primaryToggle] = PROTECTION_BOOLEAN_FIELDS;
+    const isActive = Boolean(protectionState.toggle);
+    const allFeatures = [...PROTECTION_INSTANT_FIELDS.map((definition) => ({ definition, type: 'instant' })), ...PROTECTION_LIMIT_FIELDS.filter((definition) => !definition.secondaryTo).map((definition) => ({ definition, type: 'limit' }))];
+    const enabledCount = allFeatures.filter(({ definition, type }) => isProtectionDefinitionEnabled(definition, type)).length;
 
     protectionGrid.innerHTML = `
-        <section class="protection-hero ${protectionState.toggle ? 'is-active' : 'is-paused'}">
-            <div class="protection-hero__glow" aria-hidden="true"></div>
-            <div class="protection-hero__content">
-                <span class="protection-hero__badge">Protection suite</span>
-                <h2 class="protection-hero__title">${escapeHtml(protectionState.toggle ? 'Live shields are active' : 'Protections are currently paused')}</h2>
-                <p class="protection-hero__description">${escapeHtml(protectionState.toggle ? 'Your automated guardrails are monitoring key moderation events in real time.' : 'Switch protections back on to resume automated guardrails across moderation events.')}</p>
-                <div class="protection-hero__metrics">
-                    <div class="protection-metric">
-                        <span class="protection-metric__value">${secondaryEnabled}/${secondaryToggles.length}</span>
-                        <span class="protection-metric__label">Shields enabled</span>
-                    </div>
-                    <div class="protection-metric">
-                        <span class="protection-metric__value">${escapeHtml(actionLabel)}</span>
-                        <span class="protection-metric__label">Automatic action</span>
-                    </div>
-                    <div class="protection-metric">
-                        <span class="protection-metric__value">${averageLimit}</span>
-                        <span class="protection-metric__label">${escapeHtml(strictness)} limit profile</span>
-                    </div>
+        <div class="protection-bar ${isActive ? 'is-active' : 'is-paused'}">
+            <div class="protection-bar__text">
+                <span class="protection-bar__status-dot" aria-hidden="true"></span>
+                <div>
+                    <h3 class="protection-bar__title">${escapeHtml(isActive ? 'Protections are active' : 'Protections are paused')}</h3>
+                    <p class="protection-bar__hint">${enabledCount}/${allFeatures.length} safeguards are ready. Configure the highest-risk controls first, then work downward.</p>
                 </div>
             </div>
-            <div class="protection-hero__actions">
-                <div class="protection-hero__toggle">
-                    ${renderProtectionToggle(primaryToggle, { variant: 'hero', showHint: false })}
-                    ${primaryToggle?.hint ? `<span class="protection-hero__hint">${escapeHtml(primaryToggle.hint)}</span>` : ''}
-                </div>
-                <label class="protection-hero__select">
-                    <span class="protection-select__label">When a limit is reached</span>
-                    <div class="protection-select protection-select--hero">
-                        <select data-protection-action>
-                            ${actionOptionsMarkup}
-                        </select>
-                    </div>
-                    <span class="protection-select__hint">${escapeHtml(actionDescription)}</span>
-                </label>
-            </div>
-        </section>
-        <div class="protection-panels">
-            <article class="protection-panel">
-                <header class="protection-panel__header">
-                    <span class="protection-panel__icon" aria-hidden="true">🛡️</span>
-                    <div>
-                        <h3 class="protection-panel__title">Additional shields</h3>
-                        <p class="protection-panel__subtitle">Toggle specific guards to block suspicious behaviour before it spreads.</p>
-                    </div>
-                </header>
-                <div class="protection-toggle-list">
-                    ${secondaryToggles.map((definition) => renderProtectionToggle(definition, { variant: 'tile', showHint: true })).join('')}
-                </div>
-            </article>
-            <article class="protection-panel">
-                <header class="protection-panel__header">
-                    <span class="protection-panel__icon" aria-hidden="true">📊</span>
-                    <div>
-                        <h3 class="protection-panel__title">Threshold limits</h3>
-                        <p class="protection-panel__subtitle">Set how many actions are allowed before the automatic response fires.</p>
-                    </div>
-                </header>
-                <div class="protection-limit-list">
-                    ${PROTECTION_LIMIT_FIELDS.map((definition) => renderProtectionLimit(definition)).join('')}
-                </div>
-            </article>
+            ${renderProtectionToggle(primaryToggle, { variant: 'bar', showHint: false })}
+        </div>
+        <div class="protection-priority-groups">
+            ${PROTECTION_PRIORITY_GROUPS.map((group) => renderProtectionPriorityGroup(group, isActive)).join('')}
         </div>
     `;
 }
@@ -5018,23 +7382,55 @@ function handleProtectionClick(event) {
         return;
     }
 
-    const limitButton = event.target.closest('[data-limit-action]');
-    if (limitButton && protectionGrid.contains(limitButton)) {
-        const { limitKey } = limitButton.dataset;
-        const delta = Number(limitButton.dataset.limitAction);
-        if (!limitKey || Number.isNaN(delta)) return;
+    const manageButton = event.target.closest('[data-feature-manage]');
+    if (manageButton && protectionGrid.contains(manageButton)) {
+        const { featureManage } = manageButton.dataset;
+        if (featureManage) {
+            openFeatureModal(featureManage);
+        }
+        return;
+    }
 
-        const current = sanitizeProtectionLimitValue(protectionState[limitKey], PROTECTION_DEFAULT_STATE[limitKey]);
-        const next = Math.min(PROTECTION_LIMIT_MAX, Math.max(PROTECTION_LIMIT_MIN, current + delta));
-        if (next !== current) {
+    const limitToggle = event.target.closest('[data-limit-toggle]');
+    if (limitToggle && protectionGrid.contains(limitToggle)) {
+        const { limitToggle: enabledKey } = limitToggle.dataset;
+        if (enabledKey) {
             protectionState = {
                 ...protectionState,
-                [limitKey]: next
+                [enabledKey]: !Boolean(protectionState[enabledKey])
             };
             setProtectionFeedback('', 'neutral');
             renderProtectionSettings();
             refreshChangeBar();
         }
+        return;
+    }
+
+    const instantToggle = event.target.closest('[data-instant-toggle]');
+    if (instantToggle && protectionGrid.contains(instantToggle)) {
+        const { instantToggle: instantKey } = instantToggle.dataset;
+        if (instantKey) {
+            protectionState = {
+                ...protectionState,
+                [instantKey]: !Boolean(protectionState[instantKey])
+            };
+            setProtectionFeedback('', 'neutral');
+            renderProtectionSettings();
+            refreshChangeBar();
+        }
+        return;
+    }
+
+    const instantManage = event.target.closest('[data-instant-manage]');
+    if (instantManage && protectionGrid.contains(instantManage)) {
+        const { instantManage: instantKey } = instantManage.dataset;
+        if (instantKey) {
+            const definition = PROTECTION_INSTANT_FIELDS.find((entry) => entry.key === instantKey);
+            if (definition) {
+                openFeatureModal(instantKey, { instant: true });
+            }
+        }
+        return;
     }
 }
 
@@ -5117,6 +7513,7 @@ function renderChannelSelector(command) {
     const selected = new Set(command.channels || []);
     const categories = guildResources.categories || [];
     const channels = guildResources.channels || [];
+    const knownChannelIds = new Set(channels.map((channel) => channel.id));
 
     const grouped = new Map();
     grouped.set('uncategorized', []);
@@ -5174,7 +7571,27 @@ function renderChannelSelector(command) {
         </div>
     ` : '';
 
-    const groupsCombined = [categoryMarkup, uncategorizedMarkup].filter(Boolean).join('');
+    const missingSelectedChannels = Array.from(selected)
+        .filter((channelId) => !knownChannelIds.has(channelId));
+
+    const missingSelectedMarkup = missingSelectedChannels.length ? `
+        <div class="multi-selector__group" data-category="unavailable" data-category-name="unavailable channels">
+            <div class="multi-selector__group-header">
+                <h4 class="multi-selector__group-title">Unavailable channels</h4>
+                <span class="command-hint">${missingSelectedChannels.length} saved channel${missingSelectedChannels.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="multi-selector__options">
+                ${missingSelectedChannels.map((channelId) => `
+                    <label class="multi-selector__option" data-option data-name="Unknown channel" data-search="unknown channel ${escapeHtml(channelId)}" data-parent="unavailable">
+                        <input type="checkbox" data-channel-id="${escapeHtml(channelId)}" data-parent-id="unavailable" checked>
+                        <span>#Unknown channel (${escapeHtml(channelId)})</span>
+                    </label>
+                `).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    const groupsCombined = [categoryMarkup, uncategorizedMarkup, missingSelectedMarkup].filter(Boolean).join('');
 
     const emptyHint = !groupsCombined
         ? '<div class="command-hint">No channels were fetched for this guild. Ensure the bot is online and has permissions.</div>'
@@ -5183,12 +7600,16 @@ function renderChannelSelector(command) {
     return `
         <div class="command-field" data-field-wrapper="channels">
             <label>Allowed channels</label>
-            <div class="multi-selector" data-selector="channels" data-command="${command.name}">
-                <div class="multi-selector__header">
+            <div class="multi-selector command-editor-selector" data-selector="channels" data-command="${command.name}">
+                <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
+                    <span data-command-selector-summary>${selected.size ? `${selected.size} channel${selected.size === 1 ? '' : 's'} selected` : 'All channels'}</span>
+                    <span aria-hidden="true">⌄</span>
+                </button>
+                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    <div class="multi-selector__header">
                     <input type="text" class="multi-selector__search" data-selector-search placeholder="Search channels">
                     <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
-                </div>
-                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    </div>
                     ${emptyHint}
                 </div>
             </div>
@@ -5200,6 +7621,7 @@ function renderChannelSelector(command) {
 function renderRoleSelector(command) {
     const selected = new Set(command.roles || []);
     const roles = guildResources.roles || [];
+    const knownRoleIds = new Set(roles.map((role) => role.id));
 
     const options = roles.map((role) => {
         const color = role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99a1ba';
@@ -5211,19 +7633,34 @@ function renderRoleSelector(command) {
         `;
     }).join('');
 
-    const listMarkup = roles.length
-        ? `<div class="multi-selector__options" data-selector-options>${options}</div>`
+    const missingSelectedRoles = Array.from(selected)
+        .filter((roleId) => !knownRoleIds.has(roleId));
+
+    const missingOptions = missingSelectedRoles.map((roleId) => `
+        <label class="multi-selector__option" data-option data-name="Unknown role" data-search="unknown role ${escapeHtml(roleId)}">
+            <input type="checkbox" data-role-id="${escapeHtml(roleId)}" checked>
+            <span class="role-swatch" style="color:#99a1ba">Unknown role (${escapeHtml(roleId)})</span>
+        </label>
+    `).join('');
+
+    const allOptions = `${options}${missingOptions}`;
+    const listMarkup = allOptions
+        ? `<div class="multi-selector__options" data-selector-options>${allOptions}</div>`
         : '<div class="command-hint">No roles found or the bot lacks permission to view roles.</div>';
 
     return `
         <div class="command-field" data-field-wrapper="roles">
             <label>Allowed roles</label>
-            <div class="multi-selector" data-selector="roles" data-command="${command.name}">
-                <div class="multi-selector__header">
+            <div class="multi-selector command-editor-selector" data-selector="roles" data-command="${command.name}">
+                <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
+                    <span data-command-selector-summary>${selected.size ? `${selected.size} role${selected.size === 1 ? '' : 's'} selected` : 'All roles'}</span>
+                    <span aria-hidden="true">⌄</span>
+                </button>
+                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    <div class="multi-selector__header">
                     <input type="text" class="multi-selector__search" data-selector-search placeholder="Search roles">
                     <button type="button" class="multi-selector__clear" data-selector-clear>Clear</button>
-                </div>
-                <div class="multi-selector__list" data-selector-list aria-hidden="true">
+                    </div>
                     ${listMarkup}
                 </div>
             </div>
@@ -5254,7 +7691,7 @@ function renderAliasManager(command) {
     `;
 }
 
-function renderCommandCard(command) {
+function renderCommandEditorFields(command) {
     const supports = command.supports || {};
     const fields = [];
 
@@ -5290,34 +7727,105 @@ function renderCommandCard(command) {
         ));
     }
 
-    const fieldMarkup = fields.length
+    return fields.length
         ? `<div class="command-grid ${fields.length > 1 ? 'two-columns' : ''}">${fields.join('')}</div>`
         : '<div class="command-hint">This command has no editable restrictions.</div>';
+}
+
+function renderCommandCard(command) {
+    const channelCount = Array.isArray(command.channels) ? command.channels.length : 0;
+    const roleCount = Array.isArray(command.roles) ? command.roles.length : 0;
+    const aliasCount = Array.isArray(command.aliases) ? command.aliases.length : 0;
+    const supports = command.supports || {};
+    const details = [];
+    if (supports.channels) details.push(`<span class="command-card__detail"># ${channelCount ? `${channelCount} channel${channelCount === 1 ? '' : 's'}` : 'All channels'}</span>`);
+    if (supports.roles) details.push(`<span class="command-card__detail">◈ ${roleCount ? `${roleCount} role${roleCount === 1 ? '' : 's'}` : 'All roles'}</span>`);
+    if (supports.aliases && aliasCount) details.push(`<span class="command-card__detail">${aliasCount} alias${aliasCount === 1 ? '' : 'es'}</span>`);
 
     return `
     <article class="command-card" data-command="${command.name}" data-category="${escapeHtml(command.category || 'utility')}" data-enabled="${command.toggle}">
             <div class="command-card__header">
-                <div class="command-card__title">
-                    <h3>${escapeHtml(command.label)}</h3>
-                    <span class="command-status">${command.toggle ? 'Enabled' : 'Disabled'}</span>
+                <div class="command-card__identity">
+                    
+                    <div class="command-card__title">
+                        <div><h3>${escapeHtml(command.label)}</h3><span class="command-status">${command.toggle ? 'Enabled' : 'Disabled'}</span></div>
+                        <div class="command-card__details">${details.join('')}</div>
+                    </div>
                 </div>
                 <div class="command-card__actions">
-                    <button type="button" class="command-button" data-action="toggle">${command.toggle ? 'Disable' : 'Enable'}</button>
-                    <button type="button" class="command-button primary" data-action="edit">Edit</button>
-                </div>
-            </div>
-            <div class="command-collapse" data-collapse>
-                ${fieldMarkup}
-                <div class="command-footer">
-                    <span class="command-feedback" data-feedback></span>
-                    <div class="actions">
-                        <button type="button" class="command-button" data-action="cancel">Cancel</button>
-                        <button type="button" class="command-button primary" data-action="save">Save changes</button>
-                    </div>
+                    <button type="button" class="command-card__toggle ${command.toggle ? 'is-on' : ''}" data-action="toggle" role="switch" aria-checked="${command.toggle ? 'true' : 'false'}" aria-label="${command.toggle ? 'Disable' : 'Enable'} ${escapeHtml(command.label)}"><span></span></button>
+                    <button type="button" class="command-button command-button--edit" data-action="edit">Edit command</button>
                 </div>
             </div>
         </article>
     `;
+}
+
+function closeCommandEditor() {
+    if (!commandEditorModal) return;
+    commandEditorModal.remove();
+    commandEditorModal = null;
+}
+
+function openCommandEditor(commandName) {
+    const command = commandState.get(commandName);
+    if (!command) return;
+    closeCommandEditor();
+
+    commandEditorModal = document.createElement('div');
+    commandEditorModal.className = 'command-editor-backdrop';
+    commandEditorModal.innerHTML = `
+        <section class="command-editor-modal" role="dialog" aria-modal="true" aria-labelledby="command-editor-title" data-command-editor data-command="${escapeHtml(command.name)}">
+            <header class="command-editor-modal__header">
+                <div>
+                    <span class="command-editor-modal__eyebrow">COMMAND CONFIGURATION</span>
+                    <h2 id="command-editor-title">${escapeHtml(command.label)}</h2>
+                    <p>Set who can use this command and its optional shortcuts.</p>
+                </div>
+                <button type="button" class="command-editor-modal__close" data-action="close-editor" aria-label="Close editor">×</button>
+            </header>
+            <div class="command-editor-modal__body">
+                ${renderCommandEditorFields(command)}
+                <span class="command-feedback" data-feedback></span>
+            </div>
+            <footer class="command-editor-modal__footer">
+                <button type="button" class="command-button" data-action="cancel">Discard changes</button>
+                <button type="button" class="command-button primary" data-action="save">Save command</button>
+            </footer>
+        </section>`;
+    document.body.appendChild(commandEditorModal);
+    postRenderCommandEditor(commandEditorModal, command);
+    commandEditorModal.addEventListener('click', (event) => {
+        if (event.target === commandEditorModal) {
+            closeCommandEditor();
+            return;
+        }
+        handleUtilityCommandsClick(event);
+    });
+    commandEditorModal.addEventListener('change', handleSelectorChange);
+    commandEditorModal.addEventListener('input', handleSelectorSearch);
+    commandEditorModal.addEventListener('focusin', handleSelectorFocusIn);
+    commandEditorModal.addEventListener('focusout', handleSelectorFocusOut);
+    commandEditorModal.addEventListener('keydown', handleSelectorKeydown);
+    commandEditorModal.addEventListener('keydown', handleAliasKeydown);
+    commandEditorModal.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.target.closest('[data-selector]')) {
+            closeCommandEditor();
+        }
+    });
+    commandEditorModal.addEventListener('blur', handleAliasBlur, true);
+    commandEditorModal.querySelector('.command-editor-modal__close')?.focus();
+}
+
+function postRenderCommandEditor(scope, command) {
+    scope.querySelectorAll('[data-category-checkbox]').forEach((checkbox) => {
+        checkbox.indeterminate = checkbox.hasAttribute('data-indeterminate');
+        checkbox.removeAttribute('data-indeterminate');
+    });
+    const channelSelector = scope.querySelector('[data-selector="channels"]');
+    if (channelSelector) updateCategoryCheckboxes(channelSelector);
+    scope.querySelectorAll('[data-selector]').forEach(updateCommandSelectorSummary);
+    resetCommandForm(scope, command);
 }
 
 function setCommandCard(command) {
@@ -5445,6 +7953,7 @@ function hydrateWelcomeState(raw = {}) {
     const base = JSON.parse(JSON.stringify(WELCOME_DEFAULT_STATE));
 
     base.toggle = Boolean(raw.toggle);
+    base.mode = raw.mode === 'embed' ? 'embed' : 'image';
     if (typeof raw.channel === 'string' && raw.channel.trim().length) {
         base.channel = raw.channel.trim();
     } else {
@@ -5453,6 +7962,24 @@ function hydrateWelcomeState(raw = {}) {
 
     const message = raw.msg ?? raw.message ?? '';
     base.msg = typeof message === 'string' ? message : '';
+    const rawEmbed = raw.embed && typeof raw.embed === 'object' ? raw.embed : {};
+    base.embed = {
+        content: typeof rawEmbed.content === 'string' ? rawEmbed.content.slice(0, 2000) : '',
+        title: typeof rawEmbed.title === 'string' ? rawEmbed.title.slice(0, 256) : '',
+        description: typeof rawEmbed.description === 'string' ? rawEmbed.description.slice(0, 4096) : '',
+        color: normalizeHexColor(rawEmbed.color, base.embed.color),
+        authorName: typeof rawEmbed.authorName === 'string' ? rawEmbed.authorName.slice(0, 256) : '',
+        authorIcon: typeof rawEmbed.authorIcon === 'string' ? rawEmbed.authorIcon.slice(0, 2048) : '',
+        thumbnail: typeof rawEmbed.thumbnail === 'string' ? rawEmbed.thumbnail.slice(0, 2048) : '',
+        image: typeof rawEmbed.image === 'string' ? rawEmbed.image.slice(0, 2048) : '',
+        footerText: typeof rawEmbed.footerText === 'string' ? rawEmbed.footerText.slice(0, 2048) : '',
+        footerIcon: typeof rawEmbed.footerIcon === 'string' ? rawEmbed.footerIcon.slice(0, 2048) : '',
+        fields: Array.isArray(rawEmbed.fields) ? rawEmbed.fields.slice(0, 25).map((field) => ({
+            name: typeof field?.name === 'string' ? field.name.slice(0, 256) : '',
+            value: typeof field?.value === 'string' ? field.value.slice(0, 1024) : '',
+            inline: Boolean(field?.inline)
+        })) : []
+    };
 
     base.text = {
         text: typeof raw.text?.text === 'string' && raw.text.text.trim().length
@@ -5550,8 +8077,31 @@ function cloneLogModule(module = {}) {
         channel: module.channel ?? null,
         color: normalizeHexColor(module.color, LOGGING_COLOR_FALLBACK),
         description: module.description || '',
-        category: module.category || 'logging'
+        category: module.category || 'other'
     };
+}
+
+const LOG_CATEGORIES = [
+    { key: 'moderation', label: 'Moderation', icon: '⚔️', description: 'Bans, kicks, mutes, timeouts and prison actions' },
+    { key: 'members',    label: 'Members',    icon: '👥', description: 'Joins, leaves, role changes and nickname updates' },
+    { key: 'voice',      label: 'Voice',      icon: '🔊', description: 'Voice channel activity and moderator moves' },
+    { key: 'messages',   label: 'Messages',   icon: '💬', description: 'Deleted, edited and pinned message events' },
+    { key: 'channels',   label: 'Channels',   icon: '📁', description: 'Channel create, delete and update events' },
+    { key: 'roles',      label: 'Roles',      icon: '🏷️', description: 'Role creation, deletion and updates' },
+    { key: 'server',     label: 'Server',     icon: '⚙️', description: 'Webhooks, integrations, emojis, stickers, automod and shield' },
+    { key: 'other',      label: 'Other',      icon: '📋', description: 'Uncategorised logging modules' },
+];
+
+function getLogCategoryState(categoryKey) {
+    try {
+        const stored = sessionStorage.getItem('logCat_' + categoryKey);
+        if (stored === 'collapsed') return 'collapsed';
+    } catch (_) { /* ignore */ }
+    return 'expanded';
+}
+
+function setLogCategoryState(categoryKey, state) {
+    try { sessionStorage.setItem('logCat_' + categoryKey, state); } catch (_) { /* ignore */ }
 }
 
 function renderLoggingState() {
@@ -5561,13 +8111,56 @@ function renderLoggingState() {
         return;
     }
 
-    const markup = loggingOrder
+    // Group modules by category
+    const grouped = {};
+    loggingOrder
         .filter((name) => loggingState.has(name))
-        .map((name) => renderLogCard(loggingState.get(name)))
+        .forEach((name) => {
+            const mod = loggingState.get(name);
+            const cat = mod.category || 'other';
+            if (!grouped[cat]) grouped[cat] = [];
+            grouped[cat].push(mod);
+        });
+
+    const html = LOG_CATEGORIES
+        .filter((cat) => grouped[cat.key] && grouped[cat.key].length > 0)
+        .map((cat) => {
+            const modules = grouped[cat.key];
+            const enabledCount = modules.filter((m) => m.toggle).length;
+            const totalCount = modules.length;
+            const isCollapsed = getLogCategoryState(cat.key) === 'collapsed';
+            const cards = modules.map((m) => renderLogCard(m)).join('');
+
+            return `
+<section class="log-category ${isCollapsed ? 'log-category--collapsed' : ''}" data-category="${escapeHtml(cat.key)}">
+  <div class="log-category__header" data-category-toggle="${escapeHtml(cat.key)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+    <span class="log-category__icon">${cat.icon}</span>
+    <div class="log-category__meta">
+      <span class="log-category__name">${escapeHtml(cat.label)}</span>
+      <span class="log-category__desc">${escapeHtml(cat.description)}</span>
+    </div>
+    <span class="log-category__badge" data-category-badge="${escapeHtml(cat.key)}">${enabledCount}/${totalCount} enabled</span>
+    <span class="log-category__chevron">▾</span>
+  </div>
+  <div class="log-category__body">
+    ${cards}
+  </div>
+</section>`;
+        })
         .join('');
 
-    logSettingsContainer.innerHTML = markup;
+    logSettingsContainer.innerHTML = html;
     loggingOrder.forEach((name) => postRenderLogCard(name));
+}
+
+function refreshCategoryBadge(categoryKey) {
+    if (!logSettingsContainer) return;
+    const badge = logSettingsContainer.querySelector(`[data-category-badge="${categoryKey}"]`);
+    if (!badge) return;
+    const modules = loggingOrder
+        .filter((n) => loggingState.has(n) && (loggingState.get(n).category || 'other') === categoryKey);
+    const enabled = modules.filter((n) => loggingState.get(n).toggle).length;
+    badge.textContent = `${enabled}/${modules.length} enabled`;
 }
 
 function renderLoggingModules(modules = []) {
@@ -5600,16 +8193,17 @@ function updateLogCard(moduleName) {
     if (existing) {
         existing.outerHTML = markup;
     } else {
-        const index = loggingOrder.indexOf(moduleName);
-        const cards = logSettingsContainer.querySelectorAll('.log-card');
-        if (index >= 0 && index < cards.length) {
-            cards[index].insertAdjacentHTML('beforebegin', markup);
+        const categoryKey = module.category || 'other';
+        const catBody = logSettingsContainer.querySelector(`.log-category[data-category="${categoryKey}"] .log-category__body`);
+        if (catBody) {
+            catBody.insertAdjacentHTML('beforeend', markup);
         } else {
             logSettingsContainer.insertAdjacentHTML('beforeend', markup);
         }
     }
 
     postRenderLogCard(moduleName);
+    refreshCategoryBadge(module.category || 'other');
 }
 
 function updateLogCardColor(card, color) {
@@ -5633,6 +8227,15 @@ function postRenderLogCard(moduleName) {
     const module = loggingState.get(moduleName);
     const color = module ? module.color : LOGGING_COLOR_FALLBACK;
     updateLogCardColor(card, color);
+
+    const channelSelect = card.querySelector('[data-log-channel]');
+    if (channelSelect) {
+        enhanceSelectAsCombo(channelSelect, {
+            kind: 'channel',
+            placeholder: 'No channel selected',
+            searchPlaceholder: 'Search channels...'
+        });
+    }
 }
 
 function setLogFeedback(card, message, tone = 'neutral') {
@@ -5681,6 +8284,20 @@ function markLoggingDirty(moduleName) {
 
 function handleLoggingClick(event) {
     if (!logSettingsContainer) return;
+
+    // Category toggle
+    const toggleHeader = event.target.closest('[data-category-toggle]');
+    if (toggleHeader && logSettingsContainer.contains(toggleHeader)) {
+        const categoryKey = toggleHeader.dataset.categoryToggle;
+        const section = logSettingsContainer.querySelector(`.log-category[data-category="${categoryKey}"]`);
+        if (section) {
+            const isCollapsed = section.classList.toggle('log-category--collapsed');
+            toggleHeader.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+            setLogCategoryState(categoryKey, isCollapsed ? 'collapsed' : 'expanded');
+        }
+        return;
+    }
+
     const button = event.target.closest('[data-log-action]');
     if (!button || !logSettingsContainer.contains(button)) return;
 
@@ -5699,6 +8316,7 @@ function handleLogToggle(moduleName) {
     module.toggle = !module.toggle;
     updateLogCard(moduleName);
     markLoggingDirty(moduleName);
+    refreshCategoryBadge(module.category || 'other');
 }
 
 function handleLogChange(event) {
@@ -5889,11 +8507,52 @@ function updateWelcomeUploadName() {
     }
 }
 
+function replaceWelcomePreviewAliases(value = '') {
+    return String(value || '')
+        .replaceAll('[user]', '@New member').replaceAll('[username]', 'New member')
+        .replaceAll('[inviter]', '@Inviter').replaceAll('[invitername]', 'Inviter')
+        .replaceAll('[servername]', guildName?.textContent || 'Your server')
+        .replaceAll('[membercount]', '1,024').replaceAll('[invitecode]', 'welcome')
+        .replaceAll('[guildicon]', 'https://cdn.discordapp.com/icons/server-icon.png')
+        .replaceAll('[guildbanner]', 'https://cdn.discordapp.com/banners/server-banner.png')
+        .replaceAll('[useravatar]', 'https://cdn.discordapp.com/avatars/member-avatar.png');
+}
+
+function renderWelcomeEmbedEditor() {
+    if (!welcomeEmbedEditor || !welcomeState) return;
+    const embed = welcomeState.embed;
+    const fields = embed.fields || [];
+    welcomeEmbedEditor.hidden = welcomeState.mode !== 'embed';
+    welcomeEmbedEditor.innerHTML = `
+        <div class="welcome-embed-designer__head"><div><span class="welcome-eyebrow">RICH WELCOME BUILDER</span><h3>Discord embed message</h3><p>Every text field supports the welcome aliases shown below.</p></div><span class="welcome-embed-count">${fields.length}/25 fields</span></div>
+        <div class="welcome-embed-layout"><section class="welcome-embed-controls">
+            <div class="welcome-embed-section"><h4>Message content</h4><label>Optional text above the embed<textarea rows="3" data-welcome-embed-field="content">${escapeHtml(embed.content)}</textarea></label></div>
+            <div class="welcome-embed-section welcome-embed-section--grid"><h4>Embed basics</h4><label class="welcome-embed-control--wide">Title<input data-welcome-embed-field="title" value="${escapeHtml(embed.title)}" placeholder="Welcome to [servername]"></label><label class="welcome-embed-control--wide">Description<textarea rows="5" data-welcome-embed-field="description" placeholder="Say hello to [user]!">${escapeHtml(embed.description)}</textarea></label><label>Accent color<input type="color" data-welcome-embed-field="color" value="${escapeHtml(embed.color)}"></label><label>Thumbnail URL<div class="welcome-url-upload"><input data-welcome-embed-field="thumbnail" value="${escapeHtml(embed.thumbnail)}" placeholder="https://..."><button type="button" data-welcome-embed-upload="thumbnail">Upload</button><input hidden type="file" accept="image/*" data-welcome-embed-upload-input="thumbnail"></div></label><label class="welcome-embed-control--wide">Image URL<div class="welcome-url-upload"><input data-welcome-embed-field="image" value="${escapeHtml(embed.image)}" placeholder="https://..."><button type="button" data-welcome-embed-upload="image">Upload</button><input hidden type="file" accept="image/*" data-welcome-embed-upload-input="image"></div></label></div>
+            <div class="welcome-embed-section welcome-embed-section--grid"><h4>Author & footer</h4><label>Author name<input data-welcome-embed-field="authorName" value="${escapeHtml(embed.authorName)}"></label><label>Author icon URL<div class="welcome-url-upload"><input data-welcome-embed-field="authorIcon" value="${escapeHtml(embed.authorIcon)}" placeholder="https://..."><button type="button" data-welcome-embed-upload="authorIcon">Upload</button><input hidden type="file" accept="image/*" data-welcome-embed-upload-input="authorIcon"></div></label><label>Footer text<input data-welcome-embed-field="footerText" value="${escapeHtml(embed.footerText)}"></label><label>Footer icon URL<div class="welcome-url-upload"><input data-welcome-embed-field="footerIcon" value="${escapeHtml(embed.footerIcon)}" placeholder="https://..."><button type="button" data-welcome-embed-upload="footerIcon">Upload</button><input hidden type="file" accept="image/*" data-welcome-embed-upload-input="footerIcon"></div></label></div>
+            <div class="welcome-embed-section"><div class="welcome-embed-section__heading"><h4>Embed fields</h4><button type="button" class="command-button" data-welcome-embed-action="add-field" ${fields.length >= 25 ? 'disabled' : ''}>+ Add field</button></div>${fields.length ? `<div class="welcome-embed-fields">${fields.map((field, index) => `<div class="welcome-embed-field"><label>Name<input data-welcome-embed-field="field-name" data-field-index="${index}" value="${escapeHtml(field.name)}"></label><label>Value<textarea rows="2" data-welcome-embed-field="field-value" data-field-index="${index}">${escapeHtml(field.value)}</textarea></label><label class="welcome-embed-inline"><input type="checkbox" data-welcome-embed-field="field-inline" data-field-index="${index}" ${field.inline ? 'checked' : ''}> Inline</label><button type="button" class="welcome-embed-field__remove" data-welcome-embed-action="remove-field" data-field-index="${index}" aria-label="Remove field">×</button></div>`).join('')}</div>` : '<p class="command-hint">Add fields when you need structured welcome information.</p>'}</div>
+            <div class="welcome-aliases"><b>Aliases</b><span>[user]</span><span>[username]</span><span>[servername]</span><span>[membercount]</span><span>[inviter]</span><span>[invitername]</span><span>[invitecode]</span><span>[guildicon]</span><span>[guildbanner]</span><span>[useravatar]</span></div>
+        </section><aside class="welcome-discord-preview"><div class="welcome-discord-preview__top"><span class="welcome-discord-preview__avatar">V</span><div><b>${escapeHtml(guildName?.textContent || 'Vice Store')}</b><small>Today at 12:00</small></div></div>${embed.content ? `<p class="welcome-discord-preview__content">${escapeHtml(replaceWelcomePreviewAliases(embed.content))}</p>` : ''}<div class="welcome-discord-embed" style="--welcome-embed-color:${escapeHtml(embed.color)}">${embed.authorName ? `<div class="welcome-discord-embed__author">${escapeHtml(replaceWelcomePreviewAliases(embed.authorName))}</div>` : ''}${embed.title ? `<h4>${escapeHtml(replaceWelcomePreviewAliases(embed.title))}</h4>` : ''}${embed.description ? `<p>${escapeHtml(replaceWelcomePreviewAliases(embed.description))}</p>` : ''}${fields.filter((field) => field.name || field.value).map((field) => `<div class="welcome-discord-preview__field ${field.inline ? 'is-inline' : ''}"><b>${escapeHtml(replaceWelcomePreviewAliases(field.name) || '\u200b')}</b><span>${escapeHtml(replaceWelcomePreviewAliases(field.value) || '\u200b')}</span></div>`).join('')}${embed.image ? `<img class="welcome-discord-embed__image" src="${escapeHtml(embed.image)}" alt="">` : ''}${embed.footerText ? `<small>${escapeHtml(replaceWelcomePreviewAliases(embed.footerText))}</small>` : ''}</div></aside></div>`;
+}
+
+function renderWelcomeModeUI() {
+    if (!welcomeState) return;
+    const imageMode = welcomeState.mode !== 'embed';
+    welcomeImageEditor?.toggleAttribute('hidden', !imageMode);
+    welcomeMessageCard?.toggleAttribute('hidden', !imageMode);
+    welcomeModePicker?.querySelectorAll('[data-welcome-mode]').forEach((button) => button.classList.toggle('is-active', button.dataset.welcomeMode === welcomeState.mode));
+    renderWelcomeEmbedEditor();
+}
+
 function renderWelcomeFormFields() {
     if (!welcomeState) return;
     updateWelcomeToggleUI();
     if (welcomeChannelSelect) {
         welcomeChannelSelect.innerHTML = renderLogChannelOptions(welcomeState.channel || '');
+        enhanceSelectAsCombo(welcomeChannelSelect, {
+            kind: 'channel',
+            placeholder: 'No channel selected',
+            searchPlaceholder: 'Search channels...'
+        });
     }
     if (welcomeTitleInput) {
         welcomeTitleInput.value = welcomeState.text?.text ?? '';
@@ -5908,6 +8567,7 @@ function renderWelcomeFormFields() {
         welcomeMessageInput.value = welcomeState.msg ?? '';
     }
     updateWelcomeUploadName();
+    renderWelcomeModeUI();
 }
 
 function fitWelcomeDimensions(
@@ -6240,8 +8900,10 @@ function buildWelcomePayload() {
     const state = hydrateWelcomeState(welcomeState);
     return {
         toggle: state.toggle,
+        mode: state.mode,
         channel: state.channel,
         msg: state.msg,
+        embed: state.embed,
         text: state.text,
         user: state.user,
         avatar: state.avatar,
@@ -6324,6 +8986,77 @@ function handleWelcomeMessageInput(event) {
     if (!welcomeState) return;
     welcomeState.msg = event.target.value;
     markWelcomeDirty();
+}
+
+function handleWelcomeModeChange(mode) {
+    if (!welcomeState || !['image', 'embed'].includes(mode) || welcomeState.mode === mode) return;
+    welcomeState.mode = mode;
+    renderWelcomeModeUI();
+    markWelcomeDirty();
+}
+
+function handleWelcomeEmbedInput(event) {
+    if (!welcomeState) return;
+    const input = event.target.closest('[data-welcome-embed-field]');
+    if (!input) return;
+    const key = input.dataset.welcomeEmbedField;
+    const index = Number(input.dataset.fieldIndex);
+    if (key === 'field-name' && Number.isInteger(index)) welcomeState.embed.fields[index].name = input.value.slice(0, 256);
+    else if (key === 'field-value' && Number.isInteger(index)) welcomeState.embed.fields[index].value = input.value.slice(0, 1024);
+    else if (key === 'field-inline' && Number.isInteger(index)) welcomeState.embed.fields[index].inline = input.checked;
+    else if (Object.prototype.hasOwnProperty.call(welcomeState.embed, key)) welcomeState.embed[key] = key === 'color' ? normalizeHexColor(input.value, welcomeState.embed.color) : input.value;
+    else return;
+    markWelcomeDirty();
+}
+
+function handleWelcomeEmbedAction(action, index) {
+    if (!welcomeState) return;
+    if (action === 'add-field' && welcomeState.embed.fields.length < 25) {
+        welcomeState.embed.fields.push({ name: '', value: '', inline: false });
+    } else if (action === 'remove-field' && Number.isInteger(index)) {
+        welcomeState.embed.fields.splice(index, 1);
+    } else return;
+    markWelcomeDirty();
+    renderWelcomeEmbedEditor();
+}
+
+function handleWelcomeEmbedUpload(input) {
+    const file = input.files?.[0];
+    const field = input.dataset.welcomeEmbedUploadInput;
+    if (!file || !field || !welcomeState?.embed) return;
+    if (file.size > WELCOME_UPLOAD_MAX_SIZE) {
+        setWelcomeFeedback('Image is too large. Please choose a file under 8 MB.', 'error');
+        input.value = '';
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('image', file);
+    setWelcomeFeedback(`Uploading ${file.name}…`);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', WELCOME_UPLOAD_ENDPOINT);
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState !== XMLHttpRequest.DONE) return;
+        try {
+            if (xhr.status < 200 || xhr.status >= 300) throw new Error('Upload failed.');
+            const url = JSON.parse(xhr.responseText)?.data?.url;
+            if (!url) throw new Error('Upload response missing URL.');
+            welcomeState.embed[field] = url;
+            markWelcomeDirty();
+            renderWelcomeEmbedEditor();
+            setWelcomeFeedback('Image uploaded. Save changes to publish it.', 'success');
+        } catch (error) {
+            console.error(error);
+            setWelcomeFeedback('Upload failed. Please try again.', 'error');
+        } finally {
+            input.value = '';
+        }
+    };
+    xhr.onerror = () => {
+        input.value = '';
+        setWelcomeFeedback('Upload failed. Please check your connection.', 'error');
+    };
+    xhr.send(formData);
 }
 
 function handleWelcomeUpload(event) {
@@ -6447,6 +9180,31 @@ function handleWelcomeResetLayout() {
     resetWelcomeChanges();
 }
 
+function handleWelcomeCenterText() {
+    if (!welcomeCanvas || !welcomeState || !welcomeObjects.username || !welcomeObjects.heading) return;
+    const width = welcomeCanvas.getWidth();
+    const height = welcomeCanvas.getHeight();
+    const username = welcomeObjects.username;
+    const heading = welcomeObjects.heading;
+    const usernameWidth = username.getScaledWidth();
+    const headingWidth = heading.getScaledWidth();
+    const usernameHeight = username.getScaledHeight();
+    const headingHeight = heading.getScaledHeight();
+    const centerX = (objectWidth) => Math.max(0, (width - objectWidth) / 2);
+
+    username.set({ left: centerX(usernameWidth), top: Math.max(0, height * 0.38 - usernameHeight / 2) });
+    heading.set({ left: centerX(headingWidth), top: Math.min(height - headingHeight, height * 0.62 - headingHeight / 2) });
+    username.setCoords();
+    heading.setCoords();
+    welcomeState.user.x = Math.round(username.left);
+    welcomeState.user.y = Math.round(username.top);
+    welcomeState.text.x = Math.round(heading.left);
+    welcomeState.text.y = Math.round(heading.top);
+    welcomeCanvas.renderAll();
+    markWelcomeDirty();
+    setWelcomeFeedback('Username and heading centered on the current image.', 'success');
+}
+
 function handleWelcomeUploadTrigger(event) {
     event.preventDefault();
     welcomeUploadInput?.click();
@@ -6481,6 +9239,20 @@ function applyChannelSelection(selector, selectedIds = []) {
         search.value = '';
     });
     updateCategoryCheckboxes(selector);
+    updateAntilinkSelectionSummary(selector);
+}
+
+function applyCategorySelection(selector, selectedIds = []) {
+    const selected = new Set(selectedIds);
+    selector.querySelectorAll('input[data-category-id]').forEach((input) => {
+        input.checked = selected.has(input.dataset.categoryId);
+    });
+    selector.querySelectorAll('[data-selector-search]').forEach((search) => {
+        // eslint-disable-next-line no-param-reassign
+        search.value = '';
+    });
+    selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+    updateAntilinkSelectionSummary(selector);
 }
 
 function applyRoleSelection(selector, selectedIds = []) {
@@ -6493,6 +9265,70 @@ function applyRoleSelection(selector, selectedIds = []) {
         search.value = '';
     });
     selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
+    updateAntilinkSelectionSummary(selector);
+}
+function updateAntilinkSelectionSummary(selector) {
+    if (!selector || !featureModal || !featureModal.contains(selector)) return;
+    const summary = selector.querySelector('[data-antilink-selected]');
+    if (!summary) return;
+
+    const isRoleSelector = selector.dataset.selector === 'roles';
+    const isChannelSelector = selector.dataset.selector === 'channels';
+    const inputs = Array.from(selector.querySelectorAll(
+        isRoleSelector
+            ? 'input[data-role-id]:checked'
+            : isChannelSelector
+                ? 'input[data-channel-id]:checked'
+                : 'input[data-category-id]:checked'
+    ));
+    if (!inputs.length) {
+        const emptyLabel = isRoleSelector ? 'roles' : isChannelSelector ? 'channels' : 'categories';
+        summary.innerHTML = `<span class="selector-selected__empty">No ${emptyLabel} selected.</span>`;
+        return;
+    }
+
+    const names = inputs.map((input) => {
+        const option = input.closest('[data-option]');
+        const name = option?.dataset.name || '';
+        let prefix = '';
+        if (isChannelSelector) {
+            prefix = '#';
+        }
+        return `${prefix}${name || (input.dataset.channelId || input.dataset.roleId || input.dataset.categoryId || 'Unknown')}`;
+    });
+
+    const MAX_CHIPS = 6;
+    const chips = names.slice(0, MAX_CHIPS).map((name) => `<span class="selector-selected__chip">${escapeHtml(name)}</span>`).join('');
+    const extra = names.length - MAX_CHIPS;
+    const more = extra > 0 ? `<span class="selector-selected__chip selector-selected__chip--more">+${extra}</span>` : '';
+    const countLabel = `${names.length} selected`;
+
+    summary.innerHTML = `
+        <div class="selector-selected__chips">${chips}${more}</div>
+        <span class="selector-selected__count">${escapeHtml(countLabel)}</span>
+    `;
+}
+
+function updateCommandSelectorSummary(selector) {
+    if (!selector?.classList.contains('command-editor-selector')) return;
+    const summary = selector.querySelector('[data-command-selector-summary]');
+    if (!summary) return;
+    const selectorType = selector.dataset.selector;
+    const kind = selectorType === 'channels' ? 'channel' : selectorType === 'categories' ? 'category' : 'role';
+    const inputSelector = selectorType === 'channels'
+        ? 'input[data-channel-id]:checked'
+        : selectorType === 'categories'
+            ? 'input[data-category-id]:checked'
+            : 'input[data-role-id]:checked';
+    const checked = Array.from(selector.querySelectorAll(inputSelector));
+    if (!checked.length) {
+        summary.textContent = `No ${kind} restriction`;
+        return;
+    }
+    const firstOption = checked[0].closest('[data-option]');
+    const firstName = firstOption?.dataset.name || '';
+    const firstLabel = firstName ? `${kind === 'channel' ? '#' : ''}${firstName}` : `${checked.length} selected`;
+    summary.textContent = checked.length === 1 ? firstLabel : `${checked.length} selected · ${firstLabel}`;
 }
 
 function collectSelectedChannels(card) {
@@ -6500,6 +9336,15 @@ function collectSelectedChannels(card) {
     if (!selector) return [];
     const selected = Array.from(selector.querySelectorAll('input[data-channel-id]:checked'))
         .map((input) => input.dataset.channelId)
+        .filter(Boolean);
+    return Array.from(new Set(selected));
+}
+
+function collectSelectedCategories(card) {
+    const selector = card.querySelector('[data-selector="categories"]');
+    if (!selector) return [];
+    const selected = Array.from(selector.querySelectorAll('input[data-category-id]:checked'))
+        .map((input) => input.dataset.categoryId)
         .filter(Boolean);
     return Array.from(new Set(selected));
 }
@@ -6614,10 +9459,24 @@ function handleSelectorChange(event) {
         });
         target.indeterminate = false;
         updateCategoryCheckboxes(selector);
+        updateAntilinkSelectionSummary(selector);
+        updateCommandSelectorSummary(selector);
     } else if (target.matches('input[data-channel-id]')) {
         const selector = target.closest('[data-selector="channels"]');
         if (!selector) return;
         updateCategoryCheckboxes(selector);
+        updateAntilinkSelectionSummary(selector);
+        updateCommandSelectorSummary(selector);
+    } else if (target.matches('input[data-role-id]')) {
+        const selector = target.closest('[data-selector="roles"]');
+        if (!selector) return;
+        updateAntilinkSelectionSummary(selector);
+        updateCommandSelectorSummary(selector);
+    } else if (target.matches('input[data-category-id]')) {
+        const selector = target.closest('[data-selector="categories"]');
+        if (!selector) return;
+        updateAntilinkSelectionSummary(selector);
+        updateCommandSelectorSummary(selector);
     }
 }
 
@@ -6669,6 +9528,8 @@ function handleSelectorClearClick(button) {
     if (selector.dataset.selector === 'channels') {
         updateCategoryCheckboxes(selector);
     }
+    updateAntilinkSelectionSummary(selector);
+    updateCommandSelectorSummary(selector);
 }
 
 function handleSelectorFocusIn(event) {
@@ -6680,6 +9541,9 @@ function handleSelectorFocusIn(event) {
 function handleSelectorFocusOut(event) {
     const selector = event.target.closest('[data-selector]');
     if (!selector || !isElementInSelectorContainers(selector)) return;
+    // Keep floating command/protection pickers open while moving between
+    // search, option labels, and checkboxes. Outside clicks close them.
+    if (selector.classList.contains('command-editor-selector')) return;
     const next = event.relatedTarget;
     if (!next || !selector.contains(next)) {
         closeSelectorDropdown(selector);
@@ -6722,6 +9586,17 @@ function handleDocumentPointerDown(event) {
 
     const wasOpen = selector.classList.contains('multi-selector--open') || selector.classList.contains('role-dropdown--open');
     closeAllSelectors(selector);
+
+    if (event.target.closest('[data-command-selector-trigger]')) {
+        if (wasOpen) {
+            closeSelectorDropdown(selector);
+        } else {
+            openSelectorDropdown(selector);
+        }
+        const trigger = selector.querySelector('[data-command-selector-trigger]');
+        trigger?.setAttribute('aria-expanded', wasOpen ? 'false' : 'true');
+        return;
+    }
 
     if (triggeredViaRoleTrigger && wasOpen) {
         closeSelectorDropdown(selector);
@@ -6814,6 +9689,40 @@ function handleRoleOptionChange(event) {
     const option = input.closest('[data-role-option]');
     const roleId = option?.dataset.roleId || '';
     setRoleAssignment(roleKey, roleId, { focusTrigger: true });
+}
+
+function handleLevelingRoleSelectChange(event) {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches('[data-leveling-role-select]')) return;
+
+    const entryId = select.dataset.levelingEntry;
+    const rewards = Array.isArray(levelingRoleState?.rewards) ? [...levelingRoleState.rewards] : [];
+    const entryIndex = rewards.findIndex((candidate) => candidate.id === entryId);
+    if (entryIndex === -1) return;
+
+    const nextRoleId = select.value.trim() || null;
+    if (nextRoleId && rewards.some((reward, index) => index !== entryIndex && reward?.roleId === nextRoleId)) {
+        setLevelingFeedback('Each level reward must use a unique role.', 'error');
+        renderLevelingTable();
+        return;
+    }
+
+    rewards[entryIndex] = { ...rewards[entryIndex], roleId: nextRoleId };
+    rewards.sort(compareLevelRewardEntries);
+    levelingRoleState = {
+        toggle: Boolean(levelingRoleState?.toggle),
+        rewards
+    };
+
+    renderLevelingTable();
+    setLevelingFeedback('');
+    refreshChangeBar();
+}
+
+function handleRoleSettingsSelectChange(event) {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches('[data-role-setting-select]')) return;
+    setRoleAssignment(select.dataset.roleSettingSelect, select.value);
 }
 
 function handleRoleSettingsClick(event) {
@@ -6974,8 +9883,34 @@ async function saveProtectionChanges() {
         payload[key] = Boolean(protectionState[key]);
     });
 
-    PROTECTION_LIMIT_FIELDS.forEach(({ key }) => {
+    PROTECTION_LIMIT_FIELDS.forEach(({ key, logChannelKey, enabledKey, actionKey }) => {
         payload[key] = sanitizeProtectionLimitValue(protectionState[key], PROTECTION_DEFAULT_STATE[key]);
+        if (logChannelKey) {
+            payload[logChannelKey] = sanitizeSingleSnowflake(protectionState[logChannelKey]);
+        }
+        if (enabledKey) {
+            payload[enabledKey] = Boolean(protectionState[enabledKey]);
+        }
+        if (actionKey) {
+            payload[actionKey] = protectionState[actionKey];
+        }
+    });
+
+    PROTECTION_INSTANT_FIELDS.forEach(({ actionKey, logChannelKey }) => {
+        if (actionKey) {
+            payload[actionKey] = protectionState[actionKey];
+        }
+        if (logChannelKey) {
+            payload[logChannelKey] = sanitizeSingleSnowflake(protectionState[logChannelKey]);
+        }
+    });
+
+    PROTECTION_INSTANT_FIELDS.forEach((definition) => {
+        if (!definition.hasIgnoreList) return;
+        const { roles, channels, categories } = getIgnoreFieldKeys(definition.key);
+        payload[roles] = sanitizeSnowflakeList(protectionState[roles]);
+        payload[channels] = sanitizeSnowflakeList(protectionState[channels]);
+        payload[categories] = sanitizeSnowflakeList(protectionState[categories]);
     });
 
     try {
@@ -7309,17 +10244,18 @@ function toggleCommandCollapse(card, command) {
 
 function resetCommandForm(card, command) {
     if (!card || !command) return;
-    const collapse = card.querySelector('[data-collapse]');
-    if (!collapse) return;
+    const collapse = card.querySelector('[data-collapse]') || card;
 
     const channelSelector = collapse.querySelector('[data-selector="channels"]');
     if (channelSelector) {
         applyChannelSelection(channelSelector, command.channels || []);
+        updateCommandSelectorSummary(channelSelector);
     }
 
     const roleSelector = collapse.querySelector('[data-selector="roles"]');
     if (roleSelector) {
         applyRoleSelection(roleSelector, command.roles || []);
+        updateCommandSelectorSummary(roleSelector);
     }
 
     const aliasContainer = collapse.querySelector('[data-alias-container]');
@@ -7382,8 +10318,7 @@ async function handleCommandSave(commandName, card) {
     const command = commandState.get(commandName);
     if (!command || !card) return;
 
-    const collapse = card.querySelector('[data-collapse]');
-    if (!collapse) return;
+    const collapse = card.querySelector('[data-collapse]') || card;
 
     const payload = {};
     const supports = command.supports || {};
@@ -7420,21 +10355,7 @@ async function handleCommandSave(commandName, card) {
         if (response?.command) {
             commandState.set(commandName, response.command);
             setCommandCard(response.command);
-
-            const updatedCard = findCommandCard(commandName);
-            const feedback = updatedCard?.querySelector('[data-feedback]');
-            if (feedback) {
-                feedback.textContent = 'Changes saved.';
-                feedback.style.color = 'var(--success)';
-            }
-            const updatedCollapse = updatedCard?.querySelector('[data-collapse]');
-            if (updatedCollapse) {
-                updatedCollapse.classList.add('active');
-                const editButton = updatedCard.querySelector('button[data-action="edit"]');
-                if (editButton) {
-                    editButton.textContent = 'Close';
-                }
-            }
+            closeCommandEditor();
         }
     } catch (error) {
         console.error(error);
@@ -7465,9 +10386,9 @@ function handleUtilityCommandsClick(event) {
     if (!target) return;
 
     const card = target.closest('.command-card');
-    if (!card) return;
-
-    const commandName = card.dataset.command;
+    const editor = target.closest('[data-command-editor]');
+    const commandName = card?.dataset.command || editor?.dataset.command;
+    if (!commandName) return;
     const action = target.dataset.action;
 
     switch (action) {
@@ -7475,15 +10396,22 @@ function handleUtilityCommandsClick(event) {
             handleCommandToggle(commandName);
             break;
         case 'edit':
-            toggleCommandCollapse(card, commandState.get(commandName));
+            openCommandEditor(commandName);
             break;
         case 'cancel': {
             const command = commandState.get(commandName);
-            resetCommandForm(card, command);
+            if (editor) {
+                closeCommandEditor();
+            } else {
+                resetCommandForm(card, command);
+            }
             break;
         }
         case 'save':
-            handleCommandSave(commandName, card);
+            handleCommandSave(commandName, editor || card);
+            break;
+        case 'close-editor':
+            closeCommandEditor();
             break;
         default:
             break;
@@ -7752,6 +10680,7 @@ if (selectorContainers.length) {
 if (roleSettingsContainer) {
     roleSettingsContainer.addEventListener('click', handleRoleSettingsClick);
     roleSettingsContainer.addEventListener('change', handleRoleOptionChange);
+    roleSettingsContainer.addEventListener('change', handleRoleSettingsSelectChange);
     roleSettingsContainer.addEventListener('focusin', handleSelectorFocusIn);
     roleSettingsContainer.addEventListener('focusout', handleSelectorFocusOut);
     roleSettingsContainer.addEventListener('keydown', handleSelectorKeydown);
@@ -7766,6 +10695,50 @@ if (roleReasonsContainer) {
 if (embedPanel) {
     embedPanel.addEventListener('click', handleEmbedPanelClick);
 }
+
+function openApplicationPanelEmbedModal() {
+    if (!applicationPanelDraft) return;
+    ensureReplyEmbedModal();
+    replyEmbedModalPath = '__application-panel__';
+    replyEmbedDraft = normalizeReplyEmbed(applicationPanelDraft.embed || {});
+    renderReplyEmbedEditor();
+    const title = replyEmbedModalEl?.querySelector('.ticket-embed-modal__title');
+    const hint = replyEmbedModalEl?.querySelector('.ticket-embed-modal__hint');
+    if (title) title.textContent = 'Edit panel welcome embed';
+    if (hint) hint.textContent = 'Build the welcome message shown before members choose an application.';
+    replyEmbedModalEl?.removeAttribute('hidden');
+    document.body.classList.add('ticket-embed-modal-open');
+}
+
+if (applicationFormsPanel) { applicationFormsPanel.addEventListener('click', handleApplicationFormClick); applicationFormsPanel.addEventListener('click', handleApplicationMediaClick); applicationFormsPanel.addEventListener('click', handleApplicationEmbedFieldClick); applicationFormsPanel.addEventListener('input', handleApplicationFormInput); applicationFormsPanel.addEventListener('change', handleApplicationFormInput); applicationFormsPanel.addEventListener('change', (event) => { if (event.target.matches('[data-embed-upload-input]')) handleApplicationMediaUploadInput(event); }); applicationFormsPanel.addEventListener('click', (event) => { if (event.target.closest('[data-form-action="new"]')) setApplicationWorkspaceTab('forms'); const button = event.target.closest('[data-form-panel-edit]'); if (!button) return; const form = applicationFormsState.find((item) => item.id === button.dataset.formPanelEdit); if (form) { applicationFormDraft = JSON.parse(JSON.stringify(form)); setApplicationWorkspaceTab('forms'); renderApplicationFormsList(); renderApplicationFormEditor(); } }); }
+applicationFormsPanel?.addEventListener('click', async (event) => { if (event.target.closest('[data-panel-action="new"]')) { applicationPanelDraft = newApplicationPanel(); setApplicationWorkspaceTab('panels'); renderApplicationPanelEditor(); return; } });
+applicationFormsList?.addEventListener('click', async (event) => { const edit = event.target.closest('[data-form-list-edit]'); const remove = event.target.closest('[data-form-list-delete]'); if (edit) { const form = applicationFormsState.find((item) => item.id === edit.dataset.formListEdit); if (form) { applicationFormDraft = JSON.parse(JSON.stringify(form)); setApplicationWorkspaceTab('forms'); renderApplicationFormsList(); renderApplicationFormEditor(); } } if (remove) { event.stopPropagation(); if (!confirm('Delete this application form and its submissions?')) return; await fetchJSON(`/api/guild/${guildId}/application-forms/${remove.dataset.formListDelete}`, { method: 'DELETE' }); applicationFormDraft = null; await loadApplicationForms(); } });
+document.querySelector('[data-application-panels-list]')?.addEventListener('click', async (event) => { const edit = event.target.closest('[data-panel-edit]'); const remove = event.target.closest('[data-panel-delete]'); const publish = event.target.closest('[data-panel-publish]'); if (edit) { const panel = applicationPanelsState.find((item) => item.id === edit.dataset.panelEdit); applicationPanelDraft = panel ? JSON.parse(JSON.stringify(panel)) : null; renderApplicationPanelEditor(); } if (remove) { if (!confirm('Delete this application panel?')) return; await fetchJSON(`/api/guild/${guildId}/application-panels/${remove.dataset.panelDelete}`, { method: 'DELETE' }); applicationPanelDraft = null; await loadApplicationPanels(); } if (publish) { try { await fetchJSON(`/api/guild/${guildId}/application-panels/${publish.dataset.panelPublish}/publish`, { method: 'POST' }); alert('Application panel published or updated in Discord.'); await loadApplicationPanels(); } catch (error) { alert(error.message || 'Unable to publish application panel.'); } } });
+applicationPanelEditor?.addEventListener('input', handleApplicationPanelInput);
+applicationPanelEditor?.addEventListener('change', handleApplicationPanelInput);
+applicationPanelEditor?.addEventListener('click', async (event) => {
+    const emojiTrigger = event.target.closest('[data-panel-emoji-picker]');
+    if (emojiTrigger) {
+        event.preventDefault();
+        event.stopPropagation();
+        openApplicationPanelEmojiPicker(emojiTrigger.dataset.panelEmojiPicker, emojiTrigger);
+        return;
+    }
+    if (event.target.closest('[data-panel-edit-embed]')) { openApplicationPanelEmbedModal(); return; }
+    if (event.target.closest('[data-panel-save]')) { await saveApplicationPanel(); return; }
+    if (event.target.closest('[data-panel-publish]')) {
+        try {
+            if (!applicationPanelDraft?.id) await saveApplicationPanel();
+            await fetchJSON(`/api/guild/${guildId}/application-panels/${applicationPanelDraft.id}/publish`, { method: 'POST' });
+            alert('Application panel published or updated in Discord.');
+            await loadApplicationPanels();
+        } catch (error) {
+            alert(error.message || 'Unable to publish application panel.');
+        }
+    }
+});
+applicationTabButtons.forEach((button) => button.addEventListener('click', () => setApplicationWorkspaceTab(button.dataset.applicationTab)));
+applicationSubmissionForm?.addEventListener('change', loadApplicationSubmissions); applicationSubmissionStatus?.addEventListener('change', loadApplicationSubmissions); document.querySelector('[data-submissions-refresh]')?.addEventListener('click', loadApplicationSubmissions);
 
 if (embedEditorContainer) {
     embedEditorContainer.addEventListener('input', handleEmbedPanelInput);
@@ -7796,6 +10769,31 @@ welcomeMessageInput?.addEventListener('input', handleWelcomeMessageInput);
 welcomeUploadTrigger?.addEventListener('click', handleWelcomeUploadTrigger);
 welcomeUploadInput?.addEventListener('change', handleWelcomeUpload);
 welcomeResetButton?.addEventListener('click', handleWelcomeResetLayout);
+document.querySelector('[data-welcome-center]')?.addEventListener('click', handleWelcomeCenterText);
+welcomePanel?.addEventListener('click', (event) => {
+    const mode = event.target.closest('[data-welcome-mode]')?.dataset.welcomeMode;
+    if (mode) {
+        handleWelcomeModeChange(mode);
+        return;
+    }
+    const action = event.target.closest('[data-welcome-embed-action]');
+    if (action) handleWelcomeEmbedAction(action.dataset.welcomeEmbedAction, Number(action.dataset.fieldIndex));
+    const upload = event.target.closest('[data-welcome-embed-upload]');
+    if (upload) welcomePanel.querySelector(`[data-welcome-embed-upload-input="${upload.dataset.welcomeEmbedUpload}"]`)?.click();
+});
+welcomePanel?.addEventListener('input', handleWelcomeEmbedInput);
+welcomePanel?.addEventListener('change', (event) => {
+    if (event.target.matches('[data-welcome-embed-upload-input]')) {
+        handleWelcomeEmbedUpload(event.target);
+        return;
+    }
+    if (!event.target.closest('[data-welcome-embed-field]')) return;
+    handleWelcomeEmbedInput(event);
+    renderWelcomeEmbedEditor();
+});
+welcomePanel?.addEventListener('blur', (event) => {
+    if (event.target.closest('[data-welcome-embed-field]')) renderWelcomeEmbedEditor();
+}, true);
 
 ownerModeInputs.forEach((input) => {
     if (input instanceof HTMLElement) {
@@ -7810,6 +10808,7 @@ ownerResetButton?.addEventListener('click', handleOwnerAccessReset);
 levelingToggleButton?.addEventListener('click', handleLevelingToggleClick);
 levelingAddButton?.addEventListener('click', handleLevelingAddClick);
 levelingTableWrapper?.addEventListener('change', handleLevelingTableChange);
+levelingTableWrapper?.addEventListener('change', handleLevelingRoleSelectChange);
 levelingTableWrapper?.addEventListener('click', handleLevelingTableClick);
 levelingTableWrapper?.addEventListener('focusin', handleSelectorFocusIn);
 levelingTableWrapper?.addEventListener('focusout', handleSelectorFocusOut);
@@ -7859,6 +10858,7 @@ guildBack?.addEventListener('click', () => {
     await loadGuild();
     await loadGuildResources();
     await loadEmbedBuilders();
+    await loadApplicationForms();
     await Promise.all([
         loadUtilityCommands(),
         loadLoggingSettings(),
@@ -7868,4 +10868,48 @@ guildBack?.addEventListener('click', () => {
         loadRoleSettings(),
         loadLevelingRoles()
     ]);
+applicationFormEditor?.addEventListener('input', (event) => {
+    const filter = event.target.closest('[data-role-filter]');
+    if (!filter) return;
+    const query = filter.value.trim().toLowerCase();
+    applicationFormEditor.querySelectorAll(`[data-role-option-list="${filter.dataset.roleFilter}"] [data-role-option]`).forEach((option) => { option.hidden = Boolean(query) && !option.dataset.roleName.includes(query); });
+});
+applicationFormEditor?.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-role-toggle]');
+    if (toggle) {
+        const picker = toggle.closest('[data-role-picker]');
+        const field = picker?.dataset.rolePicker;
+        if (!field) return;
+        if (applicationRolePickerOpen.has(field)) {
+            applicationRolePickerOpen.delete(field);
+        } else {
+            applicationRolePickerOpen.clear();
+            applicationRolePickerOpen.add(field);
+        }
+        renderApplicationFormEditor();
+        return;
+    }
+    const clear = event.target.closest('[data-role-clear]');
+    const option = event.target.closest('[data-role-option]');
+    if (clear && applicationFormDraft) { applicationRolePickerOpen.add(clear.dataset.roleClear); setApplicationFormValue(clear.dataset.roleClear, []); renderApplicationFormEditor(); return; }
+    if (!option || !applicationFormDraft) return;
+    const picker = option.closest('[data-role-picker]');
+    const field = picker?.dataset.rolePicker;
+    if (field) applicationRolePickerOpen.add(field);
+    const current = new Set(applicationFormDraft[field] || []);
+    current.has(option.dataset.roleOption) ? current.delete(option.dataset.roleOption) : current.add(option.dataset.roleOption);
+    setApplicationFormValue(field, [...current]);
+    renderApplicationFormEditor();
+});
+applicationFormsList?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-form-list-edit], [data-form-action="new"]')) applicationFormsList.hidden = true;
+});
+applicationFormEditor?.addEventListener('click', (event) => {
+    if (!event.target.closest('[data-form-action="back-to-forms"]')) return;
+    applicationFormDraft = null;
+    applicationFormsList.hidden = false;
+    renderApplicationFormsList();
+    renderApplicationFormEditor();
+});
+
 })();

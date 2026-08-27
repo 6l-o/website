@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Customize Showcase</title>
+    <link rel="icon" type="image/png" href="/showcase/assets/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg-base: #0a0a12;
+            --bg-card: #12121f;
+            --bg-card-hover: #181830;
+            --bg-input: #0d0d1a;
+            --border: rgba(255,255,255,0.06);
+            --border-focus: rgba(167,139,250,0.5);
+            --text: #e8e6f0;
+            --text-dim: #8b87a0;
+            --text-faint: #5c5878;
+            --accent: #a78bfa;
+            --accent-glow: rgba(167,139,250,0.15);
+            --success: #34d399;
+            --error: #f87171;
+            --info: #60a5fa;
+            --radius: 14px;
+            --radius-sm: 8px;
+            --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-base);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Loader ── */
+        #loader {
+            position: fixed; inset: 0; z-index: 9999;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--bg-base);
+        }
+        .loader-spinner {
+            width: 36px; height: 36px;
+            border: 3px solid rgba(167,139,250,0.2);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Topbar ── */
+        .topbar {
+            position: sticky; top: 0; z-index: 100;
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 2rem; height: 64px;
+            background: rgba(10,10,18,0.85);
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--border);
+        }
+        .topbar-left { display: flex; align-items: center; gap: 1rem; }
+        .back-btn {
+            display: inline-flex; align-items: center; gap: 0.5rem;
+            padding: 0.45rem 1rem; border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+            background: transparent; color: var(--text-dim);
+            font-size: 0.85rem; font-weight: 500; cursor: pointer;
+            transition: var(--transition);
+        }
+        .back-btn:hover { color: var(--text); border-color: var(--accent); background: var(--accent-glow); }
+        .topbar-title { font-size: 1.05rem; font-weight: 700; }
+        .topbar-title span { color: var(--accent); }
+        .topbar-actions { display: flex; align-items: center; gap: 0.75rem; }
+        .btn {
+            display: inline-flex; align-items: center; gap: 0.5rem;
+            padding: 0.55rem 1.25rem; border-radius: var(--radius-sm);
+            border: none; font-size: 0.85rem; font-weight: 600;
+            cursor: pointer; transition: var(--transition);
+        }
+        .btn-ghost {
+            background: transparent; color: var(--text-dim);
+            border: 1px solid var(--border);
+        }
+        .btn-ghost:hover { color: var(--text); border-color: rgba(255,255,255,0.15); }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent), #8b5cf6);
+            color: #fff; box-shadow: 0 2px 12px rgba(167,139,250,0.25);
+        }
+        .btn-primary:hover { box-shadow: 0 4px 20px rgba(167,139,250,0.4); transform: translateY(-1px); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+        /* ── Layout ── */
+        .page-layout {
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 0;
+            min-height: calc(100vh - 64px);
+        }
+
+        .editor-area {
+            padding: 2rem 2.5rem 6rem;
+            overflow-y: auto;
+            max-height: calc(100vh - 64px);
+        }
+
+        .preview-area {
+            position: sticky; top: 64px;
+            height: calc(100vh - 64px);
+            background: #08080f;
+            border-left: 1px solid var(--border);
+            display: flex; flex-direction: column;
+            overflow: hidden;
+        }
+
+        .preview-header {
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border);
+            font-size: 0.8rem; font-weight: 600;
+            color: var(--text-dim); text-transform: uppercase;
+            letter-spacing: 0.05em;
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .preview-header .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+        .preview-body {
+            flex: 1; overflow-y: auto; padding: 1.5rem;
+        }
+
+        /* ── Section Cards ── */
+        .section-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.75rem;
+            margin-bottom: 1.25rem;
+            transition: var(--transition);
+        }
+        .section-card:hover { border-color: rgba(255,255,255,0.1); }
+        .section-header {
+            display: flex; align-items: center; gap: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+        .section-icon {
+            width: 40px; height: 40px;
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--accent-glow);
+            color: var(--accent); flex-shrink: 0;
+        }
+        .section-title { font-size: 1rem; font-weight: 700; }
+        .section-subtitle { font-size: 0.78rem; color: var(--text-dim); margin-top: 0.15rem; }
+
+        /* ── Form Elements ── */
+        .form-group { margin-bottom: 1.15rem; }
+        .form-label {
+            display: block; font-size: 0.78rem; font-weight: 600;
+            color: var(--text-dim); margin-bottom: 0.4rem;
+            text-transform: uppercase; letter-spacing: 0.03em;
+        }
+        .form-input {
+            width: 100%; padding: 0.65rem 0.9rem;
+            background: var(--bg-input); border: 1px solid var(--border);
+            border-radius: var(--radius-sm); color: var(--text);
+            font-size: 0.9rem; font-family: inherit;
+            transition: var(--transition); outline: none;
+        }
+        .form-input:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-glow); }
+        .form-input::placeholder { color: var(--text-faint); }
+        textarea.form-input { resize: vertical; min-height: 72px; }
+        .form-hint { font-size: 0.72rem; color: var(--text-faint); margin-top: 0.3rem; }
+
+        /* ── Color Picker Row ── */
+        .color-row { display: flex; gap: 1rem; flex-wrap: wrap; }
+        .color-field { flex: 1; min-width: 140px; }
+        .color-picker-group {
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .color-swatch {
+            width: 42px; height: 42px;
+            border-radius: var(--radius-sm);
+            border: 2px solid var(--border);
+            cursor: pointer; padding: 0;
+            -webkit-appearance: none; appearance: none;
+            background: none; overflow: hidden;
+        }
+        .color-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+        .color-swatch::-webkit-color-swatch { border: none; border-radius: 6px; }
+        .color-swatch::-moz-color-swatch { border: none; border-radius: 6px; }
+        .color-hex-input {
+            width: 90px; padding: 0.55rem 0.65rem;
+            background: var(--bg-input); border: 1px solid var(--border);
+            border-radius: var(--radius-sm); color: var(--text);
+            font-size: 0.82rem; font-family: 'Courier New', monospace;
+            outline: none; transition: var(--transition);
+        }
+        .color-hex-input:focus { border-color: var(--border-focus); }
+
+        /* ── Image Input ── */
+        .image-input-row {
+            display: flex; gap: 0.5rem; align-items: center;
+        }
+        .image-input-row .form-input { flex: 1; }
+        .upload-btn {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.65rem 1rem; border-radius: var(--radius-sm);
+            border: 1px dashed rgba(167,139,250,0.3);
+            background: var(--accent-glow);
+            color: var(--accent); font-size: 0.8rem; font-weight: 600;
+            cursor: pointer; white-space: nowrap;
+            transition: var(--transition);
+        }
+        .upload-btn:hover { border-color: var(--accent); background: rgba(167,139,250,0.2); }
+        .upload-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* ── Categories ── */
+        .categories-header {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+        .cat-count { font-size: 0.78rem; color: var(--text-faint); font-weight: 500; }
+        .add-cat-btn {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.45rem 0.9rem; border-radius: var(--radius-sm);
+            border: 1px dashed rgba(167,139,250,0.3);
+            background: transparent; color: var(--accent);
+            font-size: 0.8rem; font-weight: 600; cursor: pointer;
+            transition: var(--transition);
+        }
+        .add-cat-btn:hover { background: var(--accent-glow); border-color: var(--accent); }
+
+        .category-item {
+            display: flex; align-items: center; gap: 0.5rem;
+            padding: 0.65rem 0.75rem;
+            background: var(--bg-input); border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            margin-bottom: 0.5rem;
+            transition: var(--transition);
+            cursor: grab;
+        }
+        .category-item:active { cursor: grabbing; }
+        .category-item.dragging { opacity: 0.4; }
+        .category-item.drag-over { border-color: var(--accent); background: var(--accent-glow); }
+        .category-drag { color: var(--text-faint); flex-shrink: 0; display: flex; }
+        .category-fields { display: flex; gap: 0.5rem; flex: 1; }
+        .category-key, .category-label {
+            flex: 1; padding: 0.45rem 0.65rem;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border); border-radius: 6px;
+            color: var(--text); font-size: 0.82rem; font-family: inherit;
+            outline: none; transition: var(--transition);
+        }
+        .category-key { font-family: 'Courier New', monospace; max-width: 140px; }
+        .category-key:focus, .category-label:focus { border-color: var(--border-focus); }
+        .category-remove {
+            background: none; border: none;
+            color: var(--text-faint); cursor: pointer;
+            padding: 4px; border-radius: 6px;
+            transition: var(--transition); display: flex;
+        }
+        .category-remove:hover { color: var(--error); background: rgba(248,113,113,0.1); }
+
+        /* ── Seq Input Row ── */
+        .seq-input-row {
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .seq-input-row .form-input { flex: 1; }
+        .seq-remove-btn {
+            background: none; border: none;
+            color: var(--text-faint); cursor: pointer;
+            padding: 6px; border-radius: 6px;
+            transition: var(--transition); display: flex;
+        }
+        .seq-remove-btn:hover { color: var(--error); background: rgba(248,113,113,0.1); }
+
+        /* ── Access Radio Group ── */
+        .access-radio-group {
+            display: flex; flex-direction: column; gap: 0.5rem;
+        }
+        .access-radio {
+            display: flex; align-items: flex-start; gap: 0.65rem;
+            padding: 0.75rem 1rem; border-radius: var(--radius-sm);
+            background: var(--bg-input); border: 1px solid var(--border);
+            cursor: pointer; transition: var(--transition);
+        }
+        .access-radio:hover { border-color: rgba(255,255,255,0.12); }
+        .access-radio input[type="radio"] { display: none; }
+        .access-radio-box {
+            width: 18px; height: 18px; border-radius: 50%;
+            border: 2px solid var(--text-faint);
+            flex-shrink: 0; margin-top: 2px;
+            position: relative; transition: var(--transition);
+        }
+        .access-radio input[type="radio"]:checked + .access-radio-box {
+            border-color: var(--accent);
+        }
+        .access-radio input[type="radio"]:checked + .access-radio-box::after {
+            content: ''; position: absolute;
+            top: 3px; left: 3px; right: 3px; bottom: 3px;
+            border-radius: 50%; background: var(--accent);
+        }
+        .access-radio input[type="radio"]:checked ~ .access-radio-content .access-radio-label {
+            color: var(--accent);
+        }
+        .access-radio-content { display: flex; flex-direction: column; }
+        .access-radio-label { font-size: 0.88rem; font-weight: 600; color: var(--text); }
+        .access-radio-desc { font-size: 0.72rem; color: var(--text-faint); margin-top: 0.1rem; }
+
+        /* ── Live Preview Card ── */
+        .preview-showcase {
+            --prev-primary: #a78bfa;
+            --prev-secondary: #7c3aed;
+            --prev-accent: #6d28d9;
+            border-radius: var(--radius);
+            overflow: hidden;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+        }
+        .prev-banner {
+            height: 140px;
+            background: linear-gradient(135deg, var(--prev-primary), var(--prev-secondary), var(--prev-accent));
+            display: flex; align-items: flex-end; justify-content: center;
+            position: relative; overflow: hidden;
+            transition: background 0.4s;
+        }
+        .prev-banner.has-image {
+            background-size: cover; background-position: center;
+        }
+        .prev-banner::after {
+            content: ''; position: absolute; inset: 0;
+            background: linear-gradient(transparent 40%, rgba(10,10,18,0.8));
+        }
+        .prev-logo {
+            width: 64px; height: 64px; border-radius: 16px;
+            border: 3px solid var(--bg-card);
+            object-fit: cover; position: relative; z-index: 1;
+            transform: translateY(50%);
+            background: var(--bg-card);
+        }
+        .prev-body { padding: 2.5rem 1.5rem 1.5rem; text-align: center; }
+        .prev-name {
+            font-size: 1.15rem; font-weight: 800;
+            background: linear-gradient(135deg, var(--prev-primary), var(--prev-secondary));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .prev-desc { font-size: 0.75rem; color: var(--text-dim); margin-top: 0.35rem; }
+
+        .prev-swatches {
+            display: flex; justify-content: center; gap: 0.5rem;
+            margin-top: 1rem; padding-top: 1rem;
+            border-top: 1px solid var(--border);
+        }
+        .prev-swatch {
+            width: 28px; height: 28px; border-radius: 8px;
+            border: 2px solid rgba(255,255,255,0.1);
+            transition: transform 0.2s;
+        }
+        .prev-swatch:hover { transform: scale(1.15); }
+
+        .prev-mock-nav {
+            display: flex; justify-content: center; gap: 0.75rem;
+            margin-top: 1rem; padding-top: 0.75rem;
+        }
+        .prev-mock-link {
+            font-size: 0.7rem; color: var(--text-faint);
+            padding: 0.3rem 0.6rem; border-radius: 6px;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border);
+        }
+
+        .prev-mock-staff {
+            margin-top: 1rem; padding: 1rem;
+            background: rgba(255,255,255,0.02);
+            border-radius: var(--radius-sm);
+        }
+        .prev-mock-staff-title {
+            font-size: 0.72rem; font-weight: 700;
+            color: var(--text-dim); margin-bottom: 0.5rem;
+            text-transform: uppercase; letter-spacing: 0.04em;
+        }
+        .prev-mock-avatars {
+            display: flex; gap: 0.25rem;
+        }
+        .prev-mock-avatar {
+            width: 28px; height: 28px; border-radius: 50%;
+            background: rgba(255,255,255,0.06);
+            border: 2px solid var(--border);
+        }
+
+        /* ── Save Bar ── */
+        .save-bar {
+            position: fixed; bottom: 0; left: 0; right: 0; z-index: 200;
+            display: flex; align-items: center; justify-content: center; gap: 1rem;
+            padding: 0.9rem 2rem;
+            background: rgba(10,10,18,0.92);
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            border-top: 1px solid var(--border);
+            transform: translateY(100%);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .save-bar.visible { transform: translateY(0); }
+        .save-bar-text { font-size: 0.85rem; color: var(--text-dim); }
+
+        /* ── Toast ── */
+        .toast-container {
+            position: fixed; top: 80px; right: 1.5rem; z-index: 9999;
+            display: flex; flex-direction: column; gap: 0.5rem;
+        }
+        .toast {
+            display: flex; align-items: center; gap: 0.6rem;
+            padding: 0.75rem 1.15rem; border-radius: var(--radius-sm);
+            background: var(--bg-card); border: 1px solid var(--border);
+            font-size: 0.85rem; color: var(--text);
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            transform: translateX(120%); transition: transform 0.3s ease;
+        }
+        .toast.show { transform: translateX(0); }
+        .toast-success { border-color: rgba(52,211,153,0.3); }
+        .toast-success svg { color: var(--success); }
+        .toast-error { border-color: rgba(248,113,113,0.3); }
+        .toast-error svg { color: var(--error); }
+        .toast-info { border-color: rgba(96,165,250,0.3); }
+        .toast-info svg { color: var(--info); }
+
+        /* ── Responsive ── */
+        @media (max-width: 900px) {
+            .page-layout { grid-template-columns: 1fr; }
+            .preview-area {
+                position: relative; top: 0;
+                height: auto; border-left: none;
+                border-top: 1px solid var(--border);
+            }
+            .editor-area { max-height: none; padding: 1.5rem 1rem 6rem; }
+        }
+        @media (max-width: 600px) {
+            .topbar { padding: 0 1rem; }
+            .topbar-title { font-size: 0.9rem; }
+            .color-row { flex-direction: column; }
+            .color-field { min-width: 100%; }
+            .category-fields { flex-direction: column; }
+            .category-key { max-width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Loader -->
+    <div id="loader">
+        <div class="loader-spinner"></div>
+    </div>
+
+    <!-- Topbar -->
+    <header class="topbar">
+        <div class="topbar-left">
+            <button class="back-btn" id="backBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                Back
+            </button>
+            <div class="topbar-title">
+                <span>✦</span> Customize Showcase
+            </div>
+        </div>
+        <div class="topbar-actions">
+            <button class="btn btn-ghost" id="resetBtn">Discard</button>
+            <button class="btn btn-primary" id="saveBtn">Save Changes</button>
+        </div>
+    </header>
+
+    <!-- Main Layout -->
+    <div class="page-layout">
+        <!-- Editor -->
+        <div class="editor-area">
+            <!-- Branding -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Branding</div>
+                        <div class="section-subtitle">Set your showcase name and description</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Showcase Name</label>
+                    <input type="text" class="form-input" id="siteName" placeholder="My Guild Showcase" maxlength="50">
+                    <div class="form-hint">This appears in the header and browser tab</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-input" id="siteDescription" placeholder="A short description of your guild..." maxlength="200"></textarea>
+                </div>
+            </div>
+
+            <!-- Colors -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Color Scheme</div>
+                        <div class="section-subtitle">Define the visual identity of your showcase</div>
+                    </div>
+                </div>
+                <div class="color-row">
+                    <div class="color-field">
+                        <label class="form-label">Primary</label>
+                        <div class="color-picker-group">
+                            <input type="color" class="color-swatch" id="primaryColor" value="#a78bfa">
+                            <input type="text" class="color-hex-input" id="primaryColorText" value="#a78bfa" maxlength="7">
+                        </div>
+                        <div class="form-hint">Headings, accents, highlights</div>
+                    </div>
+                    <div class="color-field">
+                        <label class="form-label">Secondary</label>
+                        <div class="color-picker-group">
+                            <input type="color" class="color-swatch" id="secondaryColor" value="#7c3aed">
+                            <input type="text" class="color-hex-input" id="secondaryColorText" value="#7c3aed" maxlength="7">
+                        </div>
+                        <div class="form-hint">Buttons, links, gradients</div>
+                    </div>
+                    <div class="color-field">
+                        <label class="form-label">Accent</label>
+                        <div class="color-picker-group">
+                            <input type="color" class="color-swatch" id="accentColor" value="#6d28d9">
+                            <input type="text" class="color-hex-input" id="accentColorText" value="#6d28d9" maxlength="7">
+                        </div>
+                        <div class="form-hint">Backgrounds, borders</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Images -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Images</div>
+                        <div class="section-subtitle">Upload or link banner and logo images</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Banner Image</label>
+                    <div class="image-input-row">
+                        <input type="text" class="form-input" id="bannerImage" placeholder="https://example.com/banner.png">
+                        <button type="button" class="upload-btn" id="uploadBannerBtn">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            Upload
+                        </button>
+                    </div>
+                    <div class="form-hint">Recommended: 1200×400 or wider. Shown at the top of your showcase.</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Logo Image</label>
+                    <div class="image-input-row">
+                        <input type="text" class="form-input" id="logoImage" placeholder="https://example.com/logo.png">
+                        <button type="button" class="upload-btn" id="uploadLogoBtn">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            Upload
+                        </button>
+                    </div>
+                    <div class="form-hint">Square image, 256×256 minimum. Shown in the navbar and sidebar.</div>
+                </div>
+            </div>
+
+            <!-- Staff Categories -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Staff Categories</div>
+                        <div class="section-subtitle">Define up to 5 categories for your team page</div>
+                    </div>
+                </div>
+                <div class="categories-header">
+                    <span class="cat-count" id="catCount">0 / 5</span>
+                    <button type="button" class="add-cat-btn" id="addCategoryBtn">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        Add Category
+                    </button>
+                </div>
+                <div id="categoriesList">
+                    <!-- Rendered by JS -->
+                </div>
+                <div class="form-hint" style="margin-top: 0.5rem;">
+                    <strong>Key</strong> = internal identifier (lowercase, no spaces). <strong>Label</strong> = display name on the homepage.
+                    Drag to reorder. Users are assigned to categories from the Admin Panel.
+                </div>
+            </div>
+
+            <!-- Title Animation -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Title Animation</div>
+                        <div class="section-subtitle">Customize the browser tab title animation sequence (max 3)</div>
+                    </div>
+                </div>
+                <div id="titleSeqInputs">
+                    <div class="form-group seq-item" data-seq-idx="0">
+                        <label class="form-label">Title Text 1</label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input title-seq-input" id="titleSeq0" maxlength="50" placeholder="e.g. Welcome to Our Server">
+                            <button type="button" class="seq-remove-btn" data-target="titleSeq" data-idx="0" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-group seq-item" data-seq-idx="1">
+                        <label class="form-label">Title Text 2</label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input title-seq-input" id="titleSeq1" maxlength="50" placeholder="e.g. Join Our Community">
+                            <button type="button" class="seq-remove-btn" data-target="titleSeq" data-idx="1" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-group seq-item" data-seq-idx="2">
+                        <label class="form-label">Title Text 3</label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input title-seq-input" id="titleSeq2" maxlength="50" placeholder="e.g. Apply Today!">
+                            <button type="button" class="seq-remove-btn" data-target="titleSeq" data-idx="2" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-hint">Leave empty to use brand name as default. The title cycles through these texts in the browser tab.</div>
+            </div>
+
+            <!-- Hero Typing Texts -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Hero Typing Animation</div>
+                        <div class="section-subtitle">Texts that type out on the homepage hero section (min 1, max 3)</div>
+                    </div>
+                </div>
+                <div id="heroTextInputs">
+                    <div class="form-group seq-item" data-hero-idx="0">
+                        <label class="form-label">Hero Text 1 <span style="color:var(--error);">*</span></label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input hero-text-input" id="heroText0" maxlength="50" placeholder="e.g. Manage Your Team">
+                            <button type="button" class="seq-remove-btn" data-target="heroText" data-idx="0" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-group seq-item" data-hero-idx="1">
+                        <label class="form-label">Hero Text 2</label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input hero-text-input" id="heroText1" maxlength="50" placeholder="e.g. Track Duty Hours">
+                            <button type="button" class="seq-remove-btn" data-target="heroText" data-idx="1" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-group seq-item" data-hero-idx="2">
+                        <label class="form-label">Hero Text 3</label>
+                        <div class="seq-input-row">
+                            <input type="text" class="form-input hero-text-input" id="heroText2" maxlength="50" placeholder="e.g. Submit Applications">
+                            <button type="button" class="seq-remove-btn" data-target="heroText" data-idx="2" title="Remove" style="display:none;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-hint">At least 1 hero text is required. These animate as a typing effect on the homepage.</div>
+            </div>
+
+            <!-- Access Control -->
+            <div class="section-card">
+                <div class="section-header">
+                    <div class="section-icon">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    </div>
+                    <div>
+                        <div class="section-title">Access Control</div>
+                        <div class="section-subtitle">Choose who can view the showcase website</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Access Mode</label>
+                    <div class="access-radio-group">
+                        <label class="access-radio">
+                            <input type="radio" name="accessMode" value="all" checked>
+                            <span class="access-radio-box"></span>
+                            <div class="access-radio-content">
+                                <span class="access-radio-label">All Guild Members</span>
+                                <span class="access-radio-desc">Anyone in the Discord server can access</span>
+                            </div>
+                        </label>
+                        <label class="access-radio">
+                            <input type="radio" name="accessMode" value="role">
+                            <span class="access-radio-box"></span>
+                            <div class="access-radio-content">
+                                <span class="access-radio-label">Specific Role</span>
+                                <span class="access-radio-desc">Only members with a specific Discord role</span>
+                            </div>
+                        </label>
+                        <label class="access-radio">
+                            <input type="radio" name="accessMode" value="admin">
+                            <span class="access-radio-box"></span>
+                            <div class="access-radio-content">
+                                <span class="access-radio-label">Administrators Only</span>
+                                <span class="access-radio-desc">Only guild admins and owners can access</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <div class="form-group" id="accessRoleGroup" style="display:none;">
+                    <label class="form-label">Required Role ID</label>
+                    <input type="text" class="form-input" id="accessRoleId" placeholder="e.g. 1234567890123456789" maxlength="20">
+                    <div class="form-hint">Paste the Discord role ID. Users must have this role to access the showcase.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Preview Panel -->
+        <div class="preview-area">
+            <div class="preview-header">
+                <span class="dot"></span> Live Preview
+            </div>
+            <div class="preview-body">
+                <div class="preview-showcase" id="livePreview">
+                    <div class="prev-banner" id="prevBanner">
+                        <img class="prev-logo" id="prevLogo" src="/showcase/assets/logo.png" alt="Logo">
+                    </div>
+                    <div class="prev-body">
+                        <div class="prev-name" id="prevName">Showcase</div>
+                        <div class="prev-desc">Your guild's showcase</div>
+                        <div class="prev-swatches">
+                            <div class="prev-swatch" id="prevSwatch1" title="Primary"></div>
+                            <div class="prev-swatch" id="prevSwatch2" title="Secondary"></div>
+                            <div class="prev-swatch" id="prevSwatch3" title="Accent"></div>
+                        </div>
+                        <div class="prev-mock-nav">
+                            <span class="prev-mock-link">Dashboard</span>
+                            <span class="prev-mock-link">Profile</span>
+                            <span class="prev-mock-link">Admin</span>
+                        </div>
+                        <div class="prev-mock-staff">
+                            <div class="prev-mock-staff-title">Staff Members</div>
+                            <div class="prev-mock-avatars">
+                                <div class="prev-mock-avatar"></div>
+                                <div class="prev-mock-avatar"></div>
+                                <div class="prev-mock-avatar"></div>
+                                <div class="prev-mock-avatar"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Save Bar -->
+    <div class="save-bar" id="saveBar">
+        <span class="save-bar-text">You have unsaved changes</span>
+        <button class="btn btn-ghost" onclick="document.getElementById('resetBtn').click()">Discard</button>
+        <button class="btn btn-primary" id="saveFloatBtn">Save Changes</button>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Scripts -->
+    <script src="/showcase/guild-context.js"></script>
+    <script src="/showcase/sc-customize-app.js"></script>
+    <script src="./no-devtools.js"></script>
+</body>
+</html>

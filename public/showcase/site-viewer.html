@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title id="pageTitle">Vice Store – Website</title>
+    <meta name="description" id="pageMeta" content="">
+    <meta property="og:image" id="pageOg" content="">
+    <link id="pageFavicon" rel="icon" type="image/png" href="/assets/vicelogo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style id="themeVars">:root{}</style>
+    <link rel="stylesheet" href="/static/showcase/showcase-viewer.css">
+    <style id="customCSS"></style>
+</head>
+<body class="sv-body sv-loading">
+    <!-- Loader -->
+    <div class="sv-loader" id="svLoader">
+        <div class="sv-loader__spinner"></div>
+        <span>Loading...</span>
+    </div>
+
+    <!-- 404 / Access Denied -->
+    <div class="sv-error hidden" id="svError">
+        <h1 id="svErrorTitle">Website Not Found</h1>
+        <p id="svErrorMsg">This website is not published or does not exist.</p>
+        <a href="/" class="sv-btn">Go Home</a>
+    </div>
+
+    <!-- Main site content -->
+    <div class="sv-site hidden" id="svSite">
+
+        <!-- Navigation -->
+        <nav class="sv-nav" id="svNav">
+            <div class="sv-nav__inner">
+                <div class="sv-nav__brand">
+                    <img id="svLogo" src="/assets/vicelogo.png" alt="Logo">
+                    <span id="svSiteName">Server</span>
+                </div>
+                <div class="sv-nav__links" id="svNavLinks"></div>
+                <a class="sv-btn sv-btn--accent" id="svJoinBtn" href="#" target="_blank">Join Discord</a>
+            </div>
+        </nav>
+
+        <!-- Hero -->
+        <section class="sv-hero" id="svHero">
+            <div class="sv-hero__overlay" id="svHeroOverlay"></div>
+            <div class="sv-hero__content">
+                <h1 id="svHeroTitle">Welcome</h1>
+                <p id="svHeroSubtitle">The best community</p>
+                <div class="sv-hero__stats" id="svHeroStats">
+                    <div class="sv-stat" id="svStatMembers"><span class="sv-stat__num">—</span><span class="sv-stat__label">Members</span></div>
+                    <div class="sv-stat" id="svStatOnline"><span class="sv-stat__num">—</span><span class="sv-stat__label">Online</span></div>
+                </div>
+                <a class="sv-btn sv-btn--hero" id="svHeroCta" href="#">Join Discord</a>
+            </div>
+        </section>
+
+        <!-- About -->
+        <section class="sv-section" id="svAbout">
+            <div class="sv-container">
+                <h2 class="sv-section__title">About Us</h2>
+                <p class="sv-section__text" id="svAboutText">Welcome to our community.</p>
+            </div>
+        </section>
+
+        <!-- Showcase gallery -->
+        <section class="sv-section sv-section--alt" id="svShowcase">
+            <div class="sv-container">
+                <h2 class="sv-section__title">Showcase</h2>
+                <div class="sv-gallery" id="svGallery"></div>
+            </div>
+        </section>
+
+        <!-- Staff -->
+        <section class="sv-section" id="svStaff">
+            <div class="sv-container">
+                <h2 class="sv-section__title">Our Team</h2>
+                <div class="sv-staff-grid" id="svStaffGrid"></div>
+            </div>
+        </section>
+
+        <!-- Stats -->
+        <section class="sv-section sv-section--alt" id="svStats">
+            <div class="sv-container">
+                <h2 class="sv-section__title">Server Stats</h2>
+                <div class="sv-stats-row" id="svStatsRow">
+                    <div class="sv-stat-card"><span class="sv-stat-card__num" id="svTotalMembers">—</span><span>Members</span></div>
+                    <div class="sv-stat-card"><span class="sv-stat-card__num" id="svTotalOnline">—</span><span>Online Now</span></div>
+                    <div class="sv-stat-card"><span class="sv-stat-card__num" id="svTotalChannels">—</span><span>Channels</span></div>
+                    <div class="sv-stat-card"><span class="sv-stat-card__num" id="svTotalRoles">—</span><span>Roles</span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Footer -->
+        <footer class="sv-footer" id="svFooter">
+            <div class="sv-container sv-footer__inner">
+                <span id="svFooterText"></span>
+                <div id="svFooterLinks" class="sv-footer__links"></div>
+                <span class="sv-footer__powered" id="svFooterPowered">Powered by <a href="/">Vice Store</a></span>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+    (async () => {
+        const guildId = window.location.pathname.split('/').filter(Boolean).pop();
+        if (!guildId) return showError();
+
+        try {
+            const res = await fetch('/api/website/public/' + encodeURIComponent(guildId));
+            if (!res.ok) return showError(res.status === 404 ? 'Website Not Found' : 'Error', res.status === 404 ? 'This website is not published.' : 'Something went wrong.');
+            const { config } = await res.json();
+            if (!config) return showError();
+            renderSite(config);
+        } catch (err) {
+            console.error(err);
+            showError('Error', 'Failed to load website.');
+        }
+
+        function showError(title, msg) {
+            document.body.classList.remove('sv-loading');
+            document.getElementById('svLoader').classList.add('hidden');
+            const errEl = document.getElementById('svError');
+            errEl.classList.remove('hidden');
+            if (title) document.getElementById('svErrorTitle').textContent = title;
+            if (msg) document.getElementById('svErrorMsg').textContent = msg;
+        }
+
+        function renderSite(cfg) {
+            document.body.classList.remove('sv-loading');
+            document.getElementById('svLoader').classList.add('hidden');
+            document.getElementById('svSite').classList.remove('hidden');
+
+            /* SEO */
+            const seo = cfg.seo || {};
+            document.getElementById('pageTitle').textContent = seo.pageTitle || cfg.siteName || 'Server';
+            document.title = seo.pageTitle || cfg.siteName || 'Server';
+            if (seo.metaDescription) document.getElementById('pageMeta').content = seo.metaDescription;
+            if (seo.faviconUrl) document.getElementById('pageFavicon').href = seo.faviconUrl;
+            if (seo.ogImage) document.getElementById('pageOg').content = seo.ogImage;
+
+            /* Theme */
+            const t = cfg.theme || {};
+            const vars = [
+                `--sv-bg-primary: ${t.bgPrimary || '#0b0f17'}`,
+                `--sv-bg-secondary: ${t.bgSecondary || '#131a26'}`,
+                `--sv-bg-card: ${t.bgCard || '#1b2434'}`,
+                `--sv-accent: ${t.accent || '#574485'}`,
+                `--sv-accent-hover: ${t.accentHover || '#68549b'}`,
+                `--sv-text-primary: ${t.textPrimary || '#f4f6fb'}`,
+                `--sv-text-secondary: ${t.textSecondary || '#b1b8c7'}`,
+                `--sv-success: ${t.success || '#43d17d'}`,
+                `--sv-warning: ${t.warning || '#ffb74d'}`,
+                `--sv-danger: ${t.danger || '#f44336'}`,
+                `--sv-radius: ${t.borderRadius || '12px'}`,
+                `--sv-font: ${t.fontFamily || "'Inter', 'Segoe UI', sans-serif"}`
+            ];
+            document.getElementById('themeVars').textContent = `:root{${vars.join(';')}}`;
+            if (t.customCSS) document.getElementById('customCSS').textContent = t.customCSS;
+
+            /* Nav */
+            document.getElementById('svSiteName').textContent = cfg.siteName || 'Server';
+            if (cfg.logoUrl) document.getElementById('svLogo').src = cfg.logoUrl;
+            if (cfg.discordInvite) {
+                document.getElementById('svJoinBtn').href = cfg.discordInvite;
+                document.getElementById('svHeroCta').href = cfg.discordInvite;
+            }
+
+            /* Nav links */
+            if (cfg.navLinks?.length) {
+                document.getElementById('svNavLinks').innerHTML = cfg.navLinks
+                    .sort((a, b) => a.order - b.order)
+                    .map(l => `<a href="${esc(l.url)}" ${l.newTab ? 'target="_blank"' : ''}>${esc(l.label)}</a>`)
+                    .join('');
+            }
+
+            /* Sections */
+            const sec = cfg.sections || {};
+            toggle('svHero', sec.showHero !== false);
+            toggle('svAbout', sec.showAbout !== false);
+            toggle('svShowcase', sec.showShowcase !== false);
+            toggle('svStaff', sec.showStaff !== false);
+            toggle('svStats', sec.showStats !== false);
+            toggle('svFooter', sec.showFooter !== false);
+
+            /* Hero */
+            const hero = cfg.hero || {};
+            document.getElementById('svHeroTitle').textContent = hero.title || cfg.siteName || 'Welcome';
+            document.getElementById('svHeroSubtitle').textContent = hero.subtitle || '';
+            if (hero.backgroundUrl) {
+                document.getElementById('svHero').style.backgroundImage = `url(${hero.backgroundUrl})`;
+            }
+            document.getElementById('svHeroOverlay').style.background = `rgba(0,0,0,${(hero.backgroundOverlay ?? 60) / 100})`;
+            document.getElementById('svHeroCta').textContent = hero.ctaLabel || 'Join Discord';
+            if (!hero.showMemberCount) document.getElementById('svStatMembers').style.display = 'none';
+            if (!hero.showOnlineCount) document.getElementById('svStatOnline').style.display = 'none';
+
+            /* About */
+            document.getElementById('svAboutText').textContent = cfg.aboutText || '';
+
+            /* Showcase gallery */
+            const items = (cfg.showcaseItems || []).filter(i => i.active !== false).sort((a, b) => a.order - b.order);
+            if (items.length) {
+                document.getElementById('svGallery').innerHTML = items.map(i => `
+                    <div class="sv-gallery__card">
+                        ${i.imageUrl ? `<img src="${esc(i.imageUrl)}" alt="${esc(i.title)}" loading="lazy">` : ''}
+                        <div class="sv-gallery__info">
+                            <h3>${esc(i.title)}</h3>
+                            <p>${esc(i.description)}</p>
+                            ${i.linkUrl ? `<a href="${esc(i.linkUrl)}" target="_blank" class="sv-btn sv-btn--small">View</a>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            /* Staff */
+            const staff = (cfg.staffCards || []).filter(s => s.active !== false).sort((a, b) => a.order - b.order);
+            if (staff.length) {
+                document.getElementById('svStaffGrid').innerHTML = staff.map(s => {
+                    const avatarUrl = s.discordId
+                        ? `https://cdn.discordapp.com/embed/avatars/${(BigInt(s.discordId || '0') >> 22n) % 6n}.png`
+                        : 'https://cdn.discordapp.com/embed/avatars/0.png';
+                    return `
+                        <div class="sv-staff-card">
+                            <img src="${avatarUrl}" alt="${esc(s.label)}">
+                            <h4>${esc(s.label || 'Staff')}</h4>
+                            <span>${esc(s.roleTag || '')}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            /* Footer */
+            const footer = cfg.footer || {};
+            document.getElementById('svFooterText').textContent = footer.text || `© ${new Date().getFullYear()} ${cfg.siteName || 'Server'}`;
+            if (footer.links?.length) {
+                document.getElementById('svFooterLinks').innerHTML = footer.links
+                    .sort((a, b) => a.order - b.order)
+                    .map(l => `<a href="${esc(l.url)}" ${l.newTab ? 'target="_blank"' : ''}>${esc(l.label)}</a>`)
+                    .join('');
+            }
+            if (footer.showPowered === false) document.getElementById('svFooterPowered').style.display = 'none';
+        }
+
+        function toggle(id, show) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = show ? '' : 'none';
+        }
+
+        function esc(v) {
+            if (!v) return '';
+            return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+    })();
+    </script>
+</body>
+</html>

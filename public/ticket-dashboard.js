@@ -1,14 +1,16 @@
-import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, setupMobileSidebar } from './global.js';
+import { bootstrapGlobal, fetchJSON, buildGuildIconUrl, buildAvatarUrl, setupMobileSidebar } from './global.js';
 
 const params = new URLSearchParams(window.location.search);
-let guildId = params.get('guildId');
+const normalizeGuildId = (value) => {
+    if (value === undefined || value === null) return null;
+    const trimmed = String(value).trim();
+    return /^\d{15,22}$/.test(trimmed) ? trimmed : null;
+};
 
-if (!guildId) {
-    const pathMatch = window.location.pathname.match(/\/dashboard\/tickets\/(.+)$/);
-    if (pathMatch && pathMatch[1]) {
-        guildId = decodeURIComponent(pathMatch[1]);
-    }
-}
+const pathMatch = window.location.pathname.match(/\/dashboard\/tickets\/([^/?#]+)/);
+const guildIdFromPath = pathMatch && pathMatch[1] ? normalizeGuildId(decodeURIComponent(pathMatch[1])) : null;
+const guildIdFromQuery = normalizeGuildId(params.get('guildId'));
+let guildId = guildIdFromPath || guildIdFromQuery;
 
 if (guildId && params.has('guildId')) {
     const basePath = window.location.pathname.replace(/\/+$/, '');
@@ -24,6 +26,8 @@ if (guildId && params.has('guildId')) {
         window.history.replaceState(null, '', cleanPath);
     }
 }
+
+let ticketTableRequestToken = 0;
  
 const ticketSidebar = document.getElementById('ticketSidebar');
 const ticketBack = document.getElementById('ticketBack');
@@ -34,6 +38,28 @@ const ticketTotals = {
     total: document.querySelector('[data-ticket-total]'),
     open: document.querySelector('[data-ticket-open]'),
     closed: document.querySelector('[data-ticket-closed]')
+};
+const ticketAuditElements = {
+    panel: document.getElementById('ticketAuditPanel'),
+    filter: document.getElementById('auditFilter'),
+    range: document.getElementById('auditRange'),
+    tableBody: document.getElementById('auditTableBody'),
+    status: document.getElementById('auditStatus'),
+    refresh: document.getElementById('auditRefresh'),
+    prev: document.getElementById('auditPrev'),
+    next: document.getElementById('auditNext'),
+    pageInfo: document.getElementById('auditPageInfo'),
+    modal: document.getElementById('auditModal'),
+    modalClose: document.getElementById('auditModalClose'),
+    modalFields: {
+        avatar: document.getElementById('auditUserAvatar'),
+        name: document.getElementById('auditUserName'),
+        id: document.getElementById('auditUserId'),
+        type: document.getElementById('auditEventType'),
+        detail: document.getElementById('auditDetail'),
+        changes: document.getElementById('auditChanges'),
+        timestamp: document.getElementById('auditTimestamp')
+    }
 };
 const ticketTableElements = {
     panel: document.getElementById('ticketTablePanel'),
@@ -48,7 +74,8 @@ const ticketTableElements = {
     exportButton: document.getElementById('ticketTableExport'),
     prevButton: document.getElementById('ticketTablePrev'),
     nextButton: document.getElementById('ticketTableNext'),
-    pageInfo: document.getElementById('ticketTablePageInfo')
+    pageInfo: document.getElementById('ticketTablePageInfo'),
+    searchInsight: document.getElementById('ticketSearchInsight')
 };
 
 const menuInsightsElements = {
@@ -79,6 +106,11 @@ const ticketPanels = Array.from(document.querySelectorAll('[data-ticket-panel-co
 const ticketNavButtons = Array.from(document.querySelectorAll('[data-ticket-panel]'));
 const ticketSettingsForm = document.getElementById('ticketSettingsForm');
 const ticketSettingsStatus = document.getElementById('ticketSettingsStatus');
+const feedbackDesignerCanvas = document.getElementById('feedbackDesignerCanvas');
+const feedbackSettingsJsonInput = document.getElementById('feedbackSettingsJson');
+const feedbackUploadTriggerButtons = Array.from(document.querySelectorAll('[data-feedback-upload-trigger]'));
+const feedbackClearImageButtons = Array.from(document.querySelectorAll('[data-feedback-clear-image]'));
+const feedbackFileInputs = Array.from(document.querySelectorAll('[data-feedback-file-input]'));
 const ticketOwnersInput = document.getElementById('ticketOwnerIds');
 const ticketOwnerSave = document.getElementById('ticketOwnerSave');
 const ticketOwnerGuardToggle = document.getElementById('ticketOwnerGuardToggle');
@@ -202,9 +234,93 @@ const MENU_COLLECTION_LIMIT = 25;
 const MENU_OPTION_LIMIT = 25;
 const TICKET_EMBED_FIELD_LIMIT = 25;
 const TICKET_EMBED_COLOR_FALLBACK = '#2f3136';
-const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=b8b09a571e9f0181a07ec8759a45ff51';
+const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be'; 
 const TICKET_EMBED_MEDIA_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 const TICKET_EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
+
+const FEEDBACK_DESIGNER_DEFAULTS = {
+    backgroundImage: null,
+    emptyStarImage: null,
+    fullStarImage: null,
+    lineImage: null,
+    canvas: { width: 900, height: 460 },
+    message: {
+        x: 225,
+        y: 300,
+        width: 560,
+        height: 120,
+        fontSize: 24,
+        color: '#ffffff',
+        placeholder: ''
+    },
+    avatar: { x: 110, y: 88, size: 110 },
+    stars: { x: 225, y: 220, size: 34, gap: 10, max: 5 },
+    meta: { x: 225, y: 98, color: '#c6d0ea', fontSize: 20 }
+};
+
+let feedbackDesignerState = JSON.parse(JSON.stringify(FEEDBACK_DESIGNER_DEFAULTS));
+let feedbackFabricCanvas = null;
+const feedbackFabricObjects = {
+    avatar: null,
+    messageGuide: null,
+    message: null,
+    meta: null,
+    stars: null
+};
+
+function normalizeFeedbackDesignerSettings(raw = {}) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const toNumber = (value, fallback) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    const toColor = (value, fallback) => {
+        if (typeof value !== 'string') return fallback;
+        const trimmed = value.trim();
+        if (!/^#?[0-9A-Fa-f]{6}$/.test(trimmed)) return fallback;
+        return trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+    };
+
+    return {
+        backgroundImage: typeof source.backgroundImage === 'string' && source.backgroundImage.trim() ? source.backgroundImage.trim() : null,
+        emptyStarImage: typeof source.emptyStarImage === 'string' && source.emptyStarImage.trim() ? source.emptyStarImage.trim() : null,
+        fullStarImage: typeof source.fullStarImage === 'string' && source.fullStarImage.trim() ? source.fullStarImage.trim() : null,
+        lineImage: typeof source.lineImage === 'string' && source.lineImage.trim() ? source.lineImage.trim() : null,
+        canvas: {
+            width: Math.max(320, Math.min(1800, Math.round(toNumber(source?.canvas?.width, FEEDBACK_DESIGNER_DEFAULTS.canvas.width)))),
+            height: Math.max(220, Math.min(1200, Math.round(toNumber(source?.canvas?.height, FEEDBACK_DESIGNER_DEFAULTS.canvas.height))))
+        },
+        message: {
+            x: Math.round(toNumber(source?.message?.x, FEEDBACK_DESIGNER_DEFAULTS.message.x)),
+            y: Math.round(toNumber(source?.message?.y, FEEDBACK_DESIGNER_DEFAULTS.message.y)),
+            width: Math.max(180, Math.min(1400, Math.round(toNumber(source?.message?.width, FEEDBACK_DESIGNER_DEFAULTS.message.width)))),
+            height: Math.max(48, Math.min(900, Math.round(toNumber(source?.message?.height, FEEDBACK_DESIGNER_DEFAULTS.message.height)))),
+            fontSize: Math.max(12, Math.min(72, Math.round(toNumber(source?.message?.fontSize, FEEDBACK_DESIGNER_DEFAULTS.message.fontSize)))),
+            color: toColor(source?.message?.color, FEEDBACK_DESIGNER_DEFAULTS.message.color),
+            placeholder: typeof source?.message?.placeholder === 'string' && source.message.placeholder.trim()
+                ? source.message.placeholder.trim().slice(0, 240)
+                : FEEDBACK_DESIGNER_DEFAULTS.message.placeholder
+        },
+        avatar: {
+            x: Math.round(toNumber(source?.avatar?.x, FEEDBACK_DESIGNER_DEFAULTS.avatar.x)),
+            y: Math.round(toNumber(source?.avatar?.y, FEEDBACK_DESIGNER_DEFAULTS.avatar.y)),
+            size: Math.max(32, Math.min(360, Math.round(toNumber(source?.avatar?.size, FEEDBACK_DESIGNER_DEFAULTS.avatar.size))))
+        },
+        stars: {
+            x: Math.round(toNumber(source?.stars?.x, FEEDBACK_DESIGNER_DEFAULTS.stars.x)),
+            y: Math.round(toNumber(source?.stars?.y, FEEDBACK_DESIGNER_DEFAULTS.stars.y)),
+            size: Math.max(10, Math.min(120, Math.round(toNumber(source?.stars?.size, FEEDBACK_DESIGNER_DEFAULTS.stars.size)))),
+            gap: Math.max(0, Math.min(80, Math.round(toNumber(source?.stars?.gap, FEEDBACK_DESIGNER_DEFAULTS.stars.gap)))),
+            max: Math.max(1, Math.min(5, Math.round(toNumber(source?.stars?.max, FEEDBACK_DESIGNER_DEFAULTS.stars.max))))
+        },
+        meta: {
+            x: Math.round(toNumber(source?.meta?.x, FEEDBACK_DESIGNER_DEFAULTS.meta.x)),
+            y: Math.round(toNumber(source?.meta?.y, FEEDBACK_DESIGNER_DEFAULTS.meta.y)),
+            color: toColor(source?.meta?.color, FEEDBACK_DESIGNER_DEFAULTS.meta.color),
+            fontSize: Math.max(10, Math.min(56, Math.round(toNumber(source?.meta?.fontSize, FEEDBACK_DESIGNER_DEFAULTS.meta.fontSize))))
+        }
+    };
+}
 
 function createAdminFeedbackState(overrides = {}) {
     return {
@@ -260,6 +376,17 @@ const state = {
     menuInsights: null,
     adminStats: null,
     selectedAdminId: null,
+    auditLog: [],
+    auditLogLoading: false,
+    auditLogError: '',
+    auditLogFilter: 'all',
+    auditRangeKey: 'month',
+    auditRangeStart: '',
+    auditRangeEnd: '',
+    auditPage: 1,
+    auditPages: 1,
+    auditTotal: 0,
+    auditLimit: 15,
     menuCollections: [],
     selectedCollectionId: null,
     buttonCollections: [],
@@ -288,6 +415,7 @@ const state = {
     },
     adminFeedback: createAdminFeedbackState(),
     adminRangeDialog: null,
+    auditRangeDialog: null,
     resources: {
         channels: [],
         categories: [],
@@ -310,7 +438,8 @@ const state = {
         buttonOptionId: null,
         range: ticketTableElements.range?.value || 'week',
         start: null,
-        end: null
+        end: null,
+        searchStats: null
     }
 };
 
@@ -592,6 +721,197 @@ function applyOwnerGuardFromSettings(settings) {
     syncOwnerGuardUI();
 }
 
+function openAuditModal(eventId) {
+    const { modal, modalFields } = ticketAuditElements;
+    if (!modal || !modalFields) return;
+    ensureAuditModalStyles(modal);
+    modal.classList.add('audit-modal-overlay');
+    const event = (state.auditLog || []).find((entry) => String(entry.id || '') === String(eventId));
+    if (!event) return;
+
+    const avatar = event.user?.avatar
+        ? escapeHtml(event.user.avatar)
+        : buildAvatarUrl(event.user?.id, event.user?.avatar_hash || '');
+    const name = escapeHtml(event.user?.name || 'Unknown user');
+    const userId = escapeHtml(event.user?.id || '—');
+    const typeLabel = event.type === 'edit' ? 'Edit' : 'Login';
+    const timestamp = event.timestamp ? formatDateTime(event.timestamp) : '—';
+    const detail = escapeHtml(event.details || event.summary || 'No additional details');
+    const changes = Array.isArray(event.changes) ? event.changes : [];
+
+    if (modalFields.avatar) {
+        modalFields.avatar.style.backgroundImage = avatar ? `url('${avatar}')` : 'none';
+    }
+    if (modalFields.name) {
+        modalFields.name.textContent = event.user?.name || 'Unknown user';
+    }
+    if (modalFields.id) {
+        modalFields.id.textContent = event.user?.id || '—';
+    }
+    if (modalFields.type) {
+        modalFields.type.textContent = typeLabel;
+    }
+    if (modalFields.detail) {
+        modalFields.detail.textContent = event.details || event.summary || 'No additional details';
+    }
+    if (modalFields.timestamp) {
+        modalFields.timestamp.textContent = timestamp;
+    }
+    if (modalFields.changes) {
+        if (changes.length) {
+            modalFields.changes.style.display = 'block';
+            modalFields.changes.innerHTML = `
+                <div class="audit-changes__header">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg>
+                    Field Changes
+                    <span class="audit-changes__count">${changes.length}</span>
+                </div>
+                <div class="audit-changes__list">
+                    ${changes.map((change) => {
+                        const field = escapeHtml(change.field || 'Field');
+                        const before = escapeHtml(String(change.before ?? '—'));
+                        const after = escapeHtml(String(change.after ?? '—'));
+                        return `
+                            <div class="audit-change-item">
+                                <div class="audit-change-item__field">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                    ${field}
+                                </div>
+                                <div class="audit-change-item__diff">
+                                    <div class="audit-change-item__before">
+                                        <div class="audit-change-item__badge">
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                            Before
+                                        </div>
+                                        <div class="audit-change-item__value">${before}</div>
+                                    </div>
+                                    <div class="audit-change-item__arrow">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                                    </div>
+                                    <div class="audit-change-item__after">
+                                        <div class="audit-change-item__badge">
+                                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                                            After
+                                        </div>
+                                        <div class="audit-change-item__value">${after}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        } else {
+            modalFields.changes.style.display = 'none';
+            modalFields.changes.innerHTML = '';
+        }
+    }
+
+    modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeAuditModal() {
+    const { modal } = ticketAuditElements;
+    if (!modal) return;
+    modal.style.display = 'none';
+    modal.setAttribute('aria-hidden', 'true');
+}
+
+function ensureAuditModalStyles(modalEl) {
+    const styleId = 'audit-modal-overlay-styles';
+    if (!document.getElementById(styleId)) {
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            .audit-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); backdrop-filter: blur(6px); display: none; align-items: flex-start; justify-content: center; z-index: 1200; padding: 1.5rem; overflow-y: auto; }
+            .audit-modal-overlay .modal-content { max-width: 760px; width: min(760px, 96vw); max-height: none; margin: auto; }
+            .audit-modal-overlay .modal-body { max-height: 80vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.12) transparent; }
+            .audit-modal-overlay .modal-body::-webkit-scrollbar { width: 5px; }
+            .audit-modal-overlay .modal-body::-webkit-scrollbar-track { background: transparent; }
+            .audit-modal-overlay .modal-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 999px; }
+
+            /* Changes section header */
+            .audit-changes__header {
+                display: flex; align-items: center; gap: 0.45rem;
+                font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+                color: rgba(130,177,255,0.7); margin-bottom: 0.75rem;
+                padding-bottom: 0.55rem; border-bottom: 1px solid rgba(76,139,253,0.1);
+            }
+            .audit-changes__count {
+                margin-left: auto; padding: 0.12rem 0.55rem; border-radius: 999px;
+                background: rgba(76,139,253,0.12); color: #82b1ff;
+                font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em;
+            }
+
+            /* Change item list */
+            .audit-changes__list { display: flex; flex-direction: column; gap: 0.55rem; }
+
+            .audit-change-item {
+                border-radius: 12px; overflow: hidden;
+                border: 1px solid rgba(255,255,255,0.06);
+            }
+
+            /* Field name bar */
+            .audit-change-item__field {
+                display: flex; align-items: center; gap: 0.4rem;
+                padding: 0.45rem 0.85rem;
+                background: rgba(255,255,255,0.025);
+                border-bottom: 1px solid rgba(255,255,255,0.05);
+                font-size: 0.76rem; font-weight: 700;
+                color: var(--text-secondary); text-transform: capitalize;
+                letter-spacing: 0.01em;
+            }
+            .audit-change-item__field svg { opacity: 0.5; flex-shrink: 0; }
+
+            /* Before / arrow / after layout */
+            .audit-change-item__diff {
+                display: grid; grid-template-columns: 1fr 28px 1fr;
+                align-items: stretch; min-height: 56px;
+            }
+
+            .audit-change-item__before,
+            .audit-change-item__after { padding: 0.6rem 0.85rem; }
+
+            .audit-change-item__before {
+                background: rgba(239,68,68,0.06);
+                border-right: 1px solid rgba(239,68,68,0.1);
+            }
+            .audit-change-item__after {
+                background: rgba(74,222,128,0.05);
+                border-left: 1px solid rgba(74,222,128,0.1);
+            }
+
+            /* Arrow divider */
+            .audit-change-item__arrow {
+                display: flex; align-items: center; justify-content: center;
+                background: rgba(255,255,255,0.01);
+                color: var(--text-secondary); opacity: 0.35;
+            }
+
+            /* Before / After label badge */
+            .audit-change-item__badge {
+                display: inline-flex; align-items: center; gap: 0.25rem;
+                font-size: 0.64rem; font-weight: 800; text-transform: uppercase;
+                letter-spacing: 0.07em; margin-bottom: 0.3rem;
+            }
+            .audit-change-item__before .audit-change-item__badge { color: #f87171; }
+            .audit-change-item__after  .audit-change-item__badge { color: #4ade80; }
+
+            /* Value text */
+            .audit-change-item__value {
+                font-size: 0.87rem; color: var(--text-primary);
+                word-break: break-all; line-height: 1.45;
+            }
+            .audit-change-item__before .audit-change-item__value { opacity: 0.85; }
+        `;
+        document.head.appendChild(style);
+    }
+    if (modalEl && !modalEl.classList.contains('audit-modal-overlay')) {
+        modalEl.classList.add('audit-modal-overlay');
+    }
+}
+
 function setActivePanel(panel) {
     if (state.view !== 'detail') return;
     if (panel === 'owners' && !state.canViewOwnerPanel) {
@@ -605,6 +925,18 @@ function setActivePanel(panel) {
         const isTarget = section.dataset.ticketPanelContent === panel;
         section.classList.toggle('hidden', !isTarget);
     });
+
+    if (panel === 'settings' && feedbackFabricCanvas && feedbackDesignerState?.canvas) {
+        window.requestAnimationFrame(() => {
+            applyFeedbackCanvasResponsiveSize(
+                feedbackFabricCanvas,
+                feedbackDesignerState.canvas.width,
+                feedbackDesignerState.canvas.height
+            );
+            feedbackFabricCanvas.renderAll();
+        });
+    }
+
     state.analyticsView = panel === 'admin-stats' ? 'support' : 'activity';
     syncAnalyticsViewVisibility();
     if (panel === 'admin-stats') {
@@ -1218,6 +1550,63 @@ function renderMenuInsights() {
     }).join('');
 }
 
+function renderTicketSearchInsight(stats) {
+    const container = ticketTableElements.searchInsight;
+    const searchTerm = (state.table.search || '').trim();
+    if (!container) return;
+
+    if (!searchTerm || !stats || !stats.targetId) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+    }
+
+    const profile = stats.profile || {};
+    const displayName = profile.globalName || profile.username || `User ${stats.targetId}`;
+    const avatar = profile.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
+    const counts = stats.counts || {};
+    const latestLabel = stats.latest?.createdAt ? formatDateTime(stats.latest.createdAt) : '—';
+
+    const renderMetric = (label, data = {}) => {
+        const all = data.all ?? 0;
+        const asAdmin = data.asAdmin ?? 0;
+        const asUser = data.asUser ?? 0;
+        return `
+            <div class="tsi-metric">
+                <div class="tsi-metric-label">${escapeHtml(label)}</div>
+                <div class="tsi-metric-value">${all}</div>
+                <div class="tsi-metric-sub">admin: ${asAdmin} • user: ${asUser}</div>
+            </div>
+        `;
+    };
+
+    container.innerHTML = `
+        <div class="tsi-header">
+            <div class="tsi-user">
+                <div class="tsi-avatar"><img src="${escapeHtml(avatar)}" alt="User avatar" onerror="this.src='https://cdn.discordapp.com/embed/avatars/0.png'" /></div>
+                <div>
+                    <div class="tsi-title">${escapeHtml(displayName)}</div>
+                    <div class="tsi-sub">ID: ${escapeHtml(stats.targetId)}</div>
+                </div>
+            </div>
+            <div class="tsi-chips">
+                <span class="info-tag">Total ${counts.total?.all ?? 0}</span>
+                <span class="info-tag subtle">Admin ${counts.total?.asAdmin ?? 0}</span>
+                <span class="info-tag subtle">User ${counts.total?.asUser ?? 0}</span>
+            </div>
+        </div>
+        <div class="tsi-grid">
+            ${renderMetric('Last 24h', counts.day)}
+            ${renderMetric('Last 7d', counts.week)}
+            ${renderMetric('Last 30d', counts.month)}
+            ${renderMetric('All time', counts.total)}
+        </div>
+        <div class="tsi-footer">Last activity: ${escapeHtml(latestLabel)}</div>
+    `;
+
+    container.classList.remove('hidden');
+}
+
 function resetTicketTable(message = 'Select a guild to view tickets.') {
     state.table.tickets = [];
     state.table.page = 1;
@@ -1566,14 +1955,101 @@ function renderMenuBreakdown(perMenu = []) {
 }
 
 function renderOverview() {
-    if (!state.overview || !ticketTotals.total) return;
+    if (!state.overview) return;
+
     const { totals } = state.overview;
-    ticketTotals.total.textContent = totals?.total?.toLocaleString?.() || '0';
-    ticketTotals.open.textContent = totals?.open?.toLocaleString?.() || '0';
-    ticketTotals.closed.textContent = totals?.closed?.toLocaleString?.() || '0';
-    ticketOwnersInput.value = joinIdList(state.owners);
-    syncTicketOwnersBaseline();
+    if (ticketTotals.total) {
+        ticketTotals.total.textContent = totals?.total?.toLocaleString?.() || '0';
+    }
+    if (ticketTotals.open) {
+        ticketTotals.open.textContent = totals?.open?.toLocaleString?.() || '0';
+    }
+    if (ticketTotals.closed) {
+        ticketTotals.closed.textContent = totals?.closed?.toLocaleString?.() || '0';
+    }
+
+    if (ticketOwnersInput) {
+        ticketOwnersInput.value = joinIdList(state.owners);
+        syncTicketOwnersBaseline();
+    }
+
     renderTicketSettingsForm();
+}
+
+function renderAuditLog() {
+    const { tableBody, status, pageInfo, prev, next } = ticketAuditElements;
+    if (!tableBody) return;
+
+    const loading = state.auditLogLoading;
+    const error = state.auditLogError;
+    const events = Array.isArray(state.auditLog) ? state.auditLog : [];
+    const filter = state.auditLogFilter || 'all';
+    const total = Number.isFinite(state.auditTotal) ? state.auditTotal : events.length;
+    const page = Math.max(1, Number(state.auditPage) || 1);
+    const pages = Math.max(1, Number(state.auditPages) || 1);
+
+    if (status) {
+        const rangeLabel = getAuditRangeLabel(state.auditRangeKey);
+        const prefix = loading ? 'Loading…' : error ? 'Error' : `${total} events`;
+        status.textContent = `${prefix} • ${rangeLabel}`;
+        status.classList.toggle('error', Boolean(error));
+    }
+
+    if (pageInfo) {
+        pageInfo.textContent = `Page ${page} of ${pages}`;
+    }
+    if (prev) {
+        prev.disabled = loading || page <= 1;
+    }
+    if (next) {
+        next.disabled = loading || page >= pages;
+    }
+
+    let visible = events;
+    if (filter !== 'all') {
+        visible = events.filter((entry) => entry.type === filter);
+    }
+
+    if (loading) {
+        tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state">Loading audit log…</div></td></tr>`;
+        return;
+    }
+
+    if (error) {
+        tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state">${escapeHtml(error)}</div></td></tr>`;
+        return;
+    }
+
+    if (!visible.length) {
+        tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state">No audit events yet. Actions will appear here automatically.</div></td></tr>`;
+        return;
+    }
+
+    tableBody.innerHTML = visible.map((event) => {
+        const avatar = event.user?.avatar
+            ? escapeHtml(event.user.avatar)
+            : buildAvatarUrl(event.user?.id, event.user?.avatar_hash || '');
+        const name = escapeHtml(event.user?.name || 'Unknown user');
+        const userId = escapeHtml(event.user?.id || '—');
+        const typeLabel = event.type === 'edit' ? 'Edit' : 'Login';
+        const detail = escapeHtml(event.summary || event.details || '—');
+        const timestamp = event.timestamp ? formatDateTime(event.timestamp) : '—';
+        return `
+            <tr data-audit-id="${escapeHtml(event.id || '')}">
+                <td>
+                    <div class="user-pill">
+                        <span class="avatar" style="background-image:url('${avatar || ''}');"></span>
+                        <span title="${name}">${name}</span>
+                    </div>
+                    <div class="muted" style="font-size:0.85rem; margin-top:0.25rem;">${userId}</div>
+                </td>
+                <td><span class="badge subtle">${typeLabel}</span></td>
+                <td>${detail}</td>
+                <td>${escapeHtml(timestamp)}</td>
+                <td><button type="button" class="ghost" data-audit-view>View</button></td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function renderAnalytics() {
@@ -1744,8 +2220,22 @@ const ADMIN_RANGE_LABELS = {
     custom: 'Custom range'
 };
 
+const AUDIT_RANGE_LABELS = {
+    day: 'Last 24 hours',
+    week: 'Last 7 days',
+    month: 'Last 30 days',
+    quarter: 'Last 90 days',
+    half: 'Last 180 days',
+    year: 'Last 365 days',
+    custom: 'Custom range'
+};
+
 function getAdminRangeLabel(rangeKey) {
     return ADMIN_RANGE_LABELS[rangeKey] || 'Selected range';
+}
+
+function getAuditRangeLabel(rangeKey) {
+    return AUDIT_RANGE_LABELS[rangeKey] || 'Selected range';
 }
 
 function formatLocalDateTimeInput(date) {
@@ -1788,10 +2278,106 @@ function normalizeAdminCustomRange(startVal, endVal) {
     };
 }
 
+function getDefaultAuditCustomRange() {
+    const maxIso = nowIsoLocal();
+    const endDate = new Date(maxIso);
+    const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+    return {
+        start: state.auditRangeStart || formatLocalDateTimeInput(startDate),
+        end: state.auditRangeEnd || formatLocalDateTimeInput(endDate)
+    };
+}
+
+function normalizeAuditCustomRange(startVal, endVal) {
+    const maxIso = nowIsoLocal();
+    const maxDate = new Date(maxIso);
+    let startDate = startVal ? new Date(startVal) : null;
+    let endDate = endVal ? new Date(endVal) : null;
+    if (!startDate || Number.isNaN(startDate.getTime())) return null;
+    if (!endDate || Number.isNaN(endDate.getTime())) {
+        endDate = maxDate;
+    }
+    if (startDate > maxDate) startDate = maxDate;
+    if (endDate > maxDate) endDate = maxDate;
+    if (endDate < startDate) endDate = startDate;
+    return {
+        start: formatLocalDateTimeInput(startDate),
+        end: formatLocalDateTimeInput(endDate)
+    };
+}
+
 function promptAdminCustomRange() {
     const defaults = getDefaultAdminCustomRange();
     const dialog = ensureAdminCustomRangeDialog();
     return openAdminCustomRangeDialog(dialog, defaults);
+}
+
+function promptAuditCustomRange() {
+    const defaults = getDefaultAuditCustomRange();
+    const dialog = ensureAuditCustomRangeDialog();
+    return openAuditCustomRangeDialog(dialog, defaults);
+}
+
+/* ── Reusable confirmation dialog ─────────────────────────── */
+function showConfirmDialog({ title = 'Are you sure?', message = '', confirmLabel = 'Delete', confirmStyle = 'danger' } = {}) {
+    return new Promise((resolve) => {
+        const styleId = 'confirm-dialog-styles';
+        if (!document.getElementById(styleId)) {
+            const s = document.createElement('style');
+            s.id = styleId;
+            s.textContent = `
+                .confirm-dialog { border: 1px solid rgba(255,255,255,0.08); border-radius: 18px; padding: 0; background: linear-gradient(145deg, rgba(15,19,28,0.97), rgba(12,15,24,0.93)); color: var(--text-primary); width: min(420px, 92vw); box-shadow: 0 22px 48px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.02); animation: confirmDialogIn 0.2s ease; }
+                .confirm-dialog::backdrop { background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); }
+                @keyframes confirmDialogIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+                .confirm-dialog__body { display: flex; flex-direction: column; gap: 0.6rem; padding: 1.6rem 1.6rem 0.8rem; }
+                .confirm-dialog__icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; margin-bottom: 0.2rem; }
+                .confirm-dialog__icon--danger { background: rgba(239,68,68,0.12); color: #ef4444; }
+                .confirm-dialog__icon--warning { background: rgba(255,183,77,0.12); color: #ffb74d; }
+                .confirm-dialog__title { margin: 0; font-size: 1.15rem; font-weight: 700; }
+                .confirm-dialog__message { margin: 0; color: var(--text-secondary); font-size: 0.92rem; line-height: 1.45; }
+                .confirm-dialog__actions { display: flex; justify-content: flex-end; gap: 0.65rem; padding: 0.8rem 1.6rem 1.4rem; }
+                .confirm-dialog__btn { padding: 0.58rem 1.15rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--text-primary); font-weight: 700; font-size: 0.88rem; cursor: pointer; transition: transform 0.08s ease, filter 0.12s ease, background 0.15s ease; }
+                .confirm-dialog__btn:hover { filter: brightness(1.06); background: rgba(255,255,255,0.08); }
+                .confirm-dialog__btn:active { transform: translateY(1px); }
+                .confirm-dialog__btn--danger { background: linear-gradient(135deg, #dc2626, #ef4444); border-color: transparent; color: #fff; box-shadow: 0 8px 20px rgba(239,68,68,0.3); }
+                .confirm-dialog__btn--danger:hover { filter: brightness(1.08); background: linear-gradient(135deg, #dc2626, #ef4444); }
+                .confirm-dialog__btn--warning { background: linear-gradient(135deg, #e6a020, #ffb74d); border-color: transparent; color: #1a1a2e; box-shadow: 0 8px 20px rgba(255,183,77,0.3); }
+                .confirm-dialog__btn--warning:hover { filter: brightness(1.08); background: linear-gradient(135deg, #e6a020, #ffb74d); }
+            `;
+            document.head.appendChild(s);
+        }
+
+        const iconSvg = confirmStyle === 'danger'
+            ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
+            : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+
+        const dialog = document.createElement('dialog');
+        dialog.className = 'confirm-dialog';
+        dialog.innerHTML = `
+            <div class="confirm-dialog__body">
+                <div class="confirm-dialog__icon confirm-dialog__icon--${confirmStyle}">${iconSvg}</div>
+                <h3 class="confirm-dialog__title">${title}</h3>
+                ${message ? `<p class="confirm-dialog__message">${message}</p>` : ''}
+            </div>
+            <div class="confirm-dialog__actions">
+                <button type="button" class="confirm-dialog__btn" data-action="cancel">Cancel</button>
+                <button type="button" class="confirm-dialog__btn confirm-dialog__btn--${confirmStyle}" data-action="confirm">${confirmLabel}</button>
+            </div>
+        `;
+        document.body.appendChild(dialog);
+
+        const cleanup = () => {
+            dialog.removeEventListener('cancel', handleCancel);
+            dialog.remove();
+        };
+        const handleCancel = () => { cleanup(); resolve(false); };
+        const handleConfirm = () => { cleanup(); resolve(true); };
+
+        dialog.querySelector('[data-action="cancel"]').addEventListener('click', handleCancel);
+        dialog.querySelector('[data-action="confirm"]').addEventListener('click', handleConfirm);
+        dialog.addEventListener('cancel', handleCancel, { once: true });
+        dialog.showModal();
+    });
 }
 
 function ensureAdminCustomRangeDialog() {
@@ -1827,6 +2413,41 @@ function ensureAdminCustomRangeDialog() {
 
     state.adminRangeDialog = { dialog, form, startInput, endInput, cancelButton };
     return state.adminRangeDialog;
+}
+
+function ensureAuditCustomRangeDialog() {
+    ensureAdminRangeDialogStyles();
+    if (state.auditRangeDialog) return state.auditRangeDialog;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'admin-range-dialog';
+    dialog.innerHTML = `
+        <form method="dialog" class="admin-range-dialog__form">
+            <header>
+                <h3>Select custom range</h3>
+                <p>Use your local time. Future dates are clamped to now.</p>
+            </header>
+            <label>
+                <span>Start</span>
+                <input type="datetime-local" name="start" required>
+            </label>
+            <label>
+                <span>End</span>
+                <input type="datetime-local" name="end" required>
+            </label>
+            <footer>
+                <button type="button" data-action="cancel">Cancel</button>
+                <button type="submit" data-action="confirm">Apply</button>
+            </footer>
+        </form>
+    `;
+    document.body.appendChild(dialog);
+    const form = dialog.querySelector('form');
+    const startInput = form.querySelector('input[name="start"]');
+    const endInput = form.querySelector('input[name="end"]');
+    const cancelButton = form.querySelector('[data-action="cancel"]');
+
+    state.auditRangeDialog = { dialog, form, startInput, endInput, cancelButton };
+    return state.auditRangeDialog;
 }
 
 function ensureAdminRangeDialogStyles() {
@@ -1889,6 +2510,42 @@ function openAdminCustomRangeDialog(dialogRefs, defaults) {
     });
 }
 
+function openAuditCustomRangeDialog(dialogRefs, defaults) {
+    const { dialog, form, startInput, endInput, cancelButton } = dialogRefs;
+    return new Promise((resolve) => {
+        const cleanup = () => {
+            form.removeEventListener('submit', handleSubmit);
+            cancelButton.removeEventListener('click', handleCancel);
+            dialog.removeEventListener('cancel', handleCancel);
+        };
+
+        const handleCancel = () => {
+            cleanup();
+            dialog.close();
+            resolve(null);
+        };
+
+        const handleSubmit = (event) => {
+            event.preventDefault();
+            const normalized = normalizeAuditCustomRange(startInput.value, endInput.value);
+            if (!normalized) {
+                window.alert('Enter a valid start and end time for the custom range.');
+                return;
+            }
+            cleanup();
+            dialog.close();
+            resolve(normalized);
+        };
+
+        startInput.value = defaults.start;
+        endInput.value = defaults.end;
+        form.addEventListener('submit', handleSubmit);
+        cancelButton.addEventListener('click', handleCancel);
+        dialog.addEventListener('cancel', handleCancel, { once: true });
+        dialog.showModal();
+    });
+}
+
 async function setAdminRange(rangeKey, { skipLoad = false } = {}) {
     const normalized = ADMIN_RANGE_LABELS[rangeKey] ? rangeKey : 'month';
     const previous = state.adminFilters.rangeKey;
@@ -1919,6 +2576,42 @@ async function setAdminRange(rangeKey, { skipLoad = false } = {}) {
     }
     if (!skipLoad && state.view === 'detail' && state.analyticsView === 'support' && state.guildId) {
         loadAdminStats();
+    }
+}
+
+async function setAuditRange(rangeKey, { skipLoad = false } = {}) {
+    const normalized = AUDIT_RANGE_LABELS[rangeKey] ? rangeKey : 'month';
+    const previous = state.auditRangeKey;
+    if (normalized === previous && normalized !== 'custom') {
+        if (ticketAuditElements.range && ticketAuditElements.range.value !== normalized) {
+            ticketAuditElements.range.value = normalized;
+        }
+        return;
+    }
+
+    if (normalized === 'custom') {
+        const customRange = await promptAuditCustomRange();
+        if (!customRange) {
+            if (ticketAuditElements.range) {
+                ticketAuditElements.range.value = previous;
+            }
+            return;
+        }
+        state.auditRangeStart = customRange.start;
+        state.auditRangeEnd = customRange.end;
+    } else {
+        state.auditRangeStart = '';
+        state.auditRangeEnd = '';
+    }
+
+    state.auditRangeKey = normalized;
+    state.auditPage = 1;
+    if (ticketAuditElements.range && ticketAuditElements.range.value !== normalized) {
+        ticketAuditElements.range.value = normalized;
+    }
+
+    if (!skipLoad && state.view === 'detail' && state.guildId) {
+        await loadAuditLog();
     }
 }
 
@@ -2448,6 +3141,718 @@ function changeAdminFeedbackPage(delta) {
     loadAdminFeedback({ adminId: selectedAdminId, page: nextPage });
 }
 
+function getFeedbackDesignerFieldElements() {
+    if (!ticketSettingsForm?.elements) return null;
+    const elements = ticketSettingsForm.elements;
+    return {
+        canvasWidth: elements.feedback_canvas_width,
+        canvasHeight: elements.feedback_canvas_height,
+        avatarX: elements.feedback_avatar_x,
+        avatarY: elements.feedback_avatar_y,
+        avatarSize: elements.feedback_avatar_size,
+        starsX: elements.feedback_stars_x,
+        starsY: elements.feedback_stars_y,
+        starsSize: elements.feedback_stars_size,
+        starsGap: elements.feedback_stars_gap,
+        messageX: elements.feedback_message_x,
+        messageY: elements.feedback_message_y,
+        messageWidth: elements.feedback_message_width,
+        messageHeight: elements.feedback_message_height,
+        messageFontSize: elements.feedback_message_font_size,
+        messageColor: elements.feedback_message_color,
+        messagePlaceholder: elements.feedback_message_placeholder,
+        metaX: elements.feedback_meta_x,
+        metaY: elements.feedback_meta_y,
+        metaColor: elements.feedback_meta_color,
+        metaFontSize: elements.feedback_meta_font_size,
+        backgroundImage: elements.feedback_background_image,
+        emptyStarImage: elements.feedback_empty_star_image,
+        fullStarImage: elements.feedback_full_star_image,
+        lineImage: elements.feedback_line_image
+    };
+}
+
+function setFeedbackImageStatus(path, value, mode = 'value') {
+    const el = document.querySelector(`[data-feedback-image-status="${path}"]`);
+    if (!el) return;
+    if (mode === 'message') {
+        el.textContent = value || 'No image selected.';
+        return;
+    }
+    if (value) {
+        try {
+            const url = new URL(value);
+            const shortPath = `${url.origin}${url.pathname}`;
+            el.textContent = `Selected: ${shortPath.slice(0, 80)}${shortPath.length > 80 ? '…' : ''}`;
+        } catch (_error) {
+            el.textContent = `Selected: ${String(value).slice(0, 80)}`;
+        }
+    } else {
+        el.textContent = 'No image selected.';
+    }
+}
+
+function applyFeedbackDesignerToForm(settings) {
+    const normalized = normalizeFeedbackDesignerSettings(settings);
+    feedbackDesignerState = normalized;
+    const fields = getFeedbackDesignerFieldElements();
+    if (!fields) return;
+
+    if (fields.canvasWidth) fields.canvasWidth.value = normalized.canvas.width;
+    if (fields.canvasHeight) fields.canvasHeight.value = normalized.canvas.height;
+    if (fields.avatarX) fields.avatarX.value = normalized.avatar.x;
+    if (fields.avatarY) fields.avatarY.value = normalized.avatar.y;
+    if (fields.avatarSize) fields.avatarSize.value = normalized.avatar.size;
+    if (fields.starsX) fields.starsX.value = normalized.stars.x;
+    if (fields.starsY) fields.starsY.value = normalized.stars.y;
+    if (fields.starsSize) fields.starsSize.value = normalized.stars.size;
+    if (fields.starsGap) fields.starsGap.value = normalized.stars.gap;
+    if (fields.messageX) fields.messageX.value = normalized.message.x;
+    if (fields.messageY) fields.messageY.value = normalized.message.y;
+    if (fields.messageWidth) fields.messageWidth.value = normalized.message.width;
+    if (fields.messageHeight) fields.messageHeight.value = normalized.message.height;
+    if (fields.messageFontSize) fields.messageFontSize.value = normalized.message.fontSize;
+    if (fields.messageColor) fields.messageColor.value = normalized.message.color;
+    if (fields.messagePlaceholder) fields.messagePlaceholder.value = normalized.message.placeholder;
+    if (fields.metaX) fields.metaX.value = normalized.meta.x;
+    if (fields.metaY) fields.metaY.value = normalized.meta.y;
+    if (fields.metaColor) fields.metaColor.value = normalized.meta.color;
+    if (fields.metaFontSize) fields.metaFontSize.value = normalized.meta.fontSize;
+    if (fields.backgroundImage) fields.backgroundImage.value = normalized.backgroundImage || '';
+    if (fields.emptyStarImage) fields.emptyStarImage.value = normalized.emptyStarImage || '';
+    if (fields.fullStarImage) fields.fullStarImage.value = normalized.fullStarImage || '';
+    if (fields.lineImage) fields.lineImage.value = normalized.lineImage || '';
+
+    setFeedbackImageStatus('backgroundImage', normalized.backgroundImage);
+    setFeedbackImageStatus('emptyStarImage', normalized.emptyStarImage);
+    setFeedbackImageStatus('fullStarImage', normalized.fullStarImage);
+    setFeedbackImageStatus('lineImage', normalized.lineImage);
+
+    if (feedbackSettingsJsonInput) {
+        feedbackSettingsJsonInput.value = JSON.stringify(normalized);
+    }
+    drawFeedbackDesignerCanvas(normalized);
+}
+
+function readFeedbackDesignerFromForm() {
+    const fields = getFeedbackDesignerFieldElements();
+    if (!fields) return normalizeFeedbackDesignerSettings(FEEDBACK_DESIGNER_DEFAULTS);
+
+    const raw = {
+        backgroundImage: fields.backgroundImage?.value || null,
+        emptyStarImage: fields.emptyStarImage?.value || null,
+        fullStarImage: fields.fullStarImage?.value || null,
+        lineImage: fields.lineImage?.value || null,
+        canvas: {
+            width: fields.canvasWidth?.value,
+            height: fields.canvasHeight?.value
+        },
+        avatar: {
+            x: fields.avatarX?.value,
+            y: fields.avatarY?.value,
+            size: fields.avatarSize?.value
+        },
+        stars: {
+            x: fields.starsX?.value,
+            y: fields.starsY?.value,
+            size: fields.starsSize?.value,
+            gap: fields.starsGap?.value,
+            max: 5
+        },
+        message: {
+            x: fields.messageX?.value,
+            y: fields.messageY?.value,
+            width: fields.messageWidth?.value,
+            height: fields.messageHeight?.value,
+            fontSize: fields.messageFontSize?.value,
+            color: fields.messageColor?.value,
+            placeholder: fields.messagePlaceholder?.value
+        },
+        meta: {
+            x: fields.metaX?.value,
+            y: fields.metaY?.value,
+            color: fields.metaColor?.value,
+            fontSize: fields.metaFontSize?.value
+        }
+    };
+
+    const normalized = normalizeFeedbackDesignerSettings(raw);
+    if (feedbackSettingsJsonInput) {
+        feedbackSettingsJsonInput.value = JSON.stringify(normalized);
+    }
+    feedbackDesignerState = normalized;
+    return normalized;
+}
+
+async function loadImageSafe(url) {
+    if (!url) return null;
+    return new Promise((resolve) => {
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.onload = () => resolve(image);
+        image.onerror = () => resolve(null);
+        image.src = url;
+    });
+}
+
+function clampFeedbackObjectInCanvas(obj, canvas) {
+    if (!obj || !canvas) return;
+    const width = canvas.getWidth();
+    const height = canvas.getHeight();
+    const bounds = obj.getBoundingRect(true);
+
+    if (bounds.left < 0) {
+        obj.left -= bounds.left;
+    } else if (bounds.left + bounds.width > width) {
+        obj.left -= (bounds.left + bounds.width - width);
+    }
+
+    if (bounds.top < 0) {
+        obj.top -= bounds.top;
+    } else if (bounds.top + bounds.height > height) {
+        obj.top -= (bounds.top + bounds.height - height);
+    }
+}
+
+function syncFeedbackMessageGuideRect(messageObj) {
+    const guide = feedbackFabricObjects.messageGuide;
+    if (!guide || !messageObj) return;
+
+    const left = Math.round(messageObj.left || 0);
+    const top = Math.round(messageObj.top || 0);
+    const width = Math.max(1, Math.round(messageObj.getScaledWidth?.() || messageObj.width || 1));
+    const height = Math.max(1, Math.round(messageObj.getScaledHeight?.() || messageObj.height || 1));
+
+    guide.set({ left, top, width, height });
+    guide.setCoords();
+}
+
+function initFeedbackFabricCanvas() {
+    if (!feedbackDesignerCanvas || !window.fabric) return null;
+    if (feedbackFabricCanvas) {
+        feedbackFabricCanvas.dispose();
+    }
+
+    feedbackFabricCanvas = new window.fabric.Canvas(feedbackDesignerCanvas, {
+        selection: true,
+        preserveObjectStacking: true
+    });
+
+    window.fabric.Object.prototype.transparentCorners = false;
+    window.fabric.Object.prototype.cornerColor = '#4C8BFD';
+    window.fabric.Object.prototype.cornerStyle = 'circle';
+    window.fabric.Object.prototype.cornerSize = 10;
+
+    feedbackFabricCanvas.on('object:moving', (event) => {
+        const target = event?.target;
+        clampFeedbackObjectInCanvas(target, feedbackFabricCanvas);
+        if (target?.data?.key === 'message') {
+            syncFeedbackMessageGuideRect(target);
+            feedbackFabricCanvas?.renderAll();
+        }
+    });
+
+    feedbackFabricCanvas.on('object:scaling', (event) => {
+        const target = event?.target;
+        clampFeedbackObjectInCanvas(target, feedbackFabricCanvas);
+        if (target?.data?.key === 'message') {
+            syncFeedbackMessageGuideRect(target);
+            feedbackFabricCanvas?.renderAll();
+        }
+    });
+
+    feedbackFabricCanvas.on('object:modified', (event) => {
+        const obj = event?.target;
+        if (!obj?.data?.key) return;
+        const key = obj.data.key;
+        const fields = getFeedbackDesignerFieldElements();
+        if (!fields) return;
+
+        const left = Math.round(obj.left || 0);
+        const top = Math.round(obj.top || 0);
+
+        if (key === 'avatar') {
+            const scaledSize = Math.round(obj.getScaledWidth());
+            if (fields.avatarX) fields.avatarX.value = left;
+            if (fields.avatarY) fields.avatarY.value = top;
+            if (fields.avatarSize) fields.avatarSize.value = scaledSize;
+            obj.scaleX = 1;
+            obj.scaleY = 1;
+            obj.set({ radius: Math.max(16, Math.floor(scaledSize / 2)) });
+        }
+
+        if (key === 'message') {
+            const transformAction = String(event?.transform?.action || '').toLowerCase();
+            const isResizeAction = transformAction.includes('scale') || transformAction.includes('resize');
+
+            if (fields.messageX) fields.messageX.value = left;
+            if (fields.messageY) fields.messageY.value = top;
+
+            if (isResizeAction) {
+                const scaledWidth = Math.max(180, Math.min(1400, Math.round(obj.getScaledWidth())));
+                const scaledHeight = Math.max(48, Math.min(900, Math.round(obj.getScaledHeight())));
+                if (fields.messageWidth) fields.messageWidth.value = scaledWidth;
+                if (fields.messageHeight) fields.messageHeight.value = scaledHeight;
+                obj.set({ width: scaledWidth, height: scaledHeight, scaleX: 1, scaleY: 1 });
+                obj.clipPath = new window.fabric.Rect({
+                    left: 0,
+                    top: 0,
+                    width: scaledWidth,
+                    height: scaledHeight,
+                    originX: 'left',
+                    originY: 'top'
+                });
+            } else {
+                obj.set({ scaleX: 1, scaleY: 1 });
+            }
+
+            syncFeedbackMessageGuideRect(obj);
+        }
+
+        if (key === 'meta') {
+            const baseFont = Number(obj.fontSize) || FEEDBACK_DESIGNER_DEFAULTS.meta.fontSize;
+            const scaledFont = Math.max(10, Math.min(56, Math.round(baseFont * (obj.scaleY || 1))));
+            if (fields.metaX) fields.metaX.value = left;
+            if (fields.metaY) fields.metaY.value = top;
+            if (fields.metaFontSize) fields.metaFontSize.value = scaledFont;
+            obj.set({ fontSize: scaledFont, scaleX: 1, scaleY: 1 });
+        }
+
+        if (key === 'stars') {
+            if (fields.starsX) fields.starsX.value = left;
+            if (fields.starsY) fields.starsY.value = top;
+            const currentSize = Number(fields.starsSize?.value || FEEDBACK_DESIGNER_DEFAULTS.stars.size);
+            const currentGap = Number(fields.starsGap?.value || FEEDBACK_DESIGNER_DEFAULTS.stars.gap);
+            const scale = Math.max(0.1, Number(obj.scaleX || obj.scaleY || 1));
+            const nextSize = Math.max(10, Math.min(120, Math.round(currentSize * scale)));
+            const nextGap = Math.max(0, Math.min(80, Math.round(currentGap * scale)));
+
+            if (fields.starsSize) fields.starsSize.value = nextSize;
+            if (fields.starsGap) fields.starsGap.value = nextGap;
+
+            obj.scaleX = 1;
+            obj.scaleY = 1;
+
+            drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+            return;
+        }
+
+        feedbackFabricCanvas?.renderAll();
+        handleTicketSettingsChange();
+    });
+
+    return feedbackFabricCanvas;
+}
+
+function applyFeedbackCanvasResponsiveSize(canvas, sourceWidth, sourceHeight) {
+    if (!canvas || !feedbackDesignerCanvas) return;
+
+    const wrap = feedbackDesignerCanvas.closest('.feedback-designer-preview-wrap');
+    if (!wrap) return;
+
+    const baseWidth = Math.max(1, Number(sourceWidth) || Number(canvas.getWidth()) || 1);
+    const baseHeight = Math.max(1, Number(sourceHeight) || Number(canvas.getHeight()) || 1);
+    const wrapRect = wrap.getBoundingClientRect();
+    const measuredWrapWidth = Math.floor(wrapRect.width || wrap.clientWidth || 0);
+
+    // When settings tab is hidden, width can be near 0. Do not shrink to tiny size.
+    if (measuredWrapWidth < 260) {
+        canvas.setDimensions({ width: baseWidth, height: baseHeight }, { cssOnly: true });
+
+        if (canvas.wrapperEl) {
+            canvas.wrapperEl.style.width = `${baseWidth}px`;
+            canvas.wrapperEl.style.height = `${baseHeight}px`;
+            canvas.wrapperEl.style.maxWidth = '100%';
+            canvas.wrapperEl.style.marginInline = 'auto';
+        }
+        if (canvas.lowerCanvasEl) {
+            canvas.lowerCanvasEl.style.width = `${baseWidth}px`;
+            canvas.lowerCanvasEl.style.height = `${baseHeight}px`;
+        }
+        if (canvas.upperCanvasEl) {
+            canvas.upperCanvasEl.style.width = `${baseWidth}px`;
+            canvas.upperCanvasEl.style.height = `${baseHeight}px`;
+        }
+
+        canvas.calcOffset();
+        return;
+    }
+
+    const style = window.getComputedStyle(wrap);
+    const horizontalPadding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+    const availableWidth = Math.max(1, Math.floor(measuredWrapWidth - horizontalPadding));
+
+    const viewportCap = Math.min(Math.floor(window.innerHeight * 0.72), 680);
+    const verticalPadding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+    const availableHeight = Math.max(220, viewportCap - Math.floor(verticalPadding));
+
+    const widthScale = availableWidth / baseWidth;
+    const heightScale = availableHeight / baseHeight;
+    const rawScale = Math.min(widthScale, heightScale);
+    const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
+
+    const cssWidth = Math.max(1, Math.round(baseWidth * scale));
+    const cssHeight = Math.max(1, Math.round(baseHeight * scale));
+
+    canvas.setDimensions({ width: cssWidth, height: cssHeight }, { cssOnly: true });
+
+    if (canvas.wrapperEl) {
+        canvas.wrapperEl.style.width = `${cssWidth}px`;
+        canvas.wrapperEl.style.height = `${cssHeight}px`;
+        canvas.wrapperEl.style.maxWidth = '100%';
+        canvas.wrapperEl.style.marginInline = 'auto';
+    }
+    if (canvas.lowerCanvasEl) {
+        canvas.lowerCanvasEl.style.width = `${cssWidth}px`;
+        canvas.lowerCanvasEl.style.height = `${cssHeight}px`;
+    }
+    if (canvas.upperCanvasEl) {
+        canvas.upperCanvasEl.style.width = `${cssWidth}px`;
+        canvas.upperCanvasEl.style.height = `${cssHeight}px`;
+    }
+
+    canvas.calcOffset();
+}
+
+function drawFeedbackDesignerCanvasFallback(settings = feedbackDesignerState) {
+    if (!feedbackDesignerCanvas) return;
+    const normalized = normalizeFeedbackDesignerSettings(settings);
+    const ctx = feedbackDesignerCanvas.getContext('2d');
+    if (!ctx) return;
+
+    feedbackDesignerCanvas.width = normalized.canvas.width;
+    feedbackDesignerCanvas.height = normalized.canvas.height;
+
+    ctx.clearRect(0, 0, normalized.canvas.width, normalized.canvas.height);
+    const gradient = ctx.createLinearGradient(0, 0, normalized.canvas.width, normalized.canvas.height);
+    gradient.addColorStop(0, '#1b2840');
+    gradient.addColorStop(1, '#0a0f18');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, normalized.canvas.width, normalized.canvas.height);
+
+    const avatarRadius = normalized.avatar.size / 2;
+    ctx.beginPath();
+    ctx.arc(normalized.avatar.x + avatarRadius, normalized.avatar.y + avatarRadius, avatarRadius, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fill();
+
+    for (let i = 0; i < normalized.stars.max; i += 1) {
+        const x = normalized.stars.x + i * (normalized.stars.size + normalized.stars.gap);
+        const y = normalized.stars.y;
+        ctx.font = `${normalized.stars.size}px Inter, sans-serif`;
+        ctx.fillStyle = i < 4 ? '#facc15' : '#4b5563';
+        ctx.fillText('★', x, y + normalized.stars.size);
+    }
+
+    ctx.fillStyle = normalized.meta.color;
+    ctx.font = `${normalized.meta.fontSize}px Inter, sans-serif`;
+    ctx.fillText('@username', normalized.meta.x, normalized.meta.y);
+
+    ctx.fillStyle = normalized.message.color;
+    ctx.font = `${normalized.message.fontSize}px Inter, sans-serif`;
+    const lineHeight = Math.max(16, Math.round(normalized.message.fontSize * 1.3));
+    const maxLines = Math.max(1, Math.floor(normalized.message.height / lineHeight));
+
+    const radius = Math.max(8, Math.min(24, Math.round(Math.min(normalized.message.width, normalized.message.height) * 0.12)));
+    const x = normalized.message.x;
+    const y = normalized.message.y;
+    const w = normalized.message.width;
+    const h = normalized.message.height;
+
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(76, 139, 253, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(76, 139, 253, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = normalized.message.color;
+    const paragraph = (normalized.message.placeholder || '').trim();
+    if (paragraph) {
+        const words = paragraph.split(/\s+/g);
+        const lines = [];
+        let currentLine = '';
+        for (let i = 0; i < words.length; i += 1) {
+            const next = currentLine ? `${currentLine} ${words[i]}` : words[i];
+            if (ctx.measureText(next).width <= normalized.message.width || !currentLine) {
+                currentLine = next;
+            } else {
+                lines.push(currentLine);
+                currentLine = words[i];
+                if (lines.length >= maxLines) break;
+            }
+        }
+        if (currentLine && lines.length < maxLines) {
+            lines.push(currentLine);
+        }
+        lines.slice(0, maxLines).forEach((line, index) => {
+            ctx.fillText(line, normalized.message.x, normalized.message.y + (index * lineHeight));
+        });
+    }
+}
+
+async function drawFeedbackDesignerCanvas(settings = feedbackDesignerState) {
+    if (!feedbackDesignerCanvas) return;
+    const normalized = normalizeFeedbackDesignerSettings(settings);
+    feedbackDesignerState = normalized;
+
+    if (!window.fabric) {
+        drawFeedbackDesignerCanvasFallback(normalized);
+        return;
+    }
+
+    const canvas = feedbackFabricCanvas || initFeedbackFabricCanvas();
+    if (!canvas) {
+        drawFeedbackDesignerCanvasFallback(normalized);
+        return;
+    }
+
+    canvas.off('object:moving');
+    canvas.off('object:modified');
+    canvas.clear();
+    canvas.setWidth(normalized.canvas.width);
+    canvas.setHeight(normalized.canvas.height);
+    feedbackDesignerCanvas.width = normalized.canvas.width;
+    feedbackDesignerCanvas.height = normalized.canvas.height;
+    applyFeedbackCanvasResponsiveSize(canvas, normalized.canvas.width, normalized.canvas.height);
+
+    canvas.setBackgroundColor('#0b111c', canvas.renderAll.bind(canvas));
+    canvas.setBackgroundImage(null, canvas.renderAll.bind(canvas));
+
+    if (normalized.backgroundImage) {
+        await new Promise((resolve) => {
+            window.fabric.Image.fromURL(normalized.backgroundImage, (img) => {
+                if (img) {
+                    const scaleX = canvas.getWidth() / img.width;
+                    const scaleY = canvas.getHeight() / img.height;
+                    img.set({ selectable: false, evented: false });
+                    canvas.setBackgroundImage(img, canvas.renderAll.bind(canvas), { scaleX, scaleY });
+                }
+                resolve();
+            }, { crossOrigin: 'anonymous' });
+        });
+    }
+
+    const avatar = new window.fabric.Circle({
+        radius: Math.max(16, Math.floor(normalized.avatar.size / 2)),
+        left: normalized.avatar.x,
+        top: normalized.avatar.y,
+        fill: 'rgba(76, 139, 253, 0.35)',
+        stroke: '#4C8BFD',
+        strokeWidth: 3,
+        originX: 'left',
+        originY: 'top',
+        data: { key: 'avatar' }
+    });
+    avatar.lockRotation = true;
+    avatar.lockScalingFlip = true;
+    avatar.hasRotatingPoint = false;
+
+    const message = new window.fabric.Textbox((normalized.message.placeholder || '').trim() || ' ', {
+        left: normalized.message.x,
+        top: normalized.message.y,
+        width: normalized.message.width,
+        height: normalized.message.height,
+        fill: normalized.message.color,
+        fontSize: normalized.message.fontSize,
+        fontFamily: 'Inter, sans-serif',
+        fontWeight: 500,
+        editable: false,
+        backgroundColor: 'transparent',
+        data: { key: 'message' }
+    });
+    message.clipPath = new window.fabric.Rect({
+        left: 0,
+        top: 0,
+        width: normalized.message.width,
+        height: normalized.message.height,
+        originX: 'left',
+        originY: 'top'
+    });
+    message.lockRotation = true;
+    message.lockScalingFlip = true;
+    message.hasRotatingPoint = false;
+
+    const messageGuide = new window.fabric.Rect({
+        left: normalized.message.x,
+        top: normalized.message.y,
+        width: normalized.message.width,
+        height: normalized.message.height,
+        rx: 14,
+        ry: 14,
+        fill: 'rgba(76, 139, 253, 0.12)',
+        stroke: 'rgba(76, 139, 253, 0.9)',
+        strokeWidth: 2,
+        strokeDashArray: [8, 6],
+        selectable: false,
+        evented: false,
+        excludeFromExport: true,
+        objectCaching: false
+    });
+
+    const meta = new window.fabric.Textbox('@username', {
+        left: normalized.meta.x,
+        top: normalized.meta.y,
+        fill: normalized.meta.color,
+        fontSize: normalized.meta.fontSize,
+        fontFamily: 'Inter, sans-serif',
+        fontWeight: 700,
+        editable: false,
+        data: { key: 'meta' }
+    });
+    meta.lockRotation = true;
+    meta.lockScalingFlip = true;
+    meta.hasRotatingPoint = false;
+
+    const starObjects = [];
+    const starCount = Math.max(1, Math.min(5, normalized.stars.max || 5));
+    for (let i = 0; i < starCount; i += 1) {
+        const useFilled = i < 4;
+        const sourceUrl = useFilled ? normalized.fullStarImage : normalized.emptyStarImage;
+
+        if (sourceUrl) {
+            // eslint-disable-next-line no-await-in-loop
+            const imageObj = await new Promise((resolve) => {
+                window.fabric.Image.fromURL(sourceUrl, (img) => resolve(img || null), { crossOrigin: 'anonymous' });
+            });
+            if (imageObj) {
+                const scale = normalized.stars.size / Math.max(imageObj.width, imageObj.height, 1);
+                imageObj.set({
+                    left: i * (normalized.stars.size + normalized.stars.gap),
+                    top: 0,
+                    scaleX: scale,
+                    scaleY: scale,
+                    selectable: false,
+                    evented: false
+                });
+                starObjects.push(imageObj);
+                continue;
+            }
+        }
+
+        starObjects.push(new window.fabric.Text('★', {
+            left: i * (normalized.stars.size + normalized.stars.gap),
+            top: 0,
+            fontSize: normalized.stars.size,
+            fill: useFilled ? '#facc15' : '#4b5563',
+            fontFamily: 'Inter, sans-serif',
+            selectable: false,
+            evented: false
+        }));
+    }
+
+    const stars = new window.fabric.Group(starObjects, {
+        left: normalized.stars.x,
+        top: normalized.stars.y,
+        originX: 'left',
+        originY: 'top',
+        data: { key: 'stars' }
+    });
+    stars.lockScalingX = false;
+    stars.lockScalingY = false;
+    stars.lockRotation = true;
+    stars.lockUniScaling = true;
+    stars.lockScalingFlip = true;
+    stars.hasRotatingPoint = false;
+
+    [avatar, message, meta, stars].forEach((obj) => {
+        obj.set({ borderColor: '#4C8BFD', cornerColor: '#4C8BFD', cornerStyle: 'circle', cornerSize: 10 });
+        obj.setControlsVisibility({ mtr: false });
+    });
+
+    canvas.add(avatar, messageGuide, message, meta, stars);
+    feedbackFabricObjects.avatar = avatar;
+    feedbackFabricObjects.messageGuide = messageGuide;
+    feedbackFabricObjects.message = message;
+    feedbackFabricObjects.meta = meta;
+    feedbackFabricObjects.stars = stars;
+
+    canvas.on('object:moving', (event) => {
+        clampFeedbackObjectInCanvas(event?.target, canvas);
+    });
+    canvas.on('object:modified', (event) => {
+        const obj = event?.target;
+        if (!obj?.data?.key) return;
+        const key = obj.data.key;
+        const fields = getFeedbackDesignerFieldElements();
+        if (!fields) return;
+
+        const left = Math.round(obj.left || 0);
+        const top = Math.round(obj.top || 0);
+
+        if (key === 'avatar') {
+            const scaledSize = Math.round(obj.getScaledWidth());
+            if (fields.avatarX) fields.avatarX.value = left;
+            if (fields.avatarY) fields.avatarY.value = top;
+            if (fields.avatarSize) fields.avatarSize.value = scaledSize;
+            obj.scaleX = 1;
+            obj.scaleY = 1;
+            obj.set({ radius: Math.max(16, Math.floor(scaledSize / 2)) });
+        }
+        if (key === 'message') {
+            const scaledWidth = Math.max(180, Math.min(1400, Math.round(obj.getScaledWidth())));
+            const scaledHeight = Math.max(48, Math.min(900, Math.round(obj.getScaledHeight())));
+            if (fields.messageX) fields.messageX.value = left;
+            if (fields.messageY) fields.messageY.value = top;
+            if (fields.messageWidth) fields.messageWidth.value = scaledWidth;
+            if (fields.messageHeight) fields.messageHeight.value = scaledHeight;
+            obj.set({ width: scaledWidth, height: scaledHeight, scaleX: 1, scaleY: 1 });
+            obj.clipPath = new window.fabric.Rect({
+                left: 0,
+                top: 0,
+                width: scaledWidth,
+                height: scaledHeight,
+                originX: 'left',
+                originY: 'top'
+            });
+        }
+        if (key === 'meta') {
+            const baseFont = Number(obj.fontSize) || FEEDBACK_DESIGNER_DEFAULTS.meta.fontSize;
+            const scaledFont = Math.max(10, Math.min(56, Math.round(baseFont * (obj.scaleY || 1))));
+            if (fields.metaX) fields.metaX.value = left;
+            if (fields.metaY) fields.metaY.value = top;
+            if (fields.metaFontSize) fields.metaFontSize.value = scaledFont;
+            obj.set({ fontSize: scaledFont, scaleX: 1, scaleY: 1 });
+        }
+        if (key === 'stars') {
+            if (fields.starsX) fields.starsX.value = left;
+            if (fields.starsY) fields.starsY.value = top;
+            const currentSize = Number(fields.starsSize?.value || FEEDBACK_DESIGNER_DEFAULTS.stars.size);
+            const currentGap = Number(fields.starsGap?.value || FEEDBACK_DESIGNER_DEFAULTS.stars.gap);
+            const scale = Math.max(0.1, Number(obj.scaleX || obj.scaleY || 1));
+            const nextSize = Math.max(10, Math.min(120, Math.round(currentSize * scale)));
+            const nextGap = Math.max(0, Math.min(80, Math.round(currentGap * scale)));
+
+            if (fields.starsSize) fields.starsSize.value = nextSize;
+            if (fields.starsGap) fields.starsGap.value = nextGap;
+
+            obj.scaleX = 1;
+            obj.scaleY = 1;
+
+            drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+            return;
+        }
+
+        canvas.renderAll();
+        handleTicketSettingsChange();
+    });
+
+    canvas.renderAll();
+}
+
 function renderTicketSettingsForm() {
     if (!ticketSettingsForm || !state.overview) return;
     const { settings } = state.overview;
@@ -2457,6 +3862,7 @@ function renderTicketSettingsForm() {
     setTicketSelectorFieldValue('save_category_id', settings?.save_category_id || '');
     setTicketSelectorFieldValue('create_category_id', settings?.create_category_id || '');
     setTicketSelectorFieldValue('log_channel_id', settings?.log_channel_id || '');
+    setTicketSelectorFieldValue('feedback_channel_id', settings?.feedback_channel_id || '');
     setTicketSelectorFieldValue('support_id', settings?.support_id || []);
     setTicketSelectorFieldValue('manager_roles_id', settings?.manager_roles_id || []);
     elements.manager_users_id.value = joinIdList(settings?.manager_users_id);
@@ -2471,6 +3877,10 @@ function renderTicketSettingsForm() {
     if (elements.form_system) {
         elements.form_system.checked = Boolean(settings?.form_system);
     }
+    if (elements.feedback_enabled) {
+        elements.feedback_enabled.checked = settings?.feedback_enabled !== false;
+    }
+    applyFeedbackDesignerToForm(settings?.feedback_settings || FEEDBACK_DESIGNER_DEFAULTS);
     syncTicketSettingsBaseline();
 }
 
@@ -2501,32 +3911,41 @@ function renderMenuCollections() {
         syncAdminSourceFilterOptions();
         return;
     }
-    menuList.innerHTML = collections.map((collection) => {
+    menuList.innerHTML = collections.map((collection, index) => {
         const collectionId = String(collection.id);
         const isActive = String(state.selectedCollectionId) === collectionId;
         const helperCopy = collection.placeholder || 'Members select a ticket topic.';
         const ticketSystemLabel = formatTicketSystemLabel(collection.ticket_system);
-        const managerSummary = formatCollectionManagerSummary(collection.manager_roles_id);
-        const signalsMarkup = `
-            <div class="menu-collection-card__signals">
-                <span class="info-tag">System: ${escapeHtml(ticketSystemLabel)}</span>
-                
-            </div>
-        `;
+        const optionCount = collection.options?.length || 0;
         return `
         <article class="menu-collection-card ${isActive ? 'active' : ''}" data-menu-id="${collectionId}" tabindex="0">
-            <div class="menu-collection-card__header">
-                ${buildCollectionEmojiBadge(collection.emoji)}
-                <div>
-                    <strong>${escapeHtml(collection.name || 'Untitled collection')}</strong>
-                    <p class="menu-collection-card__meta">${escapeHtml(helperCopy)}</p>
+            <div class="menu-collection-card__accent"></div>
+            <div class="menu-collection-card__body">
+                <div class="menu-collection-card__header">
+                    ${buildCollectionEmojiBadge(collection.emoji)}
+                    <div>
+                        <div class="menu-collection-card__title">${escapeHtml(collection.name || 'Untitled collection')}</div>
+                        <p class="menu-collection-card__meta">${escapeHtml(helperCopy)}</p>
+                    </div>
                 </div>
+                <footer class="menu-collection-card__footer">
+                    <span class="menu-collection-card__pill">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                        ${optionCount} option${optionCount !== 1 ? 's' : ''}
+                    </span>
+                    <span class="menu-collection-card__pill menu-collection-card__pill--subtle">${escapeHtml(ticketSystemLabel)}</span>
+                </footer>
             </div>
-            <footer class="menu-collection-card__footer">
-                <span>${collection.options?.length || 0} options</span>
-                
-            </footer>
-            ${signalsMarkup}
+            <div class="menu-collection-card__actions">
+                <button type="button" class="menu-card-action menu-card-action--edit" data-action="edit-collection" data-menu-id="${collectionId}" title="Edit collection">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    Edit
+                </button>
+                <button type="button" class="menu-card-action menu-card-action--delete" data-action="delete-collection" data-menu-id="${collectionId}" title="Delete collection">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    Delete
+                </button>
+            </div>
         </article>`;
     }).join('');
     const current = collections.find((collection) => String(collection.id) === String(state.selectedCollectionId)) || collections[0];
@@ -2593,18 +4012,30 @@ function renderButtonCollections() {
         const formLabel = collection.form_system ? 'Form enabled' : 'Form disabled';
         return `
         <article class="menu-collection-card ${isActive ? 'active' : ''}" data-button-id="${collectionId}" tabindex="0">
-            <div class="menu-collection-card__header">
-                ${buildCollectionEmojiBadge(collection.emoji)}
-                <div>
-                    <strong>${escapeHtml(collection.name || 'Untitled panel')}</strong>
-                    <p class="menu-collection-card__meta">${escapeHtml(helperCopy)}</p>
+            <div class="menu-collection-card__accent"></div>
+            <div class="menu-collection-card__body">
+                <div class="menu-collection-card__header">
+                    ${buildCollectionEmojiBadge(collection.emoji)}
+                    <div>
+                        <div class="menu-collection-card__title">${escapeHtml(collection.name || 'Untitled panel')}</div>
+                        <p class="menu-collection-card__meta">${escapeHtml(`${collection.options?.length || 0} buttons`)}</p>
+                    </div>
                 </div>
+                <footer class="menu-collection-card__footer">
+                    <span class="menu-collection-card__pill">${escapeHtml(systemLabel)}</span>
+                    <span class="menu-collection-card__pill menu-collection-card__pill--subtle">${escapeHtml(formLabel)}</span>
+                </footer>
             </div>
-            <footer class="menu-collection-card__footer">
-                <span>${escapeHtml(systemLabel)}</span>
-                <span>${escapeHtml(managerSummary)}</span>
-                <span>${escapeHtml(formLabel)}</span>
-            </footer>
+            <div class="menu-collection-card__actions">
+                <button type="button" class="menu-card-action menu-card-action--edit" data-action="edit-button-collection" data-button-id="${collectionId}" title="Edit collection">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    Edit
+                </button>
+                <button type="button" class="menu-card-action menu-card-action--delete" data-action="delete-button-collection" data-button-id="${collectionId}" title="Delete collection">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    Delete
+                </button>
+            </div>
         </article>`;
     }).join('');
     const current = collections.find((collection) => String(collection.id) === String(state.selectedButtonCollectionId)) || collections[0];
@@ -2735,97 +4166,151 @@ function renderButtonOptions(options = []) {
         }).join('');
         const rolesValue = stringifyRoleFieldValue(roles);
         const ticketsOpened = Number.isFinite(option.count) ? Number(option.count) : 0;
+        const resolvedEmoji = resolveEmojiFromValue(option.emoji);
+        const summaryEmoji = resolvedEmoji?.url
+            ? `<img src="${escapeHtml(resolvedEmoji.url)}" alt="${escapeHtml(resolvedEmoji.name || 'emoji')}" loading="lazy">`
+            : (resolvedEmoji?.name || '🔘');
+        const summaryLabel = option.label || 'Untitled button';
+        const summaryDesc = option.description || 'No description';
         return `
         <div class="menu-option-row" data-button-option-id="${escapeHtml(option.id || '')}" data-option-count="${ticketsOpened}" data-option-index="${index}">
             <input type="hidden" data-field="internalImage" value="${escapeHtml(option.internalImage || '')}">
-            ${renderTicketDisplayControls(option)}
-            <div class="menu-option-grid">
-                <label>
-                    <span>Label</span>
-                    <input type="text" data-field="label" value="${escapeHtml(option.label || '')}" required>
-                </label>
-                <label>
-                    <span>Description</span>
-                    <input type="text" data-field="description" value="${escapeHtml(option.description || '')}">
-                </label>
+            <div class="menu-option-summary" data-action="toggle-button-option">
+                <div class="menu-option-summary__index">${index + 1}</div>
+                <div class="menu-option-summary__emoji">${summaryEmoji}</div>
+                <div class="menu-option-summary__info">
+                    <div class="menu-option-summary__label">${escapeHtml(summaryLabel)}</div>
+                    <div class="menu-option-summary__desc">${escapeHtml(summaryDesc)}</div>
+                </div>
+                <span class="menu-option-summary__style-badge" data-style-badge="${escapeHtml(styleValue)}">${escapeHtml(styleValue)}</span>
+                <div class="menu-option-summary__actions">
+                    <button type="button" class="menu-card-action menu-card-action--delete" data-action="remove-button-option" title="Delete button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </div>
+                <div class="menu-option-summary__chevron" data-action="expand-button-option">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
             </div>
-            <div class="menu-option-meta-grid">
-                <label>
-                    <span>Button style</span>
-                    <select data-field="style">${styleOptions}</select>
-                </label>
-                <label>
-                    <span>Emoji</span>
-                    ${buildMenuEmojiPickerMarkup(emojiValue)}
-                </label>
-            </div>
-            <label class="form-field">
-                <span>Creation category</span>
-                <small class="field-hint">Leave empty to inherit the global category.</small>
-                <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="category" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Follow global category">
-                    <input type="hidden" data-field="category" value="${escapeHtml(option.category || '')}">
-                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global category</div>
-                    <div class="ticket-selector__header">
-                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
-                        <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+            <div class="menu-option-detail"><div class="menu-option-detail__inner">
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        Basic info
                     </div>
-                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                        <div class="command-hint">Categories will load shortly.</div>
+                    <div class="menu-option-grid">
+                        <label>
+                            <span>Label</span>
+                            <input type="text" data-field="label" value="${escapeHtml(option.label || '')}" required>
+                        </label>
+                        <label>
+                            <span>Description</span>
+                            <input type="text" data-field="description" value="${escapeHtml(option.description || '')}">
+                        </label>
+                    </div>
+                    <div class="menu-option-meta-grid" style="margin-top:0.7rem">
+                        <label>
+                            <span>Button style</span>
+                            <select data-field="style">${styleOptions}</select>
+                        </label>
+                        <label>
+                            <span>Emoji</span>
+                            ${buildMenuEmojiPickerMarkup(emojiValue)}
+                        </label>
                     </div>
                 </div>
-            </label>
-            <label class="form-field">
-                <span>Allowed roles (optional)</span>
-                <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="roles" data-selector-type="roles" data-selector-mode="multi" data-selector-storage="json" data-selector-placeholder="Everyone can press">
-                    <input type="hidden" data-field="roles" value='${escapeHtml(rolesValue)}'>
-                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Everyone can press</div>
-                    <div class="ticket-selector__header">
-                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
-                        <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        Access &amp; routing
                     </div>
-                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                        <div class="command-hint">Roles will load shortly.</div>
-                    </div>
+                    <label class="form-field">
+                        <span>Creation category</span>
+                        <small class="field-hint">Leave empty to inherit the global category.</small>
+                        <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="category" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Follow global category">
+                            <input type="hidden" data-field="category" value="${escapeHtml(option.category || '')}">
+                            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global category</div>
+                            <div class="ticket-selector__header">
+                                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
+                                <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                            </div>
+                            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                <div class="command-hint">Categories will load shortly.</div>
+                            </div>
+                        </div>
+                    </label>
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Allowed roles (optional)</span>
+                        <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="roles" data-selector-type="roles" data-selector-mode="multi" data-selector-storage="json" data-selector-placeholder="Everyone can press">
+                            <input type="hidden" data-field="roles" value='${escapeHtml(rolesValue)}'>
+                            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Everyone can press</div>
+                            <div class="ticket-selector__header">
+                                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                            </div>
+                            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                <div class="command-hint">Roles will load shortly.</div>
+                            </div>
+                        </div>
+                    </label>
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Log channel override</span>
+                        <small class="field-hint">Leave empty to inherit the global log channel.</small>
+                        <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="logchannel" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Follow global log channel">
+                            <input type="hidden" data-field="logchannel" value="${escapeHtml(option.logchannel || '')}">
+                            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global log channel</div>
+                            <div class="ticket-selector__header">
+                                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
+                                <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                            </div>
+                            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                <div class="command-hint">Channels will load shortly.</div>
+                            </div>
+                        </div>
+                    </label>
                 </div>
-            </label>
-            <label class="form-field">
-                <span>Log channel override</span>
-                <small class="field-hint">Leave empty to inherit the global log channel.</small>
-                <div class="ticket-selector" data-ticket-selector data-selector-scope="button-option" data-selector-field="logchannel" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Follow global log channel">
-                    <input type="hidden" data-field="logchannel" value="${escapeHtml(option.logchannel || '')}">
-                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global log channel</div>
-                    <div class="ticket-selector__header">
-                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
-                        <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                        Display
                     </div>
-                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                        <div class="command-hint">Channels will load shortly.</div>
-                    </div>
+                    ${renderTicketDisplayControls(option)}
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Inferior content</span>
+                        <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
+                    </label>
                 </div>
-            </label>
-            <label class="form-field">
-                <span>Inferior content</span>
-                <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
-            </label>
-            <label class="form-field">
-                <span>Ticket name template (optional)</span>
-                <small class="field-hint">Supports {reason}, {user}, {count}.</small>
-                <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
-            </label>
-            <label class="form-field">
-                <span>Claim name template (optional)</span>
-                <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
-                <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
-            </label>
-            <label class="form-field">
-                <span>Close name template (optional)</span>
-                <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
-                <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
-            </label>
-            ${buildOptionToggleRow(option)}
-            <div class="menu-option-actions">
-                <button type="button" class="menu-action-button menu-action-button--danger" data-action="remove-button-option">Remove</button>
-            </div>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                        Naming templates
+                    </div>
+                    <div class="menu-option-grid">
+                        <label class="form-field">
+                            <span>Ticket name</span>
+                            <small class="field-hint">Supports {reason}, {user}, {count}.</small>
+                            <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
+                        </label>
+                        <label class="form-field">
+                            <span>Claim name</span>
+                            <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
+                            <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
+                        </label>
+                    </div>
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Close name</span>
+                        <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
+                        <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
+                    </label>
+                </div>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        Preferences
+                    </div>
+                    ${buildOptionToggleRow(option)}
+                </div>
+            </div></div>
         </div>`;
     }).join('');
     updateButtonOptionLimitState(normalizedOptions.length);
@@ -3682,11 +5167,13 @@ function serializeTicketSettingsForm() {
     if (!ticketSettingsForm) return '';
     const formData = new FormData(ticketSettingsForm);
     const normalizeList = (value) => parseIdList(value).map((entry) => String(entry)).filter(Boolean).sort();
+    const feedbackSettings = readFeedbackDesignerFromForm();
     const payload = {
         accept_channel_id: formData.get('accept_channel_id') || '',
         save_category_id: formData.get('save_category_id') || '',
         create_category_id: formData.get('create_category_id') || '',
         log_channel_id: formData.get('log_channel_id') || '',
+        feedback_channel_id: formData.get('feedback_channel_id') || '',
         support_id: normalizeList(formData.get('support_id')),
         manager_roles_id: normalizeList(formData.get('manager_roles_id')),
         manager_users_id: normalizeList(formData.get('manager_users_id')),
@@ -3694,9 +5181,17 @@ function serializeTicketSettingsForm() {
         inferior_content: formData.get('inferior_content') || '',
         ticket_system: formData.get('ticket_system') || '',
         ticket_name: formData.get('ticket_name') || '',
-        form_system: ticketSettingsForm.elements.form_system?.checked || false
+        form_system: ticketSettingsForm.elements.form_system?.checked || false,
+        feedback_enabled: ticketSettingsForm.elements.feedback_enabled?.checked !== false,
+        feedback_settings: feedbackSettings
     };
     return JSON.stringify(payload);
+}
+
+function isFeedbackDesignerField(target) {
+    if (!target) return false;
+    const name = target.getAttribute?.('name') || '';
+    return name.startsWith('feedback_');
 }
 
 function setTicketSettingsDirty(nextDirty) {
@@ -3942,12 +5437,17 @@ function renderTicketTable(data) {
     const payload = data || {};
     const tickets = Array.isArray(payload.tickets) ? payload.tickets : state.table.tickets;
     const pagination = payload.pagination || {};
+    if (Object.prototype.hasOwnProperty.call(payload, 'searchStats')) {
+        state.table.searchStats = payload.searchStats;
+    }
     if (payload.tickets) {
         state.table.tickets = tickets;
         state.table.page = Number(pagination.page) || state.table.page || 1;
         state.table.pages = Number(pagination.pages) || state.table.pages || 1;
         state.table.total = Number(pagination.total) || state.table.total || tickets.length;
     }
+
+    renderTicketSearchInsight(state.table.searchStats);
 
     if (!tickets.length) {
         setTicketTableMessage('No tickets found for those filters.');
@@ -4004,19 +5504,48 @@ function renderTicketTable(data) {
     ticketTableElements.prevButton?.toggleAttribute('disabled', state.table.page <= 1);
     ticketTableElements.nextButton?.toggleAttribute('disabled', state.table.page >= state.table.pages);
 }
-
+ 
 async function loadTicketTable(options = {}) {
-    if (!guildId || !ticketTableElements.body) return;
+    const currentGuildId = normalizeGuildId(state.guildId || guildId);
+    if (!currentGuildId || !ticketTableElements.body) return;
+    guildId = currentGuildId;
+    state.guildId = currentGuildId;
+    const requestToken = ++ticketTableRequestToken;
     if (options.showSkeleton !== false) {
         setTicketTableMessage('Loading tickets...');
     }
     try {
         const params = buildTicketTableQuery({ includePage: true });
         params.set('limit', state.table.limit);
-        const fetchOptions = options.loaderMessage ? { loaderMessage: options.loaderMessage } : undefined;
-        const response = await fetchJSON(`/api/guild/${guildId}/tickets/list?${params.toString()}`, fetchOptions);
-        renderTicketTable(response || {});
+        const fetchOptions = {
+            ...(options.loaderMessage ? { loaderMessage: options.loaderMessage } : {}),
+            ...(options.skipLoader ? { skipLoader: true } : {})
+        };
+        const response = await fetchJSON(`/api/guild/${currentGuildId}/tickets/list?${params.toString()}`, fetchOptions);
+
+        if (requestToken !== ticketTableRequestToken) {
+            return;
+        }
+
+        const responseTickets = Array.isArray(response?.tickets) ? response.tickets : [];
+        const guildScopedTickets = responseTickets.filter((ticket) => {
+            const ticketGuildId = normalizeGuildId(ticket?.guild?.id || ticket?.guildId || ticket?.guild_id);
+            return ticketGuildId === currentGuildId;
+        });
+
+        const pagination = response?.pagination || {};
+        renderTicketTable({
+            ...response,
+            tickets: guildScopedTickets,
+            pagination: {
+                ...pagination,
+                total: Number(pagination.total) || guildScopedTickets.length
+            }
+        });
     } catch (error) {
+        if (requestToken !== ticketTableRequestToken) {
+            return;
+        }
         console.error('[ticket-dashboard] Failed to load ticket list', error);
         setTicketTableMessage(error?.message || 'Failed to load tickets.');
     }
@@ -4633,6 +6162,7 @@ function createTicketSelector(root) {
 
 function openTicketSelector(controller) {
     if (!controller?.root) return;
+    closeAllTicketSelectors(controller);
     controller.root.classList.add('ticket-selector--open');
     controller.list?.setAttribute('aria-hidden', 'false');
     controller.summary?.setAttribute('aria-expanded', 'true');
@@ -4935,6 +6465,9 @@ function handleTicketSelectorChange(event, controller) {
             updateTicketSelectorCategoryCheckboxes(controller);
         }
         syncTicketSelectorValue(controller);
+        if (controller.mode === 'single' && target.checked) {
+            closeTicketSelector(controller);
+        }
     }
 }
 
@@ -5049,6 +6582,49 @@ function handleTicketSelectorPointerDown(event) {
 }
 
 document.addEventListener('pointerdown', handleTicketSelectorPointerDown);
+
+ticketAuditElements.filter?.addEventListener('change', (event) => {
+    state.auditLogFilter = event.target.value || 'all';
+    state.auditPage = 1;
+    loadAuditLog();
+});
+
+ticketAuditElements.range?.addEventListener('change', (event) => {
+    setAuditRange(event.target.value || 'month');
+});
+
+ticketAuditElements.refresh?.addEventListener('click', () => {
+    state.auditPage = 1;
+    loadAuditLog();
+});
+
+ticketAuditElements.prev?.addEventListener('click', () => {
+    if (state.auditPage <= 1 || state.auditLogLoading) return;
+    state.auditPage -= 1;
+    loadAuditLog();
+});
+
+ticketAuditElements.next?.addEventListener('click', () => {
+    if (state.auditPage >= state.auditPages || state.auditLogLoading) return;
+    state.auditPage += 1;
+    loadAuditLog();
+});
+
+ticketAuditElements.tableBody?.addEventListener('click', (event) => {
+    const viewBtn = event.target.closest('[data-audit-view]');
+    if (!viewBtn) return;
+    const row = viewBtn.closest('tr[data-audit-id]');
+    if (!row) return;
+    const eventId = row.getAttribute('data-audit-id');
+    openAuditModal(eventId);
+});
+
+ticketAuditElements.modalClose?.addEventListener('click', closeAuditModal);
+ticketAuditElements.modal?.addEventListener('click', (event) => {
+    if (event.target === ticketAuditElements.modal) {
+        closeAuditModal();
+    }
+});
 
 function buildOptionToggleControl({ field, title, description, enabled = true, ariaLabel = '' }) {
     const checkedAttr = enabled ? ' checked' : '';
@@ -5287,93 +6863,146 @@ function renderMenuOptions(options = []) {
     menuOptionsContainer.innerHTML = normalizedOptions.map((option, index) => {
         const roles = Array.isArray(option.roles) ? option.roles : [];
         const emojiValue = formatEmojiValueForInput(option.emoji);
+        const resolvedEmoji = resolveEmojiFromValue(option.emoji);
+        const summaryEmoji = resolvedEmoji?.url
+            ? `<img src="${escapeHtml(resolvedEmoji.url)}" alt="${escapeHtml(resolvedEmoji.name || 'emoji')}" loading="lazy">`
+            : (resolvedEmoji?.name || '📋');
+        const summaryLabel = option.label || 'Untitled option';
+        const summaryDesc = option.description || 'No description';
         return `
         <div class="menu-option-row" data-option-id="${option.id || ''}" data-option-value="${escapeHtml(option.value || '')}" data-option-index="${index}">
             <input type="hidden" data-field="value" value="${escapeHtml(option.value || '')}">
-            ${renderTicketDisplayControls(option)}
-            <div class="menu-option-grid">
-                <label>
-                    <span>Label</span>
-                    <input type="text" data-field="label" value="${escapeHtml(option.label || '')}" required>
-                </label>
-                <label>
-                    <span>Description</span>
-                    <input type="text" data-field="description" value="${escapeHtml(option.description || '')}">
-                </label>
+            <div class="menu-option-summary" data-action="toggle-option">
+                <div class="menu-option-summary__index">${index + 1}</div>
+                <div class="menu-option-summary__emoji">${summaryEmoji}</div>
+                <div class="menu-option-summary__info">
+                    <div class="menu-option-summary__label">${escapeHtml(summaryLabel)}</div>
+                    <div class="menu-option-summary__desc">${escapeHtml(summaryDesc)}</div>
+                </div>
+                <div class="menu-option-summary__actions">
+                    <button type="button" class="menu-card-action menu-card-action--delete" data-action="remove-option" title="Delete option">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                </div>
+                <div class="menu-option-summary__chevron" data-action="expand-option">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
             </div>
-            <div class="menu-option-meta-grid">
-                <label>
-                    <span>Emoji</span>
-                    ${buildMenuEmojiPickerMarkup(emojiValue)}
-                </label>
-                <label>
-                    <span>Category</span>
-                    <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="category" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Select a category">
-                        <input type="hidden" data-field="category" value="${escapeHtml(option.category || '')}">
-                        <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a category</div>
-                        <div class="ticket-selector__header">
-                            <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
-                            <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
-                        </div>
-                        <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                            <div class="command-hint">Categories will load shortly.</div>
-                        </div>
+            <div class="menu-option-detail"><div class="menu-option-detail__inner">
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        Basic info
                     </div>
-                </label>
-            </div>
-            <label class="form-field">
-                <span>Roles</span>
-                <small class="field-hint">Members must match one of these roles to see the option.</small>
-                <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="roles" data-selector-type="roles" data-selector-mode="multi" data-selector-storage="json" data-selector-placeholder="Add allowed roles">
-                    <input type="hidden" data-field="roles" value='${escapeHtml(stringifyRoleFieldValue(roles))}'>
-                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Add allowed roles</div>
-                    <div class="ticket-selector__header">
-                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
-                        <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                    <div class="menu-option-grid">
+                        <label>
+                            <span>Label</span>
+                            <input type="text" data-field="label" value="${escapeHtml(option.label || '')}" required>
+                        </label>
+                        <label>
+                            <span>Description</span>
+                            <input type="text" data-field="description" value="${escapeHtml(option.description || '')}">
+                        </label>
                     </div>
-                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                        <div class="command-hint">Roles will load shortly.</div>
+                    <div class="menu-option-meta-grid" style="margin-top:0.7rem">
+                        <label>
+                            <span>Emoji</span>
+                            ${buildMenuEmojiPickerMarkup(emojiValue)}
+                        </label>
+                        <label>
+                            <span>Category</span>
+                            <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="category" data-selector-type="categories" data-selector-mode="single" data-selector-placeholder="Select a category">
+                                <input type="hidden" data-field="category" value="${escapeHtml(option.category || '')}">
+                                <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a category</div>
+                                <div class="ticket-selector__header">
+                                    <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search categories" autocomplete="off">
+                                    <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                                </div>
+                                <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                    <div class="command-hint">Categories will load shortly.</div>
+                                </div>
+                            </div>
+                        </label>
                     </div>
                 </div>
-            </label>
-            <label class="form-field">
-                <span>Log channel override</span>
-                <small class="field-hint">Leave empty to inherit the global log channel.</small>
-                <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="logchannel" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Follow global log channel">
-                    <input type="hidden" data-field="logchannel" value="${escapeHtml(option.logchannel || '')}">
-                    <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global log channel</div>
-                    <div class="ticket-selector__header">
-                        <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
-                        <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        Access &amp; routing
                     </div>
-                    <div class="ticket-selector__list" data-selector-list aria-hidden="true">
-                        <div class="command-hint">Channels will load shortly.</div>
-                    </div>
+                    <label class="form-field">
+                        <span>Roles</span>
+                        <small class="field-hint">Members must match one of these roles to see the option.</small>
+                        <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="roles" data-selector-type="roles" data-selector-mode="multi" data-selector-storage="json" data-selector-placeholder="Add allowed roles">
+                            <input type="hidden" data-field="roles" value='${escapeHtml(stringifyRoleFieldValue(roles))}'>
+                            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Add allowed roles</div>
+                            <div class="ticket-selector__header">
+                                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off">
+                                <button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button>
+                            </div>
+                            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                <div class="command-hint">Roles will load shortly.</div>
+                            </div>
+                        </div>
+                    </label>
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Log channel override</span>
+                        <small class="field-hint">Leave empty to inherit the global log channel.</small>
+                        <div class="ticket-selector" data-ticket-selector data-selector-scope="menu" data-selector-field="logchannel" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Follow global log channel">
+                            <input type="hidden" data-field="logchannel" value="${escapeHtml(option.logchannel || '')}">
+                            <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global log channel</div>
+                            <div class="ticket-selector__header">
+                                <input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off">
+                                <button type="button" class="ticket-selector__clear" data-selector-clear>Inherit global</button>
+                            </div>
+                            <div class="ticket-selector__list" data-selector-list aria-hidden="true">
+                                <div class="command-hint">Channels will load shortly.</div>
+                            </div>
+                        </div>
+                    </label>
                 </div>
-            </label>
-            <label class="form-field">
-                <span>Inferior content</span>
-                <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
-            </label>
-            <label class="form-field">
-                <span>Ticket name template (optional)</span>
-                <small class="field-hint">Supports {reason}, {user}, {count}.</small>
-                <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
-            </label>
-            <label class="form-field">
-                <span>Claim name template (optional)</span>
-                <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
-                <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
-            </label>
-            <label class="form-field">
-                <span>Close name template (optional)</span>
-                <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
-                <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
-            </label>
-            ${buildOptionToggleRow(option)}
-            <div class="menu-option-actions">
-                <button type="button" class="menu-action-button menu-action-button--danger" data-action="remove-option">Remove</button>
-            </div>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                        Display
+                    </div>
+                    ${renderTicketDisplayControls(option)}
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Inferior content</span>
+                        <textarea rows="2" data-field="inferiorContent">${escapeHtml(option.inferiorContent || '')}</textarea>
+                    </label>
+                </div>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                        Naming templates
+                    </div>
+                    <div class="menu-option-grid">
+                        <label class="form-field">
+                            <span>Ticket name</span>
+                            <small class="field-hint">Supports {reason}, {user}, {count}.</small>
+                            <input type="text" data-field="ticket_name" value="${escapeHtml(option.ticket_name || '')}" placeholder="tc-{count}-{user}">
+                        </label>
+                        <label class="form-field">
+                            <span>Claim name</span>
+                            <small class="field-hint">Supports {reason}, {user}, {count}, {admin}, {server}.</small>
+                            <input type="text" data-field="claim_ticket_name" value="${escapeHtml(option.claim_ticket_name || '')}" placeholder="claim-{count}-{admin}">
+                        </label>
+                    </div>
+                    <label class="form-field" style="margin-top:0.6rem">
+                        <span>Close name</span>
+                        <small class="field-hint">Uses same aliases; falls back to ticket template.</small>
+                        <input type="text" data-field="close_ticket_name" value="${escapeHtml(option.close_ticket_name || '')}" placeholder="closed-{count}-{admin}">
+                    </label>
+                </div>
+                <div class="option-section">
+                    <div class="option-section__header">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        Preferences
+                    </div>
+                    ${buildOptionToggleRow(option)}
+                </div>
+            </div></div>
         </div>`;
     }).join('');
     updateMenuOptionLimitState(normalizedOptions.length);
@@ -5504,6 +7133,27 @@ function initTicketTableEvents() {
 }
 
 menuList?.addEventListener('click', (event) => {
+    const deleteBtn = event.target.closest('[data-action="delete-collection"]');
+    if (deleteBtn) {
+        event.stopPropagation();
+        const collectionId = deleteBtn.dataset.menuId;
+        if (!collectionId) return;
+        state.selectedCollectionId = collectionId;
+        menuDeleteButton?.click();
+        return;
+    }
+    const editBtn = event.target.closest('[data-action="edit-collection"]');
+    if (editBtn) {
+        event.stopPropagation();
+        const collectionId = editBtn.dataset.menuId;
+        if (!collectionId) return;
+        selectMenuCollection(collectionId);
+        const editorEl = document.getElementById('ticketMenuEditor');
+        if (editorEl) {
+            editorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+    }
     const target = event.target.closest('[data-menu-id]');
     if (!target) return;
     selectMenuCollection(target.dataset.menuId);
@@ -5538,9 +7188,40 @@ menuOptionAdd?.addEventListener('click', () => {
         .filter(Boolean);
     renderMenuOptions([...currentOptions, { label: '', value: '', description: '', emoji: '', category: '', roles: [], inferiorContent: '', logchannel: '' }]);
     handleMenuFormChange();
+    const allRows = menuOptionsContainer?.querySelectorAll('.menu-option-row');
+    if (allRows?.length) {
+        const lastRow = allRows[allRows.length - 1];
+        lastRow.classList.add('is-expanded');
+        lastRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 });
 
 menuOptionsContainer?.addEventListener('click', (event) => {
+    const expandBtn = event.target.closest('[data-action="expand-option"]');
+    if (expandBtn) {
+        event.stopPropagation();
+        const row = expandBtn.closest('.menu-option-row');
+        if (!row) return;
+        const wasExpanded = row.classList.contains('is-expanded');
+        menuOptionsContainer.querySelectorAll('.menu-option-row.is-expanded').forEach((r) => r.classList.remove('is-expanded'));
+        if (!wasExpanded) {
+            row.classList.add('is-expanded');
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+    }
+    const toggleSummary = event.target.closest('[data-action="toggle-option"]');
+    if (toggleSummary && !event.target.closest('button')) {
+        const row = toggleSummary.closest('.menu-option-row');
+        if (!row) return;
+        const wasExpanded = row.classList.contains('is-expanded');
+        menuOptionsContainer.querySelectorAll('.menu-option-row.is-expanded').forEach((r) => r.classList.remove('is-expanded'));
+        if (!wasExpanded) {
+            row.classList.add('is-expanded');
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+    }
     const button = event.target.closest('button[data-action="remove-option"]');
     if (!button) return;
     const row = button.closest('.menu-option-row');
@@ -5578,6 +7259,17 @@ menuForm?.addEventListener('input', (event) => {
     }
     if (event.target.matches('[data-selector-search]')) {
         return;
+    }
+    const row = event.target.closest('.menu-option-row');
+    if (row) {
+        const field = event.target.getAttribute('data-field');
+        if (field === 'label') {
+            const summaryLabel = row.querySelector('.menu-option-summary__label');
+            if (summaryLabel) summaryLabel.textContent = event.target.value || 'Untitled option';
+        } else if (field === 'description') {
+            const summaryDesc = row.querySelector('.menu-option-summary__desc');
+            if (summaryDesc) summaryDesc.textContent = event.target.value || 'No description';
+        }
     }
     handleMenuFormChange();
 });
@@ -5625,6 +7317,27 @@ document.addEventListener('click', (event) => {
 });
 
 buttonList?.addEventListener('click', (event) => {
+    const deleteBtn = event.target.closest('[data-action="delete-button-collection"]');
+    if (deleteBtn) {
+        event.stopPropagation();
+        const collectionId = deleteBtn.dataset.buttonId;
+        if (!collectionId) return;
+        state.selectedButtonCollectionId = collectionId;
+        buttonDeleteButton?.click();
+        return;
+    }
+    const editBtn = event.target.closest('[data-action="edit-button-collection"]');
+    if (editBtn) {
+        event.stopPropagation();
+        const collectionId = editBtn.dataset.buttonId;
+        if (!collectionId) return;
+        selectButtonCollection(collectionId);
+        const editorEl = document.getElementById('ticketButtonEditor');
+        if (editorEl) {
+            editorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+    }
     const target = event.target.closest('[data-button-id]');
     if (!target) return;
     selectButtonCollection(target.dataset.buttonId);
@@ -5659,9 +7372,40 @@ buttonOptionAdd?.addEventListener('click', () => {
         .filter(Boolean);
     renderButtonOptions([...currentOptions, { label: '', description: '', style: 'Secondary', emoji: '', category: '', roles: [], logchannel: '', inferiorContent: '', internalImage: '', count: 0 }]);
     handleButtonFormChange();
+    const allRows = buttonOptionsContainer?.querySelectorAll('.menu-option-row');
+    if (allRows?.length) {
+        const lastRow = allRows[allRows.length - 1];
+        lastRow.classList.add('is-expanded');
+        lastRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 });
 
 buttonOptionsContainer?.addEventListener('click', (event) => {
+    const expandBtn = event.target.closest('[data-action="expand-button-option"]');
+    if (expandBtn) {
+        event.stopPropagation();
+        const row = expandBtn.closest('.menu-option-row');
+        if (!row) return;
+        const wasExpanded = row.classList.contains('is-expanded');
+        buttonOptionsContainer.querySelectorAll('.menu-option-row.is-expanded').forEach((r) => r.classList.remove('is-expanded'));
+        if (!wasExpanded) {
+            row.classList.add('is-expanded');
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+    }
+    const toggleSummary = event.target.closest('[data-action="toggle-button-option"]');
+    if (toggleSummary && !event.target.closest('button')) {
+        const row = toggleSummary.closest('.menu-option-row');
+        if (!row) return;
+        const wasExpanded = row.classList.contains('is-expanded');
+        buttonOptionsContainer.querySelectorAll('.menu-option-row.is-expanded').forEach((r) => r.classList.remove('is-expanded'));
+        if (!wasExpanded) {
+            row.classList.add('is-expanded');
+            row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        return;
+    }
     const button = event.target.closest('button[data-action="remove-button-option"]');
     if (!button) return;
     const row = button.closest('.menu-option-row');
@@ -5688,6 +7432,16 @@ buttonOptionsContainer?.addEventListener('click', (event) => {
 });
 
 buttonOptionsContainer?.addEventListener('change', (event) => {
+    if (event.target.matches('select[data-field="style"]')) {
+        const row = event.target.closest('.menu-option-row');
+        const badge = row?.querySelector('.menu-option-summary__style-badge');
+        if (badge) {
+            badge.textContent = event.target.value;
+            badge.dataset.styleBadge = event.target.value;
+        }
+        handleButtonFormChange();
+        return;
+    }
     if (event.target.matches('input[data-field="category"], input[data-field="roles"], input[data-field="logchannel"]')) {
         handleButtonFormChange();
     }
@@ -5702,6 +7456,17 @@ buttonForm?.addEventListener('click', (event) => {
 buttonForm?.addEventListener('input', (event) => {
     if (event.target.matches('[data-menu-emoji-search]') || event.target.matches('[data-selector-search]')) {
         return;
+    }
+    const row = event.target.closest('.menu-option-row');
+    if (row) {
+        const field = event.target.getAttribute('data-field');
+        if (field === 'label') {
+            const summaryLabel = row.querySelector('.menu-option-summary__label');
+            if (summaryLabel) summaryLabel.textContent = event.target.value || 'Untitled button';
+        } else if (field === 'description') {
+            const summaryDesc = row.querySelector('.menu-option-summary__desc');
+            if (summaryDesc) summaryDesc.textContent = event.target.value || 'No description';
+        }
     }
     handleButtonFormChange();
 });
@@ -5802,6 +7567,15 @@ buttonDeleteButton?.addEventListener('click', async () => {
     if (!requireTicketEditPermission('delete button collections')) {
         return;
     }
+    const collection = state.buttonCollections?.find(c => String(c.id) === String(state.selectedButtonCollectionId));
+    const collectionName = collection?.name || 'this collection';
+    const confirmed = await showConfirmDialog({
+        title: 'Delete collection?',
+        message: `"${collectionName}" and all its buttons will be permanently deleted. This action cannot be undone.`,
+        confirmLabel: 'Yes, delete',
+        confirmStyle: 'danger'
+    });
+    if (!confirmed) return;
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/button-collections/${state.selectedButtonCollectionId}`, {
             method: 'DELETE',
@@ -6024,11 +7798,17 @@ menuChangeCancel?.addEventListener('click', (event) => {
 
 ticketSettingsForm?.addEventListener('input', (event) => {
     if (event.target.matches('[data-selector-search]')) return;
+    if (isFeedbackDesignerField(event.target)) {
+        drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+    }
     handleTicketSettingsChange();
 });
 
 ticketSettingsForm?.addEventListener('change', (event) => {
     if (event.target.matches('[data-selector-search]')) return;
+    if (isFeedbackDesignerField(event.target)) {
+        drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+    }
     handleTicketSettingsChange();
 });
 
@@ -6042,11 +7822,104 @@ settingsChangeCancel?.addEventListener('click', (event) => {
     renderTicketSettingsForm();
 });
 
+feedbackUploadTriggerButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+        const path = button.dataset.feedbackUploadTrigger;
+        const input = document.querySelector(`[data-feedback-file-input="${path}"]`);
+        input?.click();
+    });
+});
+
+feedbackClearImageButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+        const path = button.dataset.feedbackClearImage;
+        const hiddenInput = document.querySelector(`[data-feedback-image-input="${path}"]`);
+        if (!hiddenInput) return;
+        hiddenInput.value = '';
+        setFeedbackImageStatus(path, null);
+        drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+        handleTicketSettingsChange();
+    });
+});
+
+feedbackFileInputs.forEach((input) => {
+    input.addEventListener('change', async () => {
+        const path = input.dataset.feedbackFileInput;
+        const file = input.files?.[0];
+        input.value = '';
+        if (!path || !file) return;
+
+        if (file.size > TICKET_EMBED_MEDIA_MAX_SIZE) {
+            setFeedbackImageStatus(path, 'File is too large (max 8 MB).', 'message');
+            return;
+        }
+
+        if (file.type && TICKET_EMBED_MEDIA_ALLOWED_TYPES.length && !TICKET_EMBED_MEDIA_ALLOWED_TYPES.includes(file.type)) {
+            setFeedbackImageStatus(path, 'Unsupported file type.', 'message');
+            return;
+        }
+
+        const uploadedDimensions = await getImageDimensionsFromFile(file).catch(() => null);
+
+        setFeedbackImageStatus(path, 'Uploading...', 'message');
+        try {
+            const url = await uploadTicketEmbedMedia(file);
+            const hiddenInput = document.querySelector(`[data-feedback-image-input="${path}"]`);
+            if (hiddenInput) {
+                hiddenInput.value = url;
+            }
+
+            const fields = getFeedbackDesignerFieldElements();
+            if (uploadedDimensions && fields) {
+                if (path === 'backgroundImage') {
+                    if (fields.canvasWidth) {
+                        fields.canvasWidth.value = uploadedDimensions.width;
+                    }
+                    if (fields.canvasHeight) {
+                        fields.canvasHeight.value = uploadedDimensions.height;
+                    }
+                }
+
+                if ((path === 'emptyStarImage' || path === 'fullStarImage') && fields.starsSize) {
+                    const suggestedStarSize = Math.max(10, Math.min(120, Math.round(Math.min(uploadedDimensions.width, uploadedDimensions.height))));
+                    fields.starsSize.value = suggestedStarSize;
+                }
+            }
+
+            setFeedbackImageStatus(path, url);
+            drawFeedbackDesignerCanvas(readFeedbackDesignerFromForm());
+            handleTicketSettingsChange();
+        } catch (error) {
+            console.error('[ticket-dashboard] Failed feedback image upload', error);
+            setFeedbackImageStatus(path, error?.message || 'Upload failed.', 'message');
+        }
+    });
+});
+
+window.addEventListener('resize', () => {
+    if (!feedbackFabricCanvas || !feedbackDesignerState?.canvas) return;
+    applyFeedbackCanvasResponsiveSize(
+        feedbackFabricCanvas,
+        feedbackDesignerState.canvas.width,
+        feedbackDesignerState.canvas.height
+    );
+    feedbackFabricCanvas.renderAll();
+});
+
 menuDeleteButton?.addEventListener('click', async () => {
     if (!guildId || !state.selectedCollectionId) return;
     if (!requireTicketEditPermission('delete menu collections')) {
         return;
     }
+    const collection = state.menuCollections?.find(c => String(c.id) === String(state.selectedCollectionId));
+    const collectionName = collection?.name || 'this collection';
+    const confirmed = await showConfirmDialog({
+        title: 'Delete collection?',
+        message: `"${collectionName}" and all its options will be permanently deleted. This action cannot be undone.`,
+        confirmLabel: 'Yes, delete',
+        confirmStyle: 'danger'
+    });
+    if (!confirmed) return;
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/menu-collections/${state.selectedCollectionId}`, {
             method: 'DELETE',
@@ -6075,13 +7948,16 @@ ticketSettingsForm?.addEventListener('submit', async (event) => {
         save_category_id: formData.get('save_category_id') || '',
         create_category_id: formData.get('create_category_id') || '',
         log_channel_id: formData.get('log_channel_id') || '',
+        feedback_channel_id: formData.get('feedback_channel_id') || '',
         support_id: parseIdList(formData.get('support_id')),
         manager_roles_id: parseIdList(formData.get('manager_roles_id')),
         manager_users_id: parseIdList(formData.get('manager_users_id')),
         supperior_content: formData.get('supperior_content') || '',
         inferior_content: formData.get('inferior_content') || '',
         ticket_system: formData.get('ticket_system') || '',
-        form_system: Boolean(ticketSettingsForm.elements.form_system?.checked)
+        form_system: Boolean(ticketSettingsForm.elements.form_system?.checked),
+        feedback_enabled: Boolean(ticketSettingsForm.elements.feedback_enabled?.checked),
+        feedback_settings: readFeedbackDesignerFromForm()
     };
     const ticketNameRaw = formData.get('ticket_name');
     const ticketNameValue = ticketNameRaw === null || ticketNameRaw === '' ? null : Number(ticketNameRaw);
@@ -6216,7 +8092,7 @@ async function loadOverview() {
     renderMenuInsights();
 }
 
-async function loadAnalytics() {
+async function loadAnalytics(options = {}) {
     if (!guildId) return;
     const params = new URLSearchParams({ range: state.range || 'month' });
     if (state.range === 'custom' && state.analyticsCustomRange) {
@@ -6224,7 +8100,8 @@ async function loadAnalytics() {
         if (state.analyticsCustomRange.end) params.set('end', state.analyticsCustomRange.end);
     }
     const analyticsRes = await fetchJSON(`/api/guild/${guildId}/tickets/analytics?${params.toString()}`, {
-        loaderMessage: 'Loading analytics...'
+        loaderMessage: 'Loading analytics...',
+        skipLoader: Boolean(options.skipLoader)
     });
     state.analytics = analyticsRes?.analytics || null;
     renderAnalytics();
@@ -6359,6 +8236,59 @@ async function loadMenuCollections() {
     refreshTicketSelectors();
 }
 
+async function loadAuditLog(options = {}) {
+    if (!guildId) return;
+    state.auditLogLoading = true;
+    state.auditLogError = '';
+    renderAuditLog();
+    try {
+        const params = new URLSearchParams();
+        const page = Math.max(1, Number(state.auditPage) || 1);
+        const limit = Math.max(1, Number(state.auditLimit) || 15);
+        params.set('page', String(page));
+        params.set('limit', String(limit));
+        const rangeKey = state.auditRangeKey || 'month';
+        if (rangeKey) {
+            params.set('range', rangeKey);
+            if (rangeKey === 'custom') {
+                if (state.auditRangeStart) params.set('start', state.auditRangeStart);
+                if (state.auditRangeEnd) params.set('end', state.auditRangeEnd);
+            }
+        }
+        if (state.auditLogFilter && state.auditLogFilter !== 'all') {
+            params.set('type', state.auditLogFilter);
+        }
+
+        const response = await fetchJSON(`/api/guild/${guildId}/tickets/audit-log?${params.toString()}`, {
+            loaderMessage: 'Loading audit log...',
+            skipLoader: Boolean(options.skipLoader)
+        });
+        const events = Array.isArray(response?.events) ? response.events : [];
+        state.auditLog = events.map((event, index) => ({
+            id: event.id || `event_${index}`,
+            type: event.type || 'login',
+            user: event.user || {},
+            summary: event.summary || event.details || '',
+            details: event.details || '',
+            changes: Array.isArray(event.changes) ? event.changes : [],
+            timestamp: event.timestamp || event.createdAt || event.date || null
+        }));
+        state.auditPage = Number(response?.page) || page;
+        state.auditPages = Math.max(1, Number(response?.pages) || 1);
+        state.auditTotal = Number(response?.total) || events.length;
+        state.auditLimit = Number(response?.limit) || limit;
+        state.auditRangeStart = response?.rangeStart || state.auditRangeStart || '';
+        state.auditRangeEnd = response?.rangeEnd || state.auditRangeEnd || '';
+    } catch (error) {
+        console.error('[ticket-dashboard] Failed to load audit log', error);
+        state.auditLog = [];
+        state.auditLogError = error?.message || 'Unable to load audit events.';
+    } finally {
+        state.auditLogLoading = false;
+        renderAuditLog();
+    }
+}
+
 async function loadButtonCollections() {
     if (!guildId) return;
     const buttonRes = await fetchJSON(`/api/guild/${guildId}/tickets/button-collections`, {
@@ -6369,11 +8299,12 @@ async function loadButtonCollections() {
     refreshTicketSelectors();
 }
 
-async function loadTicketResources() {
+async function loadTicketResources(options = {}) {
     if (!guildId) return;
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/tickets/resources`, {
-            loaderMessage: 'Loading channels & roles...'
+            loaderMessage: 'Loading channels & roles...',
+            skipLoader: Boolean(options.skipLoader)
         });
         const resources = response?.resources || {};
         state.resources.categories = Array.isArray(resources.categories) ? resources.categories : [];
@@ -6840,6 +8771,33 @@ async function uploadTicketEmbedMedia(file) {
     return url;
 }
 
+async function getImageDimensionsFromFile(file) {
+    if (!file) return null;
+
+    return new Promise((resolve) => {
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+
+        image.onload = () => {
+            const width = Number(image.naturalWidth) || Number(image.width) || 0;
+            const height = Number(image.naturalHeight) || Number(image.height) || 0;
+            URL.revokeObjectURL(objectUrl);
+            if (width > 0 && height > 0) {
+                resolve({ width, height });
+                return;
+            }
+            resolve(null);
+        };
+
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(null);
+        };
+
+        image.src = objectUrl;
+    });
+}
+
 async function handleTicketEmbedMediaUploadInput(event) {
     const input = event.target;
     if (!input?.dataset?.ticketEmbedPath) return;
@@ -6958,6 +8916,12 @@ function updateTicketEmbedField(index, key, value) {
 function openTicketEmbedModal(row, options = {}) {
     if (!row) return;
     ensureTicketEmbedModal();
+    // Move modal to end of body to ensure it stacks above any other open overlays (e.g., send modal)
+    if (ticketEmbedModalEl?.parentElement !== document.body) {
+        document.body.appendChild(ticketEmbedModalEl);
+    } else {
+        document.body.appendChild(ticketEmbedModalEl); // re-append to raise stacking order
+    }
     ticketEmbedState = {
         row,
         embed: getTicketEmbedFromRow(row),
@@ -7388,34 +9352,37 @@ async function bootstrap() {
         return;
     }
 
-    await loadTicketResources();
+    const backgroundTasks = [
+        loadTicketResources({ skipLoader: true }).catch((error) => {
+            console.warn('[ticket-dashboard] Resources load failed:', error?.message || error);
+        }),
+        loadAuditLog({ skipLoader: true }).catch((error) => {
+            console.warn('[ticket-dashboard] Audit log load failed:', error?.message || error);
+        }),
+        loadAnalytics({ skipLoader: true }).catch((error) => {
+            console.warn('[ticket-dashboard] Analytics load failed:', error?.message || error);
+        })
+    ];
 
-    try {
-        await loadAnalytics();
-    } catch (error) {
-        await handleTicketDetailLoadError(error, 'Unable to load ticket analytics for that server. Please choose another guild.');
-        return;
+    if (!state.menuCollections.length) {
+        backgroundTasks.push(
+            loadMenuCollections().catch((error) => {
+                console.warn('[ticket-dashboard] Menu collections load failed:', error?.message || error);
+            })
+        );
+    }
+
+    if (!state.buttonCollections.length) {
+        backgroundTasks.push(
+            loadButtonCollections().catch((error) => {
+                console.warn('[ticket-dashboard] Button collections load failed:', error?.message || error);
+            })
+        );
     }
 
     await loadTicketTable({ loaderMessage: 'Loading tickets...' });
 
-    if (!state.menuCollections.length) {
-        try {
-            await loadMenuCollections();
-        } catch (error) {
-            await handleTicketDetailLoadError(error, 'Unable to load ticket menu collections for that server. Please choose another guild.');
-            return;
-        }
-    }
-
-    if (!state.buttonCollections.length) {
-        try {
-            await loadButtonCollections();
-        } catch (error) {
-            await handleTicketDetailLoadError(error, 'Unable to load ticket button collections for that server. Please choose another guild.');
-            return;
-        }
-    }
+    Promise.allSettled(backgroundTasks).catch(() => 0);
 }
 
 bootstrap().catch(async (error) => {
