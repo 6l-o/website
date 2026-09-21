@@ -2,6 +2,7 @@ const SubsModel = require('../../models/userSub');
 const TicketModel = require('../../models/ticket');
 const { getAssignmentForGuild } = require('./botTokenService');
 const { getGuild, getGuildWithToken, hasBotToken } = require('../lib/discordApi');
+const { resolveTicketAccess } = require('./ticketAccessService');
 
 const ADMINISTRATOR = BigInt(0x00000008);
 const MANAGE_GUILD = BigInt(0x00000020);
@@ -119,7 +120,7 @@ function buildTicketGuildEntry(code, rawEntry, guildFallback) {
 
     const expiresAt = parseExpiry(rawEntry?.expiresAt || rawEntry?.expireAt || rawEntry?.expires_at || rawEntry?.expiry);
 
-    return {
+    const result = {
         id: guildId,
         name: rawEntry?.guildName || rawEntry?.name || guildFallback?.name || guildId,
         icon: rawEntry?.guildIcon || guildFallback?.icon || null,
@@ -127,9 +128,18 @@ function buildTicketGuildEntry(code, rawEntry, guildFallback) {
         botNumber: rawEntry?.botNumber || null,
         status: rawEntry?.status || 'active',
         plan: rawEntry?.plan || rawEntry?.subscription || rawEntry?.tier || 'ticketv2',
-        expiresAt,
-        raw: rawEntry
+        expiresAt
     };
+    // Internal authorization helpers still need the subscription owner fields,
+    // but JSON responses must never serialize the raw entry (it can contain the
+    // bot token and other worker-only subscription data).
+    Object.defineProperty(result, 'raw', {
+        value: rawEntry,
+        enumerable: false,
+        configurable: false,
+        writable: false
+    });
+    return result;
 }
 
 async function resolveBotPresence(guildId) {
@@ -204,17 +214,26 @@ async function getTicketGuilds(user) {
 
         const hasDashboardPrivilege = privilegedUsers.has(userId);
         const subscriptionMember = entryAllowsUser(entry, userId);
+        let dmManagementAccess = null;
+        try {
+            dmManagementAccess = await resolveTicketAccess(userId, guildId);
+        } catch (_) {
+            dmManagementAccess = null;
+        }
+        const hasDmManagementAccess = Boolean(dmManagementAccess?.any);
 
-        if (!subscriptionMember && !hasDashboardPrivilege) {
+        if (!subscriptionMember && !hasDashboardPrivilege && !hasDmManagementAccess) {
             continue;
         }
 
-        if (!manageableGuilds.has(guildId) && !hasDashboardPrivilege) {
+        if (!manageableGuilds.has(guildId) && !hasDashboardPrivilege && !hasDmManagementAccess) {
             continue;
         }
 
         const guildDetails = buildTicketGuildEntry(code, entry, manageableGuilds.get(guildId));
         if (!guildDetails) continue;
+        guildDetails.canConfigureTickets = Boolean(manageableGuilds.has(guildId) || hasDashboardPrivilege);
+        guildDetails.canManageDmTickets = hasDmManagementAccess;
 
         try {
             const presence = await resolveBotPresence(guildId);
@@ -245,7 +264,7 @@ async function assertTicketGuildAccess(user, guildId) {
     }
     const guilds = await getTicketGuilds(user);
     const guild = guilds.find((entry) => entry.id === normalizedGuildId);
-    if (!guild || guild.botInGuild === false) {
+    if (!guild || guild.botInGuild === false || guild.canConfigureTickets === false) {
         return null;
     }
     return guild;

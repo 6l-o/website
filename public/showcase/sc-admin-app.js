@@ -24,7 +24,7 @@ let eventLogsPage = 1;
 const ITEMS_PER_PAGE = 20;
 
 // Image upload constants
-const IMAGE_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be'; 
+const IMAGE_UPLOAD_ENDPOINT = '/api/uploads/imgbb';
 const IMAGE_MAX_SIZE = 8 * 1024 * 1024;
 const IMAGE_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
 
@@ -1579,7 +1579,7 @@ function initCustomizeLiveEvents() {
             const formData = new FormData(); formData.append('image', file);
             const res = await fetch(IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData });
             const data = await res.json();
-            if (data.success) { document.getElementById('custLogoImage').value = data.data.url; status.textContent = 'Uploaded!'; status.className = 'upload-status success'; updateCustomizePreview(); }
+            if (res.ok && data.url) { document.getElementById('custLogoImage').value = data.url; status.textContent = 'Uploaded!'; status.className = 'upload-status success'; updateCustomizePreview(); }
             else { status.textContent = 'Failed'; status.className = 'upload-status error'; }
         } catch { status.textContent = 'Failed'; status.className = 'upload-status error'; }
     });
@@ -1592,7 +1592,7 @@ function initCustomizeLiveEvents() {
             const formData = new FormData(); formData.append('image', file);
             const res = await fetch(IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData });
             const data = await res.json();
-            if (data.success) { document.getElementById('custBannerImage').value = data.data.url; status.textContent = 'Uploaded!'; status.className = 'upload-status success'; updateCustomizePreview(); }
+            if (res.ok && data.url) { document.getElementById('custBannerImage').value = data.url; status.textContent = 'Uploaded!'; status.className = 'upload-status success'; updateCustomizePreview(); }
             else { status.textContent = 'Failed'; status.className = 'upload-status error'; }
         } catch { status.textContent = 'Failed'; status.className = 'upload-status error'; }
     });
@@ -1899,10 +1899,10 @@ function initClothingEvents() {
 
 async function uploadImageToImgbb(file) {
     const formData = new FormData(); formData.append('image', file);
-    const response = await fetch(IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData });
+        const response = await fetch(IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData, credentials: 'include' });
     if (!response.ok) throw new Error('Upload failed.');
     let payload; try { payload = await response.json(); } catch (_) { throw new Error('Upload failed.'); }
-    const url = payload?.data?.url;
+    const url = payload?.url;
     if (!url) throw new Error('Upload failed.');
     return url;
 }
@@ -2166,9 +2166,9 @@ async function uploadShowcaseImage(file) {
     uploadStatus.textContent = 'Uploading...'; uploadStatus.className = 'upload-status uploading';
     try {
         const formData = new FormData(); formData.append('image', file); 
-        const res = await fetch('https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be', { method: 'POST', body: formData });
+        const res = await fetch('/api/uploads/imgbb', { method: 'POST', body: formData, credentials: 'include' });
         const data = await res.json();
-        if (data.success) { urlInput.value = data.data.url; previewImg.src = data.data.url; previewImg.classList.remove('hidden'); placeholder.classList.add('hidden'); uploadStatus.textContent = 'Upload successful!'; uploadStatus.className = 'upload-status success'; }
+        if (res.ok && data.url) { urlInput.value = data.url; previewImg.src = data.url; previewImg.classList.remove('hidden'); placeholder.classList.add('hidden'); uploadStatus.textContent = 'Upload successful!'; uploadStatus.className = 'upload-status success'; }
         else { uploadStatus.textContent = 'Upload failed'; uploadStatus.className = 'upload-status error'; }
     } catch (error) { uploadStatus.textContent = 'Upload failed'; uploadStatus.className = 'upload-status error'; }
 }

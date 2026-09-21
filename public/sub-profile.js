@@ -293,8 +293,12 @@ function showRenewModal(botCode, botType, currentTokens = 1) {
                 </button>
             </div>
             <div class="rmp-price" id="renewPrice">
-                <span class="rmp-price-currency">﷼</span>
-                <span class="rmp-price-amount">—</span>
+                <div class="rmp-price-main">
+                    <span class="rmp-price-currency">﷼</span>
+                    <span class="rmp-price-amount">—</span>
+                </div>
+                <div class="rmp-price-original" id="renewPriceOriginal" hidden></div>
+                <span class="rmp-price-discount" id="renewPriceDiscount" hidden></span>
                 <div class="rmp-price-sub" id="renewPriceSub"></div>
             </div>
         </div>
@@ -312,35 +316,64 @@ function showRenewModal(botCode, botType, currentTokens = 1) {
     // Price updater
     const priceEl    = modal.querySelector('#renewPrice');
     const priceSubEl = modal.querySelector('#renewPriceSub');
+    const originalPriceEl = modal.querySelector('#renewPriceOriginal');
+    const discountPriceEl = modal.querySelector('#renewPriceDiscount');
     const durationBtns = modal.querySelectorAll('.rmp-dur-btn');
     let selectedDuration = '30d';
     const selectedQty = initQty; // fixed — renew uses existing token count
+    let pricingData = null;
+
+    function getDiscountPercent() {
+        const value = Number(pricingData?.discountPercent);
+        return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
+    }
+
+    function renderRenewPrice(base) {
+        const discountPercent = getDiscountPercent();
+        const discountedBase = Math.round(base * (1 - discountPercent / 100) * 100) / 100;
+        const tax = Math.round(discountedBase * 0.15 * 100) / 100;
+        const total = Math.round((discountedBase + tax) * 100) / 100;
+        const amtEl = priceEl?.querySelector('.rmp-price-amount');
+
+        if (amtEl) amtEl.textContent = total.toFixed(2);
+        if (originalPriceEl) {
+            originalPriceEl.textContent = `﷼${base.toFixed(2)} before discount`;
+            originalPriceEl.hidden = discountPercent <= 0;
+        }
+        if (discountPriceEl) {
+            discountPriceEl.textContent = discountPercent > 0 ? `−${discountPercent}% · Save ﷼${(base - discountedBase).toFixed(2)}` : '';
+            discountPriceEl.hidden = discountPercent <= 0;
+        }
+        if (priceSubEl) {
+            priceSubEl.textContent = `15% VAT · ﷼${discountedBase.toFixed(2)} after discount · ﷼${tax.toFixed(2)} VAT${isMusic ? ` · ${selectedQty} tokens` : ''}`;
+        }
+    }
 
     function updatePrice() {
-        let base, total, tax;
+        let base;
         if (isMusic) {
             base  = _calcMusicTotal(selectedQty, selectedDuration);
-            total = Math.round(base * 1.15 * 100) / 100;
-            tax   = Math.round(base * 0.15 * 100) / 100;
+            renderRenewPrice(base);
         } else {
-            fetchJSON(`/api/subscriptions/pricing`, { skipLoader: true }).then(data => {
-                const product = data?.products?.find(p => p.type === botType);
-                if (product) {
-                    base  = Number(product.prices[selectedDuration] || 0);
-                    tax   = Math.round(base * 0.15 * 100) / 100;
-                    total = Math.round(base * 1.15 * 100) / 100;
-                    const amtEl = priceEl?.querySelector('.rmp-price-amount');
-                    if (amtEl) amtEl.textContent = total.toFixed(2);
-                    if (priceSubEl) priceSubEl.textContent = `15% VAT + ﷼${base.toFixed(2)} - (﷼${tax.toFixed(2)})`;
-                }
-            });
-            return;
+            const product = pricingData?.products?.find(p => p.type === botType);
+            base = Number(product?.prices?.[selectedDuration] || 0);
+            if (base > 0) renderRenewPrice(base);
         }
-        const amtEl = priceEl?.querySelector('.rmp-price-amount');
-        if (amtEl) amtEl.textContent = total.toFixed(2);
-        if (priceSubEl) priceSubEl.textContent = `15% VAT + ﷼${base.toFixed(2)} - (﷼${tax.toFixed(2)}) · ${selectedQty} tokens`;
     }
-    updatePrice();
+
+    // Use the same server-provided sale configuration as the store. The
+    // renewal endpoint remains authoritative for the actual invoice amount.
+    fetchJSON('/api/subscriptions/pricing', { skipLoader: true })
+        .then(data => {
+            pricingData = data || {};
+            updatePrice();
+        })
+        .catch(() => {
+            // Music can still render from its local tier table if pricing
+            // metadata is temporarily unavailable; the server validates the
+            // final renewal amount.
+            updatePrice();
+        });
 
     durationBtns.forEach(btn => {
         btn.addEventListener('click', () => {

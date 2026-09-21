@@ -256,9 +256,17 @@ function renderTicketGuilds() {
         const statusLabel = escapeHtml(guild.status || 'Active');
         const planLabel = escapeHtml(guild.plan || 'Ticket plan');
         const missingBotBadge = botStatusKnown && !botConnected ? '<span class="info-tag danger">Bot missing</span>' : '';
-        const actionButton = botStatusKnown && !botConnected
-            ? '<button type="button" class="secondary" data-action="invite">Invite bot</button>'
-            : '<button type="button" data-action="open">Open</button>';
+        let actionButton = '<button type="button" class="secondary" data-action="invite">Invite bot</button>';
+        if (!botStatusKnown || botConnected) {
+            const actions = [];
+            if (guild.canConfigureTickets !== false) {
+                actions.push('<button type="button" class="secondary" data-action="open">Configure</button>');
+            }
+            if (guild.canManageDmTickets) {
+                actions.push('<button type="button" data-action="dm-manage">Manage DM tickets</button>');
+            }
+            actionButton = actions.join('') || '<button type="button" data-action="open">Open</button>';
+        }
         return `
         <article class="guild-card" data-ticket-guild="${guild.id}">
             <header>
@@ -349,6 +357,10 @@ ticketGuildsContainer?.addEventListener('click', (event) => {
     const action = button.getAttribute('data-action');
     if (action === 'open') {
         redirectToTicketDashboard(guild);
+        return;
+    }
+    if (action === 'dm-manage') {
+        window.location.href = `/dashboard/ticketmanagement/${encodeURIComponent(guild)}`;
         return;
     }
     if (action === 'invite') {

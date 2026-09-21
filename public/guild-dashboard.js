@@ -39,6 +39,25 @@ const changeCancel = document.querySelector('[data-change-cancel]');
 const changeSave = document.querySelector('[data-change-save]');
 const utilityCommandsContainer = document.getElementById('utilityCommands');
 const moderationCommandsContainer = document.getElementById('moderationCommands');
+const colorsPanel = document.getElementById('panel-colors');
+const colorsChannelSelect = document.querySelector('[data-colors-channel]');
+const colorsImageInput = document.querySelector('[data-colors-image]');
+const colorsImageUpload = document.querySelector('[data-colors-upload]');
+const colorsUploadTrigger = document.querySelector('[data-colors-upload-trigger]');
+const colorsClearImageButton = document.querySelector('[data-colors-clear-image]');
+const colorsShapeInputs = document.querySelectorAll('[data-colors-shape]');
+const colorsPreviewStage = document.querySelector('[data-colors-preview-stage]');
+const colorsPreviewImage = document.querySelector('[data-colors-preview-image]');
+const colorsPreviewPlaceholder = document.querySelector('[data-colors-preview-placeholder]');
+const colorsPreviewMarkers = document.querySelector('[data-colors-preview-markers]');
+const colorsPreviewSize = document.querySelector('[data-colors-preview-size]');
+const colorsTestColorButtons = document.querySelectorAll('[data-colors-test]');
+const colorsCustomTestInput = document.querySelector('[data-colors-custom-test]');
+const colorsToggleButton = document.querySelector('[data-colors-toggle]');
+const colorsSaveButton = document.querySelector('[data-colors-save]');
+const colorsStatusLabel = document.querySelector('[data-colors-status]');
+const colorsFeedback = document.querySelector('[data-colors-feedback]');
+const colorsDirtyLabel = document.querySelector('[data-colors-dirty-label]');
 const logSettingsContainer = document.getElementById('logSettings');
 const welcomeCanvasElement = document.getElementById('welcomeCanvas');
 const welcomeChannelSelect = document.querySelector('[data-welcome-channel]');
@@ -118,6 +137,16 @@ const EMPTY_STATE_MESSAGES = {
 };
 
 let commandEditorModal = null;
+
+const COLORS_DEFAULT_STATE = {
+    enabled: false,
+    channel: null,
+    image: null,
+    shape: 'square'
+};
+let colorsState = { ...COLORS_DEFAULT_STATE };
+let colorsBaseline = { ...COLORS_DEFAULT_STATE };
+let colorsTestColor = '#8277ff';
 
 function getAllCommandContainers() {
     return Object.values(commandContainers).filter(Boolean);
@@ -231,7 +260,27 @@ function setApplicationWorkspaceTab(tabName) {
 }
 
 function newApplicationPanel() {
-    return { name: 'New application panel', channelId: '', style: 'button', placeholder: 'Select an application...', formIds: [], formEmojis: {}, message: { enabled: true, content: 'Choose an application to get started.' }, embed: { enabled: true, title: 'Applications', description: 'Select an application below to begin.', color: '#5865f2', footerText: '' } };
+    return { name: 'New application panel', channelId: '', style: 'button', placeholder: 'Select an application...', formIds: [], formEmojis: {}, formButtonStyles: {}, message: { enabled: true, content: 'Choose an application to get started.' }, embed: { enabled: true, title: 'Applications', description: 'Select an application below to begin.', color: '#5865f2', footerText: '' } };
+}
+
+const APPLICATION_PANEL_BUTTON_STYLES = [
+    ['primary', 'Primary'],
+    ['secondary', 'Secondary'],
+    ['success', 'Success'],
+    ['danger', 'Danger']
+];
+
+function formatDateTimeLocal(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || !Number.isFinite(date.getTime())) return '';
+    const pad = (number) => String(number).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function panelButtonStyleSelect(formId, style, disabled) {
+    const selectedStyle = APPLICATION_PANEL_BUTTON_STYLES.some(([value]) => value === style) ? style : 'primary';
+    const options = APPLICATION_PANEL_BUTTON_STYLES.map(([value, label]) => `<option value="${value}" ${value === selectedStyle ? 'selected' : ''}>${label}</option>`).join('');
+    return `<span class="application-panel-button-style"><span>Button style</span><select data-panel-button-style="${escapeHtml(formId)}" ${disabled ? 'disabled' : ''}>${options}</select></span>`;
 }
 
 function panelEmojiTrigger(formId, emoji, disabled) {
@@ -302,7 +351,7 @@ function renderApplicationPanelEditor() {
     if (!applicationPanelDraft) { applicationPanelEditor.innerHTML = '<div class="application-panel-empty"><b>Select a panel to edit</b><span>Or create a new panel to choose its applications and publish a welcome message.</span></div>'; return; }
     const panel = applicationPanelDraft;
     const selected = new Set(panel.formIds || []);
-    const applications = applicationFormsState.map((form) => `<label class="application-panel-application${selected.has(form.id) ? ' is-selected' : ''}"><input type="checkbox" data-panel-form-id="${form.id}" ${selected.has(form.id) ? 'checked' : ''}><span class="application-panel-application__check">${selected.has(form.id) ? '✓' : ''}</span><span><b>${escapeHtml(form.name || 'Untitled form')}</b><small>${form.enabled ? 'Ready to publish' : 'Draft — enable it in Forms'}</small></span>${panelEmojiTrigger(form.id, panel.formEmojis?.[form.id], !selected.has(form.id))}</label>`).join('');
+    const applications = applicationFormsState.map((form) => `<div class="application-panel-application${selected.has(form.id) ? ' is-selected' : ''}"><label class="application-panel-application__toggle"><input type="checkbox" data-panel-form-id="${form.id}" ${selected.has(form.id) ? 'checked' : ''}><span class="application-panel-application__check">${selected.has(form.id) ? '✓' : ''}</span><span><b>${escapeHtml(form.name || 'Untitled form')}</b><small>${form.enabled ? 'Ready to publish' : 'Draft — enable it in Forms'}</small></span></label>${panelEmojiTrigger(form.id, panel.formEmojis?.[form.id], !selected.has(form.id))}${panel.style === 'button' ? panelButtonStyleSelect(form.id, panel.formButtonStyles?.[form.id], !selected.has(form.id)) : ''}</div>`).join('');
     applicationPanelEditor.innerHTML = `<div class="application-panel-editor__head"><div><span class="embed-panel__eyebrow">PANEL BUILDER</span><h3>${escapeHtml(panel.id ? 'Edit application panel' : 'Create application panel')}</h3><p>Configure the panel, choose one or more forms, edit the welcome embed, then save or publish.</p></div><span class="application-panel-editor__badge">${panel.lastMessage?.messageId ? 'Published' : 'Draft'}</span></div><div class="application-panel-editor__grid"><section class="application-panel-editor__setup"><div class="application-panel-editor__section-title"><span>01</span><div><b>Panel settings</b><small>Name, channel, and interaction style.</small></div></div><label class="embed-form-control"><span class="embed-form-label">Panel name</span><input class="embed-input" data-panel-field="name" maxlength="100" value="${escapeHtml(panel.name || '')}" placeholder="Staff applications"></label><label class="embed-form-control"><span class="embed-form-label">Send to channel</span><select class="application-combo combo-select__native" data-panel-field="channelId" data-form-single-combo data-combo-placeholder="Choose a channel">${applicationChannelOptions(panel.channelId)}</select></label><label class="embed-form-control"><span class="embed-form-label">Interaction style</span><select class="application-combo combo-select__native" data-panel-field="style" data-form-single-combo data-combo-placeholder="Choose a style"><option value="button" ${panel.style === 'button' ? 'selected' : ''}>Buttons</option><option value="select" ${panel.style === 'select' ? 'selected' : ''}>Select menu</option></select></label>${panel.style === 'select' ? '<label class="embed-form-control"><span class="embed-form-label">Select menu placeholder</span><input class="embed-input" data-panel-field="placeholder" maxlength="150" value="' + escapeHtml(panel.placeholder || '') + '" placeholder="Select an application..."></label>' : ''}</section><section class="application-panel-editor__applications"><div class="application-panel-editor__section-title"><span>02</span><div><b>Applications on this panel</b><small>Select one or many saved forms.</small></div></div><div class="application-panel-application-list">${applications || '<div class="empty-state">Create forms first, then select them here.</div>'}</div><small class="application-panel-editor__hint">${selected.size}/25 forms selected</small></section><section class="application-panel-editor__message"><div class="application-panel-editor__section-title"><span>03</span><div><b>Welcome message</b><small>Shown above the embed before members choose a form.</small></div></div><textarea class="embed-input embed-input--textarea" rows="4" maxlength="2000" data-panel-field="message.content" placeholder="Choose an application to get started.">${escapeHtml(panel.message?.content || '')}</textarea><label class="embed-switch"><input type="checkbox" data-panel-field="message.enabled" ${panel.message?.enabled !== false ? 'checked' : ''}><span>Enable welcome message</span></label><div class="application-panel-editor__actions"><button type="button" class="command-button ghost" data-panel-edit-embed>Edit welcome embed</button><button type="button" class="command-button" data-panel-save>${panel.id ? 'Save panel' : 'Create panel'}</button><button type="button" class="command-button primary" data-panel-publish ${panel.id && panel.channelId ? '' : 'disabled'}>${panel.lastMessage?.messageId ? 'Publish update' : 'Publish'}</button></div></section></div>`;
     applicationPanelEditor.querySelectorAll('[data-form-single-combo]').forEach((select) => enhanceSelectAsCombo(select, { kind: 'channel', searchPlaceholder: 'Search options...' }));
     const panelMessage = applicationPanelEditor.querySelector('[data-panel-field="message.content"]');
@@ -342,7 +391,7 @@ function applicationOptionRows(question, index) {
 
 function renderApplicationFormsList() {
     if (!applicationFormsList) return;
-    const cards = applicationFormsState.map((form) => `<article class="application-form-card${applicationFormDraft?.id === form.id ? ' is-active' : ''}" data-form-select="${form.id}"><div class="application-form-card__copy"><span class="application-form-card__icon">▤</span><div><strong>${escapeHtml(form.name || 'New application')}</strong><small><i></i>${form.enabled ? 'In Discord' : 'Draft'} · ${form.questions?.length || 0} questions</small></div></div><div class="application-form-card__actions"><button type="button" class="application-form-card__icon-button" data-form-list-edit="${form.id}" aria-label="Edit ${escapeHtml(form.name || 'application')}" title="Edit">✎</button><button type="button" class="application-form-card__icon-button is-danger" data-form-list-delete="${form.id}" aria-label="Delete ${escapeHtml(form.name || 'application')}" title="Delete">♲</button></div></article>`).join('');
+    const cards = applicationFormsState.map((form) => `<article class="application-form-card${applicationFormDraft?.id === form.id ? ' is-active' : ''}" data-form-select="${form.id}"><div class="application-form-card__copy"><div><strong>${escapeHtml(form.name || 'New application')}</strong><small><i></i>${form.enabled ? 'In Discord' : 'Draft'} · ${form.questions?.length || 0} questions</small></div></div><div class="application-form-card__actions"><button type="button" class="application-form-card__icon-button" data-form-list-edit="${form.id}" aria-label="Edit ${escapeHtml(form.name || 'application')}" title="Edit">✎</button><button type="button" class="application-form-card__icon-button is-danger" data-form-list-delete="${form.id}" aria-label="Delete ${escapeHtml(form.name || 'application')}" title="Delete">♲</button></div></article>`).join('');
     applicationFormsList.innerHTML = `<div class="application-forms-list__items">${cards || '<div class="empty-state">No forms yet. Create your first application flow.</div>'}</div><button type="button" class="application-forms-list__new" data-form-action="new"><span>＋</span><b>New application</b></button><small class="application-forms-list__count">${applicationFormsState.length}/10 forms</small>`;
 }
 
@@ -365,7 +414,7 @@ function renderApplicationFormEditor() {
         <label>Submission log channel<select class="application-combo" data-form-single-combo data-combo-placeholder="Choose a log channel" data-form-field="logChannelId">${applicationChannelOptions(form.logChannelId)}</select></label>
         <label>Accept log channel <small>Optional review result log</small><select class="application-combo" data-form-single-combo data-combo-placeholder="No accept log" data-form-field="acceptLogChannelId">${applicationChannelOptions(form.acceptLogChannelId)}</select></label>
         <label>Reject log channel <small>Optional review result log</small><select class="application-combo" data-form-single-combo data-combo-placeholder="No reject log" data-form-field="rejectLogChannelId">${applicationChannelOptions(form.rejectLogChannelId)}</select></label>
-        <label>Close time<input type="datetime-local" data-form-field="closeAt" value="${form.closeAt ? new Date(form.closeAt).toISOString().slice(0,16) : ''}"><small>Use [closetime] in messages.</small></label>
+        <label>Close time<input type="datetime-local" data-form-field="closeAt" value="${formatDateTimeLocal(form.closeAt)}"><small>Use [closetime] in messages.</small></label>
         <label>Trigger style<select class="application-combo" data-form-single-combo data-combo-placeholder="Choose trigger" data-form-field="trigger.type"><option value="button" ${form.trigger?.type === 'button' ? 'selected' : ''}>Button</option><option value="select" ${form.trigger?.type === 'select' ? 'selected' : ''}>Select menu</option></select></label>
         <label>Button label / placeholder<input data-form-field="trigger.label" value="${escapeHtml(form.trigger?.label || form.trigger?.placeholder || '')}" placeholder="Apply now"><button type="button" class="application-inline-edit" data-form-action="edit-trigger">Open trigger editor</button></label>
         <div class="full application-toggle-row"><label class="application-switch"><input type="checkbox" data-form-field="enabled" ${form.enabled ? 'checked' : ''}><span></span><b>Open applications</b></label><label class="application-switch"><input type="checkbox" data-form-field="allowMultiple" ${form.allowMultiple ? 'checked' : ''}><span></span><b>Allow multiple applications</b></label></div>
@@ -435,7 +484,12 @@ function handleApplicationFormInput(event) {
     const target = event.target;
     if (target.matches('[data-form-multi-search]')) { const query = target.value.trim().toLowerCase(); target.closest('[data-form-multi]')?.querySelectorAll('[data-form-multi-option]').forEach((option) => { option.hidden = Boolean(query) && !option.dataset.search.includes(query); }); return; }
     if (!applicationFormDraft) return;
-    if (target.dataset.formField) setApplicationFormValue(target.dataset.formField, readApplicationField(target));
+    if (target.dataset.formField) {
+        const value = target.dataset.formField === 'closeAt' && target.value
+            ? new Date(target.value).toISOString()
+            : readApplicationField(target);
+        setApplicationFormValue(target.dataset.formField, value);
+    }
     if (target.dataset.questionField) { const index = Number(target.dataset.questionIndex); const question = applicationFormDraft.questions[index]; if (!question) return; const value = readApplicationField(target); question[target.dataset.questionField] = target.dataset.questionField === 'minValues' || target.dataset.questionField === 'maxValues' ? Math.max(0, Math.min(25, Number(value) || 0)) : value; if (target.dataset.questionField === 'type') { question.options ||= []; renderApplicationFormEditor(); } }
     if (target.dataset.optionField) { const question = applicationFormDraft.questions[Number(target.dataset.questionIndex)]; const option = question?.options?.[Number(target.dataset.optionIndex)]; if (option) option[target.dataset.optionField] = target.value; }
     if (target.dataset.applicationEmbedField) { const field = applicationFormDraft.embed.fields?.[Number(target.dataset.fieldIndex)]; if (field) field[target.dataset.applicationEmbedField] = target.value; }
@@ -446,6 +500,12 @@ function setApplicationPanelValue(path, value) { const parts = path.split('.'); 
 function handleApplicationPanelInput(event) {
     if (!applicationPanelDraft) return;
     const target = event.target;
+    if (target.matches('[data-panel-button-style]')) {
+        const allowed = new Set(APPLICATION_PANEL_BUTTON_STYLES.map(([value]) => value));
+        applicationPanelDraft.formButtonStyles ||= {};
+        applicationPanelDraft.formButtonStyles[target.dataset.panelButtonStyle] = allowed.has(target.value) ? target.value : 'primary';
+        return;
+    }
     if (target.matches('[data-panel-form-id]')) { applicationPanelDraft.formIds = [...applicationPanelEditor.querySelectorAll('[data-panel-form-id]:checked')].map((input) => input.dataset.panelFormId).slice(0, 25); renderApplicationPanelEditor(); return; }
     if (!target.dataset.panelField) return;
     const value = target.type === 'checkbox' ? target.checked : target.value;
@@ -513,7 +573,10 @@ async function handleApplicationFormClick(event) {
     }
     if (action === 'remove-option' && applicationFormDraft) applicationFormDraft.questions[Number(target.dataset.questionIndex)]?.options.splice(Number(target.dataset.optionIndex), 1);
     if (action === 'save') await saveApplicationForm();
-    if (action === 'send' && applicationFormDraft?.id) {
+    if (action === 'send') {
+        // Sending must use the current editor state (especially [closetime]),
+        // not the previous value still stored in MongoDB.
+        await saveApplicationForm();
         await fetchJSON(`/api/guild/${guildId}/application-forms/${applicationFormDraft.id}/send`, { method: 'POST' });
         alert('Form message sent or updated in Discord.');
     }
@@ -650,7 +713,7 @@ const WELCOME_CANVAS_MIN_WIDTH = 200;
 const WELCOME_CANVAS_MAX_WIDTH = 4096;
 const WELCOME_CANVAS_MIN_HEIGHT = 200;
 const WELCOME_CANVAS_MAX_HEIGHT = 4096;
-const WELCOME_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be'; 
+const WELCOME_UPLOAD_ENDPOINT = '/api/uploads/imgbb';
 const WELCOME_UPLOAD_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 const WELCOME_AVATAR_MIN_SIZE = 80;
 const WELCOME_AVATAR_MAX_SIZE = 960;
@@ -960,6 +1023,7 @@ const PROTECTION_INSTANT_FIELDS = [
         modalSubtitle: 'Choose what happens to a member who posts a suspicious link.',
         hasIgnoreList: true,
         ignoreLabel: 'the link filter',
+        hasTargetChannels: true,
         priority: 'high'
     }
 ];
@@ -1184,6 +1248,7 @@ const PROTECTION_DEFAULT_STATE = {
     disdchannelAction: 'none',
     disupserverAction: 'none',
     antilinkAction: 'none',
+    antilinkTargetChannels: [],
     messageRepeatAction: 'delete_message',
     emojiSpamAction: 'delete_message',
     stickerSpamAction: 'delete_message',
@@ -3727,7 +3792,7 @@ async function uploadEmbedMedia(file) {
         throw new Error('Upload failed. Please try again.');
     }
 
-    const url = payload?.data?.url;
+    const url = payload?.url;
     if (!url) {
         throw new Error('Upload failed. Please try again.');
     }
@@ -4636,6 +4701,7 @@ function cloneProtectionState(source = {}) {
         state[channels] = sanitizeSnowflakeList(source[channels]);
         state[categories] = sanitizeSnowflakeList(source[categories]);
     });
+    state.antilinkTargetChannels = sanitizeSnowflakeList(source.antilinkTargetChannels);
 
     return state;
 }
@@ -4685,6 +4751,7 @@ function serializeProtectionState(state) {
         snapshot[channels] = sanitizeSnowflakeList(state[channels]).sort();
         snapshot[categories] = sanitizeSnowflakeList(state[categories]).sort();
     });
+    snapshot.antilinkTargetChannels = sanitizeSnowflakeList(state.antilinkTargetChannels).sort();
     return JSON.stringify(snapshot);
 }
 
@@ -6768,7 +6835,7 @@ function renderAntilinkRoleSelector(selectedIds = []) {
     `;
 }
 
-function renderAntilinkChannelSelector(selectedIds = []) {
+function renderAntilinkChannelSelector(selectedIds = [], selectorKey = 'channels', emptyLabel = 'No channel restriction') {
     const selected = new Set(selectedIds);
     const categories = guildResources.categories || [];
     const channels = guildResources.channels || [];
@@ -6833,9 +6900,9 @@ function renderAntilinkChannelSelector(selectedIds = []) {
         || '<div class="command-hint">No channels were fetched for this guild. Ensure the bot is online and has permissions.</div>';
 
     return `
-        <div class="multi-selector command-editor-selector" data-selector="channels">
+        <div class="multi-selector command-editor-selector" data-selector="${escapeHtml(selectorKey)}" data-empty-label="${escapeHtml(emptyLabel)}">
             <button type="button" class="command-editor-selector__trigger" data-command-selector-trigger aria-expanded="false">
-                <span data-command-selector-summary>${selected.size ? `${selected.size} channel${selected.size === 1 ? '' : 's'} selected` : 'No channel restriction'}</span>
+                <span data-command-selector-summary>${selected.size ? `${selected.size} channel${selected.size === 1 ? '' : 's'} selected` : escapeHtml(emptyLabel)}</span>
                 <span aria-hidden="true">⌄</span>
             </button>
             <div class="multi-selector__list" data-selector-list aria-hidden="true">
@@ -6991,6 +7058,13 @@ function ensureFeatureModal() {
                         </div>
                     </div>
                 </section>
+                <section class="protection-modal__section protection-modal__section--target-channels" data-modal-section="target-channels" hidden>
+                    <div class="protection-modal__section-head">
+                        <h4>Target channels</h4>
+                        <p>Leave this empty to scan every channel. When channels are selected, the anti-link filter runs only in those channels (threads use their parent channel).</p>
+                    </div>
+                    <div data-antilink-target-channel-mount></div>
+                </section>
             </div>
             <footer class="protection-modal__footer">
                 <button type="button" class="protection-modal__button protection-modal__button--ghost" data-feature-dismiss>Cancel</button>
@@ -7041,6 +7115,22 @@ function openFeatureModal(definitionKey, options = {}) {
     const warnEscalationSection = modal.querySelector('[data-modal-section="warn-escalation"]');
     const logSection = modal.querySelector('[data-modal-section="log"]');
     const ignoreSection = modal.querySelector('[data-modal-section="ignore"]');
+    const targetChannelsSection = modal.querySelector('[data-modal-section="target-channels"]');
+    const targetChannelsMount = modal.querySelector('[data-antilink-target-channel-mount]');
+    const showTargetChannels = Boolean(definition.hasTargetChannels);
+    if (targetChannelsSection) targetChannelsSection.hidden = !showTargetChannels;
+    if (targetChannelsMount) {
+        targetChannelsMount.innerHTML = showTargetChannels
+            ? renderAntilinkChannelSelector(protectionState.antilinkTargetChannels, 'antilink-target-channels', 'All channels')
+            : '';
+        if (showTargetChannels) {
+            const targetSelector = targetChannelsMount.querySelector('[data-selector="antilink-target-channels"]');
+            if (targetSelector) {
+                applyChannelSelection(targetSelector, protectionState.antilinkTargetChannels);
+                updateCommandSelectorSummary(targetSelector);
+            }
+        }
+    }
     if (limitSection) limitSection.hidden = instant;
     if (deleteMessageSection) deleteMessageSection.hidden = !definition.deleteMessageKey;
     const deleteMessageToggle = modal.querySelector('[data-feature-delete-message]');
@@ -7207,6 +7297,9 @@ function handleFeatureModalSave() {
         const logChannelSelect = featureModal.querySelector('[data-feature-log-channel]');
         const nextLogChannel = definition.logChannelKey ? sanitizeSingleSnowflake(logChannelSelect?.value) : null;
         let ignoreFields = {};
+        const targetChannelFields = definition.hasTargetChannels
+            ? { antilinkTargetChannels: sanitizeSnowflakeList(collectSelectedTargetChannels(featureModal)) }
+            : {};
         if (definition.hasIgnoreList) {
             const { roles: rolesKey, channels: channelsKey, categories: categoriesKey } = getIgnoreFieldKeys(definition.ignoreKey || definition.key);
             ignoreFields = {
@@ -7222,7 +7315,8 @@ function handleFeatureModalSave() {
             ...durationFields,
             ...warnEscalationFields,
             ...deleteMessageFields,
-            ...ignoreFields
+            ...ignoreFields,
+            ...targetChannelFields
         };
     } else {
         const limitInput = featureModal.querySelector('[data-feature-limit]');
@@ -7231,6 +7325,9 @@ function handleFeatureModalSave() {
         const nextLogChannel = definition.logChannelKey ? sanitizeSingleSnowflake(logChannelSelect?.value) : null;
 
         let ignoreFields = {};
+        const targetChannelFields = definition.hasTargetChannels
+            ? { antilinkTargetChannels: sanitizeSnowflakeList(collectSelectedTargetChannels(featureModal)) }
+            : {};
         if (definition.hasIgnoreList) {
             const { roles: rolesKey, channels: channelsKey, categories: categoriesKey } = getIgnoreFieldKeys(definition.ignoreKey || definition.key);
             ignoreFields = {
@@ -7247,7 +7344,8 @@ function handleFeatureModalSave() {
             ...durationFields,
             ...warnEscalationFields,
             ...deleteMessageFields,
-            ...ignoreFields
+            ...ignoreFields,
+            ...targetChannelFields
         };
     }
 
@@ -9039,7 +9137,7 @@ function handleWelcomeEmbedUpload(input) {
         if (xhr.readyState !== XMLHttpRequest.DONE) return;
         try {
             if (xhr.status < 200 || xhr.status >= 300) throw new Error('Upload failed.');
-            const url = JSON.parse(xhr.responseText)?.data?.url;
+            const url = JSON.parse(xhr.responseText)?.url;
             if (!url) throw new Error('Upload response missing URL.');
             welcomeState.embed[field] = url;
             markWelcomeDirty();
@@ -9113,7 +9211,7 @@ function handleWelcomeUpload(event) {
                 }
 
                 const payload = JSON.parse(xhr.responseText);
-                const url = payload?.data?.url;
+                const url = payload?.url;
                 if (!url) {
                     throw new Error('Upload response missing URL.');
                 }
@@ -9273,7 +9371,7 @@ function updateAntilinkSelectionSummary(selector) {
     if (!summary) return;
 
     const isRoleSelector = selector.dataset.selector === 'roles';
-    const isChannelSelector = selector.dataset.selector === 'channels';
+    const isChannelSelector = selector.dataset.selector === 'channels' || selector.dataset.selector === 'antilink-target-channels';
     const inputs = Array.from(selector.querySelectorAll(
         isRoleSelector
             ? 'input[data-role-id]:checked'
@@ -9314,15 +9412,16 @@ function updateCommandSelectorSummary(selector) {
     const summary = selector.querySelector('[data-command-selector-summary]');
     if (!summary) return;
     const selectorType = selector.dataset.selector;
-    const kind = selectorType === 'channels' ? 'channel' : selectorType === 'categories' ? 'category' : 'role';
-    const inputSelector = selectorType === 'channels'
+    const isChannelSelector = selectorType === 'channels' || selectorType === 'antilink-target-channels';
+    const kind = isChannelSelector ? 'channel' : selectorType === 'categories' ? 'category' : 'role';
+    const inputSelector = isChannelSelector
         ? 'input[data-channel-id]:checked'
         : selectorType === 'categories'
             ? 'input[data-category-id]:checked'
             : 'input[data-role-id]:checked';
     const checked = Array.from(selector.querySelectorAll(inputSelector));
     if (!checked.length) {
-        summary.textContent = `No ${kind} restriction`;
+        summary.textContent = selector.dataset.emptyLabel || `No ${kind} restriction`;
         return;
     }
     const firstOption = checked[0].closest('[data-option]');
@@ -9333,6 +9432,15 @@ function updateCommandSelectorSummary(selector) {
 
 function collectSelectedChannels(card) {
     const selector = card.querySelector('[data-selector="channels"]');
+    if (!selector) return [];
+    const selected = Array.from(selector.querySelectorAll('input[data-channel-id]:checked'))
+        .map((input) => input.dataset.channelId)
+        .filter(Boolean);
+    return Array.from(new Set(selected));
+}
+
+function collectSelectedTargetChannels(card) {
+    const selector = card.querySelector('[data-selector="antilink-target-channels"]');
     if (!selector) return [];
     const selected = Array.from(selector.querySelectorAll('input[data-channel-id]:checked'))
         .map((input) => input.dataset.channelId)
@@ -9449,7 +9557,7 @@ function handleSelectorChange(event) {
     if (!(target instanceof HTMLInputElement)) return;
 
     if (target.matches('[data-category-checkbox]')) {
-        const selector = target.closest('[data-selector="channels"]');
+        const selector = target.closest('[data-selector="channels"], [data-selector="antilink-target-channels"]');
         if (!selector) return;
         const categoryId = target.dataset.categoryId;
         const children = selector.querySelectorAll(`input[data-channel-id][data-parent-id="${categoryId}"]`);
@@ -9462,7 +9570,7 @@ function handleSelectorChange(event) {
         updateAntilinkSelectionSummary(selector);
         updateCommandSelectorSummary(selector);
     } else if (target.matches('input[data-channel-id]')) {
-        const selector = target.closest('[data-selector="channels"]');
+        const selector = target.closest('[data-selector="channels"], [data-selector="antilink-target-channels"]');
         if (!selector) return;
         updateCategoryCheckboxes(selector);
         updateAntilinkSelectionSummary(selector);
@@ -9525,7 +9633,7 @@ function handleSelectorClearClick(button) {
     });
     selector.querySelectorAll('[data-option]').forEach((option) => option.classList.remove('hidden'));
     selector.querySelectorAll('.multi-selector__group').forEach((group) => group.classList.remove('hidden'));
-    if (selector.dataset.selector === 'channels') {
+    if (selector.dataset.selector === 'channels' || selector.dataset.selector === 'antilink-target-channels') {
         updateCategoryCheckboxes(selector);
     }
     updateAntilinkSelectionSummary(selector);
@@ -9905,6 +10013,24 @@ async function saveProtectionChanges() {
         }
     });
 
+    // Action durations are edited inside each protection modal, but must also be
+    // included in the final dashboard save request. Without this, the UI showed
+    // the new format while the worker continued using the old database value.
+    [...PROTECTION_LIMIT_FIELDS, ...PROTECTION_INSTANT_FIELDS].forEach((definition) => {
+        if (!definition.actionKey) return;
+        const { value, unit } = getDurationFieldKeys(definition);
+        payload[value] = sanitizeProtectionDurationValue(
+            protectionState[value],
+            PROTECTION_DEFAULT_STATE[value]
+        );
+        payload[unit] = sanitizeProtectionDurationUnit(
+            protectionState[unit],
+            PROTECTION_DEFAULT_STATE[unit]
+        );
+    });
+
+    payload.warnEscalations = protectionState.warnEscalations || {};
+
     PROTECTION_INSTANT_FIELDS.forEach((definition) => {
         if (!definition.hasIgnoreList) return;
         const { roles, channels, categories } = getIgnoreFieldKeys(definition.key);
@@ -9912,6 +10038,7 @@ async function saveProtectionChanges() {
         payload[channels] = sanitizeSnowflakeList(protectionState[channels]);
         payload[categories] = sanitizeSnowflakeList(protectionState[categories]);
     });
+    payload.antilinkTargetChannels = sanitizeSnowflakeList(protectionState.antilinkTargetChannels);
 
     try {
         const response = await fetchJSON(`/api/guild/${guildId}/protections`, {
@@ -10449,6 +10576,185 @@ async function loadLoggingSettings() {
     }
 }
 
+function cloneColorsState(value = {}) {
+    return {
+        enabled: Boolean(value.enabled),
+        channel: typeof value.channel === 'string' && value.channel.trim() ? value.channel.trim() : null,
+        image: typeof value.image === 'string' && value.image.trim() ? value.image.trim() : null,
+        shape: ['square', 'circle', 'hidden'].includes(String(value.shape).toLowerCase())
+            ? String(value.shape).toLowerCase()
+            : 'square'
+    };
+}
+
+function setColorsFeedback(message = '', tone = 'neutral') {
+    if (!colorsFeedback) return;
+    colorsFeedback.textContent = message;
+    colorsFeedback.classList.remove('success', 'error');
+    if (tone === 'success' || tone === 'error') colorsFeedback.classList.add(tone);
+}
+
+function renderColorsChannelOptions() {
+    if (!colorsChannelSelect) return;
+    const channels = (guildResources.channels || [])
+        .filter((channel) => [0, 5].includes(Number(channel.type)))
+        .sort((a, b) => (a.position || 0) - (b.position || 0));
+    const current = colorsState.channel;
+    const options = ['<option value="">Select a channel</option>'];
+    if (current && !channels.some((channel) => String(channel.id) === String(current))) {
+        options.push(`<option value="${escapeHtml(current)}">Unknown channel (${escapeHtml(current)})</option>`);
+    }
+    options.push(...channels.map((channel) => `<option value="${escapeHtml(channel.id)}">#${escapeHtml(channel.name || channel.id)}</option>`));
+    colorsChannelSelect.innerHTML = options.join('');
+    colorsChannelSelect.value = current || '';
+}
+
+function renderColorsPreview() {
+    if (!colorsPreviewStage || !colorsPreviewMarkers) return;
+    const columns = 11;
+    const boxSize = 55;
+    const gap = 16;
+    const padding = 20;
+    const canvasWidth = 872;
+    const previewRoles = (guildResources.roles || [])
+        .filter((role) => /^\d{1,2}$/.test(String(role?.name || '')))
+        .sort((a, b) => Number(a.name) - Number(b.name));
+    // The worker only draws roles whose names are one or two digits. Use those
+    // real roles when available; otherwise keep a small sample grid visible so
+    // the administrator can preview the selected test color before resources
+    // have loaded or before numeric roles exist in the guild.
+    const roleNames = previewRoles.length
+        ? previewRoles.map((role) => String(role.name))
+        : Array.from({ length: 22 }, (_, index) => String(index + 1).padStart(2, '0'));
+    const rows = Math.max(1, Math.ceil(roleNames.length / columns));
+    const canvasHeight = padding * 2 + (rows * (boxSize + gap)) + 130;
+    const totalWidth = columns * boxSize + ((columns - 1) * gap);
+    const startX = (canvasWidth - totalWidth) / 2;
+    const startY = 100;
+
+    const hasImage = Boolean(colorsState.image);
+    colorsPreviewStage.dataset.shape = colorsState.shape;
+    colorsPreviewStage.style.setProperty('--colors-preview-ratio', `${canvasWidth} / ${canvasHeight}`);
+    colorsPreviewPlaceholder.hidden = hasImage;
+    colorsPreviewImage.hidden = !hasImage;
+    if (hasImage && colorsPreviewImage.src !== colorsState.image) {
+        colorsPreviewImage.src = colorsState.image;
+    }
+    if (!hasImage) {
+        colorsPreviewImage.removeAttribute('src');
+        if (colorsPreviewSize) colorsPreviewSize.textContent = 'Preview canvas · waiting for image';
+    }
+    colorsPreviewMarkers.hidden = colorsState.shape === 'hidden';
+    colorsPreviewMarkers.innerHTML = roleNames.map((name, index) => {
+        const x = startX + (index % columns) * (boxSize + gap);
+        const y = startY + Math.floor(index / columns) * (boxSize + gap);
+        return `<span class="colors-panel__preview-marker" style="--marker-color:${escapeHtml(colorsTestColor)};--marker-left:${(x / canvasWidth) * 100}%;--marker-top:${(y / canvasHeight) * 100}%;--marker-width:${(boxSize / canvasWidth) * 100}%;--marker-height:${(boxSize / canvasHeight) * 100}%">${escapeHtml(name)}</span>`;
+    }).join('');
+    colorsTestColorButtons.forEach((button) => {
+        button.classList.toggle('is-selected', button.dataset.colorsTest === colorsTestColor);
+    });
+    if (colorsCustomTestInput && colorsCustomTestInput.value !== colorsTestColor) {
+        colorsCustomTestInput.value = colorsTestColor;
+    }
+}
+
+function renderColorsSettings() {
+    if (!colorsPanel) return;
+    renderColorsChannelOptions();
+    if (colorsImageInput) colorsImageInput.value = colorsState.image || '';
+    colorsShapeInputs.forEach((input) => {
+        input.checked = input.value === colorsState.shape;
+    });
+    renderColorsPreview();
+    if (colorsStatusLabel) {
+        colorsStatusLabel.textContent = colorsState.enabled ? 'Color panel enabled' : 'Color panel disabled';
+        colorsStatusLabel.classList.toggle('is-enabled', colorsState.enabled);
+    }
+    if (colorsToggleButton) {
+        colorsToggleButton.textContent = colorsState.enabled ? 'Disable' : 'Enable';
+        colorsToggleButton.classList.toggle('secondary', colorsState.enabled);
+        colorsToggleButton.classList.toggle('primary', !colorsState.enabled);
+    }
+    const dirty = JSON.stringify(colorsState) !== JSON.stringify(colorsBaseline);
+    if (colorsDirtyLabel) colorsDirtyLabel.textContent = dirty ? 'Unsaved changes' : 'Changes are saved to the worker immediately.';
+    if (colorsSaveButton) colorsSaveButton.disabled = !dirty;
+}
+
+async function loadColorsSettings() {
+    if (!colorsPanel) return;
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/colors`, {
+            loaderMessage: 'Loading color role settings...'
+        });
+        colorsState = cloneColorsState(response?.colors || COLORS_DEFAULT_STATE);
+        colorsBaseline = cloneColorsState(colorsState);
+        setColorsFeedback('');
+    } catch (error) {
+        console.error('[guild-dashboard] Failed to load color settings:', error);
+        colorsState = { ...COLORS_DEFAULT_STATE };
+        colorsBaseline = { ...COLORS_DEFAULT_STATE };
+        setColorsFeedback(error.message || 'Unable to load color role settings.', 'error');
+    }
+    renderColorsSettings();
+}
+
+async function saveColorsSettings() {
+    if (!colorsSaveButton) return;
+    if (colorsState.enabled && !colorsState.channel) {
+        setColorsFeedback('Choose a destination channel before enabling the color panel.', 'error');
+        renderColorsSettings();
+        return;
+    }
+    colorsSaveButton.disabled = true;
+    setColorsFeedback('Saving color panel…');
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/colors`, {
+            method: 'PUT',
+            body: JSON.stringify(colorsState),
+            headers: { 'Content-Type': 'application/json' },
+            skipLoader: true
+        });
+        colorsState = cloneColorsState(response?.colors || colorsState);
+        colorsBaseline = cloneColorsState(colorsState);
+        renderColorsSettings();
+        setColorsFeedback('Color panel saved and sent to the system worker.', 'success');
+    } catch (error) {
+        colorsSaveButton.disabled = false;
+        setColorsFeedback(error.message || 'Unable to save color panel.', 'error');
+    }
+}
+
+async function handleColorsUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+        setColorsFeedback('Choose an image under 8 MB.', 'error');
+        return;
+    }
+    try {
+        setColorsFeedback('Uploading background image…');
+        colorsState.image = await uploadEmbedMedia(file);
+        renderColorsSettings();
+        setColorsFeedback('Image uploaded. Save the color panel to publish it.', 'success');
+    } catch (error) {
+        setColorsFeedback(error.message || 'Image upload failed.', 'error');
+    }
+}
+
+function handleColorsInput(event) {
+    if (event.target.matches('[data-colors-channel]')) colorsState.channel = event.target.value || null;
+    if (event.target.matches('[data-colors-image]')) colorsState.image = event.target.value.trim() || null;
+    if (event.target.matches('[data-colors-shape]')) colorsState.shape = event.target.value;
+    renderColorsSettings();
+}
+
+async function handleColorsToggle() {
+    colorsState.enabled = !colorsState.enabled;
+    renderColorsSettings();
+    await saveColorsSettings();
+}
+
 async function loadWelcomeSettings() {
     if (!welcomeCanvasElement) return;
     try {
@@ -10728,7 +11034,10 @@ applicationPanelEditor?.addEventListener('click', async (event) => {
     if (event.target.closest('[data-panel-save]')) { await saveApplicationPanel(); return; }
     if (event.target.closest('[data-panel-publish]')) {
         try {
-            if (!applicationPanelDraft?.id) await saveApplicationPanel();
+            // Publish must use the current editor values. Previously existing
+            // panels skipped this save, so a newly chosen button colour was
+            // sent with the stale style stored in the database.
+            await saveApplicationPanel();
             await fetchJSON(`/api/guild/${guildId}/application-panels/${applicationPanelDraft.id}/publish`, { method: 'POST' });
             alert('Application panel published or updated in Discord.');
             await loadApplicationPanels();
@@ -10759,6 +11068,42 @@ if (logSettingsContainer) {
     logSettingsContainer.addEventListener('input', handleLogInput);
     logSettingsContainer.addEventListener('blur', handleLogBlur, true);
 }
+
+colorsPanel?.addEventListener('input', handleColorsInput);
+colorsPanel?.addEventListener('change', (event) => {
+    if (event.target.matches('[data-colors-upload]')) {
+        handleColorsUpload(event);
+        return;
+    }
+    handleColorsInput(event);
+});
+colorsUploadTrigger?.addEventListener('click', () => colorsImageUpload?.click());
+colorsPreviewImage?.addEventListener('load', () => {
+    if (!colorsPreviewSize) return;
+    const width = colorsPreviewImage.naturalWidth;
+    const height = colorsPreviewImage.naturalHeight;
+    colorsPreviewSize.textContent = width && height
+        ? `Original image · ${width} × ${height}px`
+        : 'Preview canvas · image loaded';
+});
+colorsPreviewImage?.addEventListener('error', () => {
+    if (colorsPreviewSize) colorsPreviewSize.textContent = 'Image could not be previewed';
+});
+colorsTestColorButtons.forEach((button) => button.addEventListener('click', () => {
+    colorsTestColor = button.dataset.colorsTest || colorsTestColor;
+    renderColorsPreview();
+}));
+colorsCustomTestInput?.addEventListener('input', () => {
+    colorsTestColor = colorsCustomTestInput.value || colorsTestColor;
+    renderColorsPreview();
+});
+colorsClearImageButton?.addEventListener('click', () => {
+    colorsState.image = null;
+    renderColorsSettings();
+    setColorsFeedback('Background image removed. Save to apply the change.', 'success');
+});
+colorsToggleButton?.addEventListener('click', handleColorsToggle);
+colorsSaveButton?.addEventListener('click', saveColorsSettings);
 
 welcomeToggleButton?.addEventListener('click', handleWelcomeToggle);
 welcomeChannelSelect?.addEventListener('change', handleWelcomeChannelChange);
@@ -10861,6 +11206,7 @@ guildBack?.addEventListener('click', () => {
     await loadApplicationForms();
     await Promise.all([
         loadUtilityCommands(),
+        loadColorsSettings(),
         loadLoggingSettings(),
         loadWelcomeSettings(),
         loadNewAccountsSettings(),

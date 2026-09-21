@@ -77,6 +77,7 @@ async function getGuildConfigSummary(guildId) {
         prefix: doc.prefix,
         status: doc.status,
         autoDelete: doc.autoDelete || null,
+        colors: doc.colors || null,
         roles: doc.roles || {},
         commands: doc.commands || {},
         protections: doc.protections || {},

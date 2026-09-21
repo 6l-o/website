@@ -111,10 +111,22 @@ async function getTicketAssignmentForGuild(guildId) {
     return buildAssignmentResponse(match);
 }
 
+async function getDmTicketAssignmentForGuild(guildId) {
+    if (!guildId) return null;
+    await loadAssignments(false);
+
+    // Standalone DM tickets are handled by ticketv2-worker. Never publish a
+    // DM panel with the System bot because that process does not own this
+    // interaction/state machine.
+    const match = findAssignmentInSource(cachedDoc?.ticketv2, guildId);
+    return buildAssignmentResponse(match);
+}
+
 module.exports = {
     getAssignmentsMap,
     getAssignmentForGuild,
     getSystemAssignmentForGuild,
     getTicketAssignmentForGuild,
+    getDmTicketAssignmentForGuild,
     refreshAssignments
 };

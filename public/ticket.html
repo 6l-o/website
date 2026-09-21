@@ -70,10 +70,12 @@
                     <button data-ticket-panel="settings">Basic Settings</button>
                     <button data-ticket-panel="menus">Menu Collections</button>
                     <button data-ticket-panel="buttons">Button Collections</button>
+                    <button data-ticket-panel="dm-collections">DM Collections</button>
                 </div>
                 <div class="category">
                     <h4>Audit Logger</h4>
                     <button data-ticket-panel="audit">Event Logger</button>
+                    <button data-ticket-panel="dm-audit">DM Action History</button>
                 </div>
                 <button id="ticketBack" style="margin-top:2.5rem; background: rgba(255,255,255,0.05); color: var(--text-secondary);">Back to guild list</button>
             </nav>
@@ -476,7 +478,7 @@
                 <div class="panel-header">
                     <div>
                         <h2 style="margin-bottom:0.35rem;">Ticket Owners</h2>
-                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">Control who can access the ticket dashboard and bot actions.</p>
+                        <p style="color: var(--text-secondary); margin:0; max-width:640px;">Grant trusted users access to ticket configuration and the separate DM Ticket Management workspace.</p>
                     </div>
                 </div>
                 <div class="owners-grid">
@@ -506,7 +508,7 @@
                         <div class="form-field stacked">
                             <label for="ticketOwnerIds">Owner IDs</label>
                             <textarea id="ticketOwnerIds" rows="4" placeholder="123456789012345678, 234567890123456789"></textarea>
-                            <span class="command-hint">Comma separated user IDs. Owners can access the ticket dashboard regardless of other limits.</span>
+                            <span class="command-hint">Comma separated user IDs. Ticket Owners can configure DM Collections and open Ticket Management from the Admin Dashboard.</span>
                         </div>
                         <div class="owner-guard-toggle">
                             <label class="button-form-toggle embed-switch" for="ticketOwnerGuardToggle">
@@ -935,6 +937,36 @@
                             <button type="button" class="ghost" id="auditNext" disabled>Next</button>
                         </div>
                     </div>
+
+                </section>
+
+                <section class="ticket-table-card hidden" id="ticketDmAuditPanel" data-ticket-panel-content="dm-audit">
+                    <div class="ticket-table-head">
+                        <div>
+                            <h3>DM Action History</h3>
+                            <p>Claims, transfers, replies, closes, and DM management changes from Ticket Management.</p>
+                        </div>
+                        <div class="ticket-table-actions">
+                            <span class="info-tag" id="dmAuditStatus">Loading…</span>
+                            <button class="ghost" id="dmAuditRefresh" type="button">Refresh</button>
+                        </div>
+                    </div>
+                    <div class="table-wrapper">
+                        <table class="ticket-table" id="dmAuditTable">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Action</th>
+                                    <th scope="col">Staff</th>
+                                    <th scope="col">Collection</th>
+                                    <th scope="col">Target</th>
+                                    <th scope="col">Timestamp</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dmAuditTableBody">
+                                <tr><td colspan="5"><div class="empty-state">Loading DM ticket actions…</div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </section>
 
             <div class="ticket-panel hidden" id="ticket-menus" data-ticket-panel-content="menus">
@@ -959,6 +991,15 @@
                             <p>Use clear labels so staff instantly know what the member needs.</p>
                         </div>
                     </div>
+                    <section class="ticket-saved-panels" aria-label="Saved menu panels">
+                        <div class="ticket-saved-panels__header">
+                            <div>
+                                <span>Published panels</span>
+                                <p>Edit a sent dropdown without rebuilding its message, embed, or image.</p>
+                            </div>
+                        </div>
+                        <div id="ticketMenuSavedPanels" class="ticket-saved-panels__list"></div>
+                    </section>
                     <div id="ticketMenuList" class="menu-collection-grid">
                         <div class="empty-state">No collections yet. Start by creating your first dropdown.</div>
                     </div>
@@ -987,8 +1028,18 @@
                                 <span>Collection emoji</span>
                                 <div id="ticketMenuCollectionEmoji"></div>
                             </label>
+                            <section class="ticket-form-system" id="ticketMenuFormSystem" data-ticket-form-system="menu" hidden>
+                                <div class="ticket-form-system__heading">
+                                    <div><span>Ticket form</span><p>One shared form is shown after any option in this dropdown is selected.</p></div>
+                                    <label class="ticket-form-system__toggle" title="Require members to complete this collection form before a ticket opens.">
+                                        <span class="button-toggle"><input type="checkbox" name="form_system" class="button-toggle__input" aria-label="Toggle form system for this menu collection"><span class="button-toggle__visual" aria-hidden="true"><span class="button-toggle__thumb"></span></span></span><span class="embed-switch__status" data-menu-form-toggle-status>Disabled</span>
+                                    </label>
+                                </div>
+                                <div class="ticket-form-system__body" data-ticket-form-builder="menu"></div>
+                            </section>
+                            <div class="ticket-collection-routing-grid">
                             <label class="form-field">
-                                <span style="margin-top: 22px;">Ticket system override</span>
+                                <span title="Choose how tickets behave when a member selects this collection. Leave it empty to inherit the global ticket system.">Ticket system override</span>
                                 <div class="ticket-selector" data-ticket-selector data-selector-scope="collection" data-selector-field="ticket_system" data-selector-type="ticket-system" data-selector-mode="single" data-selector-placeholder="Follow global ticket system">
                                     <input type="hidden" name="ticket_system">
                                     <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global ticket system</div>
@@ -1000,11 +1051,9 @@
                                         <div class="command-hint">Ticket systems will appear here shortly.</div>
                                     </div>
                                 </div>
-                                <small class="field-hint">Choose how tickets behave when a member selects this collection. Leave on the default option to inherit the global behaviour.</small>
                             </label>
                             <label class="form-field">
-                                <span style="margin-top: 22px;">Manager roles (optional)</span>
-                                <small class="field-hint">Leave empty to inherit the global manager roles. Otherwise, only these roles can close, delete, or award points once tickets finish.</small>
+                                <span title="Leave empty to inherit global manager roles. Otherwise, only these roles can close, delete, or award points for this collection.">Manager roles (optional)</span>
                                 <div class="ticket-selector" data-ticket-selector data-selector-scope="collection" data-selector-field="collection_manager_roles_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Inherit global manager roles">
                                     <input type="hidden" name="collection_manager_roles_id">
                                     <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Inherit global manager roles</div>
@@ -1017,6 +1066,13 @@
                                     </div>
                                 </div>
                             </label>
+                            <label class="form-field">
+                                <span title="After a member closes a ticket from this collection, they must wait before opening another one.">Reopen wait after closing</span>
+                                <select name="reopen_cooldown_minutes">
+                                    <option value="0">No wait</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">1 day</option><option value="2880">2 days</option><option value="4320">3 days</option><option value="10080">7 days</option><option value="20160">14 days</option>
+                                </select>
+                            </label>
+                            </div>
                             <div class="menu-options-header">
                                 <h4>Options</h4>
                                 <button type="button" class="menu-action-button menu-action-button--soft" id="ticketMenuOptionAdd">Add option</button>
@@ -1096,6 +1152,15 @@
                             <p>Use the inferior message to summarize expectations once a ticket opens.</p>
                         </div>
                     </div>
+                    <section class="ticket-saved-panels" aria-label="Saved button panels">
+                        <div class="ticket-saved-panels__header">
+                            <div>
+                                <span>Published panels</span>
+                                <p>Return to a sent button panel whenever its content or destination needs an update.</p>
+                            </div>
+                        </div>
+                        <div id="ticketButtonSavedPanels" class="ticket-saved-panels__list"></div>
+                    </section>
                     <div id="ticketButtonList" class="menu-collection-grid">
                         <div class="empty-state">No button collections yet. Start by creating your first panel.</div>
                     </div>
@@ -1113,29 +1178,22 @@
                         </header>
                         <form id="ticketButtonForm">
                             <input type="hidden" name="collection_id">
-                            <div class="form-field form-field--inline" data-button-name-row>
-                                <label class="form-field__block button-form-name-card">
-                                    <span>Collection name</span>
-                                    <input type="text" name="name" required>
-                                </label>
-                                <label class="button-form-toggle embed-switch" data-button-form-toggle title="Require members to fill out the form before these buttons create a ticket.">
-                                    <div class="button-form-toggle__text">
-                                        <span class="button-form-toggle__title">Form system</span>
-                                        <small class="button-form-toggle__hint">Members must complete the form before these buttons open a ticket.</small>
-                                    </div>
-                                    <div class="button-form-toggle__control">
-                                        <span class="button-toggle">
-                                            <input type="checkbox" name="form_system" class="button-toggle__input" aria-label="Toggle form system for this button collection">
-                                            <span class="button-toggle__visual" aria-hidden="true">
-                                                <span class="button-toggle__thumb"></span>
-                                            </span>
-                                        </span>
-                                        <span class="embed-switch__status" data-button-form-toggle-status aria-live="polite" aria-atomic="true">Disabled</span>
-                                    </div>
-                                </label>
-                            </div>
+                            <label class="form-field ticket-collection-name-field">
+                                <span>Collection name</span>
+                                <input type="text" name="name" required>
+                            </label>
+                            <section class="ticket-form-system" id="ticketButtonFormSystem" data-ticket-form-system="button" hidden>
+                                <div class="ticket-form-system__heading">
+                                    <div><span>Ticket form</span><p>One shared form is shown after any button in this collection is pressed.</p></div>
+                                    <label class="ticket-form-system__toggle" title="Require members to complete this collection form before a ticket opens.">
+                                        <span class="button-toggle"><input type="checkbox" name="form_system" class="button-toggle__input" aria-label="Toggle form system for this button collection"><span class="button-toggle__visual" aria-hidden="true"><span class="button-toggle__thumb"></span></span></span><span class="embed-switch__status" data-button-form-toggle-status aria-live="polite" aria-atomic="true">Disabled</span>
+                                    </label>
+                                </div>
+                                <div class="ticket-form-system__body" data-ticket-form-builder="button"></div>
+                            </section>
+                            <div class="ticket-collection-routing-grid">
                             <label class="form-field">
-                                <span style="margin-top: 22px;">Ticket system override</span>
+                                <span title="Choose how tickets behave when a member presses a button. Leave it empty to inherit the global ticket system.">Ticket system override</span>
                                 <div class="ticket-selector" data-ticket-selector data-selector-scope="button-collection" data-selector-field="ticket_system" data-selector-type="ticket-system" data-selector-mode="single" data-selector-placeholder="Follow global ticket system">
                                     <input type="hidden" name="ticket_system">
                                     <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Follow global ticket system</div>
@@ -1147,11 +1205,9 @@
                                         <div class="command-hint">Ticket systems will appear here shortly.</div>
                                     </div>
                                 </div>
-                                <small class="field-hint">Choose how tickets behave when a member presses a button. Leave on the default option to inherit the global behaviour.</small>
                             </label>
                             <label class="form-field">
-                                <span style="margin-top: 22px;">Manager roles (optional)</span>
-                                <small class="field-hint">Leave empty to inherit the global manager roles. Otherwise, only these roles can close, delete, or award points for tickets opened through this panel.</small>
+                                <span title="Leave empty to inherit global manager roles. Otherwise, only these roles can close, delete, or award points for this collection.">Manager roles (optional)</span>
                                 <div class="ticket-selector" data-ticket-selector data-selector-scope="button-collection" data-selector-field="manager_roles_id" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Inherit global manager roles">
                                     <input type="hidden" name="manager_roles_id">
                                     <div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Inherit global manager roles</div>
@@ -1164,6 +1220,13 @@
                                     </div>
                                 </div>
                             </label>
+                            <label class="form-field">
+                                <span title="After a member closes a ticket from this collection, they must wait before opening another one.">Reopen wait after closing</span>
+                                <select name="reopen_cooldown_minutes">
+                                    <option value="0">No wait</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">1 day</option><option value="2880">2 days</option><option value="4320">3 days</option><option value="10080">7 days</option><option value="20160">14 days</option>
+                                </select>
+                            </label>
+                            </div>
                             <div class="menu-options-header">
                                 <h4>Buttons</h4>
                                 <button type="button" class="menu-action-button menu-action-button--soft" id="ticketButtonOptionAdd">Add button</button>
@@ -1202,6 +1265,112 @@
                         <button type="button" class="changes-bar__button secondary" data-button-change-cancel>Cancel</button>
                         <button type="button" class="changes-bar__button primary" data-button-change-save>Save changes</button>
                     </div>
+                </div>
+            </div>
+
+            <div class="ticket-panel hidden" id="ticket-dm-collections" data-ticket-panel-content="dm-collections">
+                <section class="menu-collections-board dm-collections-board">
+                    <div class="menu-collections-header">
+                        <div>
+                            <h2>DM Collections</h2>
+                            <p>Create private support departments that continue as direct-message conversations.</p>
+                        </div>
+                        <div class="menu-collections-actions">
+                            <button type="button" class="menu-action-button menu-action-button--soft" id="ticketDmSend">Send panel</button>
+                            <button type="button" class="menu-action-button" id="ticketDmNewCollection">New collection</button>
+                        </div>
+                    </div>
+                    <div class="menu-collections-tips">
+                        <div><strong>Private by default</strong><p>The member talks to staff through the bot DM while every action remains attached to this server.</p></div>
+                        <div><strong>Controlled access</strong><p>Ticket Owners configure collections. Support and manager roles handle only the departments assigned to them.</p></div>
+                    </div>
+                    <section class="ticket-saved-panels" aria-label="Saved DM panels">
+                        <div class="ticket-saved-panels__header"><div><span>Saved panels</span><p>Reopen a draft or update a published Discord launcher without rebuilding its message.</p></div></div>
+                        <div id="ticketDmPanelList" class="menu-collection-grid"></div>
+                    </section>
+                    <div id="ticketDmCollectionList" class="menu-collection-grid"><div class="empty-state">No DM collections yet.</div></div>
+                </section>
+
+                <div id="ticketDmWorkspace" class="dm-configuration-workspace hidden">
+                    <section class="menu-editor-card hidden" id="ticketDmCollectionEditor">
+                        <header class="menu-editor-card__header">
+                            <div><h3 id="ticketDmCollectionTitle">New DM collection</h3><p>Set who can open and manage this private support department.</p></div>
+                            <button type="button" class="command-button ghost" data-dm-editor-close>Close editor</button>
+                        </header>
+                        <form id="ticketDmCollectionForm" class="dm-editor-form">
+                            <input type="hidden" name="dm_collection_id">
+                            <div class="dm-editor-grid">
+                                <section class="dm-collection-basics dm-full" aria-label="Collection basics">
+                                    <div class="dm-collection-basics__emoji">
+                                        <span class="dm-collection-basics__label">Collection emoji</span>
+                                        <div data-dm-collection-emoji-picker></div>
+                                    </div>
+                                    <label class="form-field dm-collection-basics__name"><span>Collection name</span><input type="text" name="dm_name" maxlength="80" required placeholder="Billing support"></label>
+                                    <div class="dm-collection-basics__status">
+                                        <span class="dm-collection-basics__label">Collection status</span>
+                                        <div class="dm-collection-status-control">
+                                            <div><b data-dm-collection-status-copy>Open to members</b><small>Members can start new DM tickets.</small></div>
+                                            <input type="checkbox" name="dm_enabled" hidden checked>
+                                            <button type="button" class="dm-status-switch" data-dm-collection-status-toggle role="switch" aria-checked="true" aria-label="Toggle collection status"><span class="dm-status-switch__track" aria-hidden="true"><span class="dm-status-switch__thumb"></span></span></button>
+                                        </div>
+                                    </div>
+                                </section>
+                                <label class="form-field dm-full"><span>Description</span><textarea name="dm_description" rows="3" maxlength="500" placeholder="Explain when members should use this department."></textarea></label>
+                                <div class="dm-ticket-routing-grid dm-full">
+                                <label class="form-field"><span title="After a member closes a ticket, they must wait this long before opening another ticket in this collection.">Reopen wait after closing</span><select name="dm_reopen_cooldown_minutes"><option value="0">No wait</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">1 day</option><option value="2880">2 days</option><option value="4320">3 days</option><option value="10080">7 days</option><option value="20160">14 days</option></select></label>
+                                <label class="form-field"><span title="Closed ticket transcripts are archived in this channel.">Discord save-log channel</span>
+                                    <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-collection" data-selector-field="dm_log_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select a transcript channel">
+                                        <input type="hidden" name="dm_log_channel_id"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a transcript channel</div>
+                                        <div class="ticket-selector__header"><input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div>
+                                        <div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                    </div>
+                                </label>
+                                <div class="dm-open-log-field">
+                                    <div class="dm-open-log-heading">
+                                        <span title="Choose where open-ticket notifications are sent. This is separate from the transcript save-log channel.">DM ticket opened notification channel</span>
+                                        <label class="dm-open-log-toggle" title="Enable or disable the open-ticket notification."><span>Notify</span><input type="checkbox" name="dm_open_log_enabled" checked aria-label="Notify when a DM ticket opens"></label>
+                                    </div>
+                                    <div class="form-field">
+                                        <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-collection" data-selector-field="dm_open_log_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select a notification channel">
+                                            <input type="hidden" name="dm_open_log_channel_id"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0" aria-expanded="false">Select a notification channel</div>
+                                            <div class="ticket-selector__header"><input type="text" class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div>
+                                            <div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="form-field"><span title="Limit the number of active tickets in this collection. New tickets wait until an existing ticket is closed.">Maximum open tickets</span><input type="number" name="dm_max_open_tickets" min="1" max="100" step="1" value="20" required></label>
+                                </div>
+
+                                <div class="dm-role-grid dm-full">
+                                    <label class="form-field"><span>Roles allowed to open</span><small class="field-hint">Leave empty for everyone.</small>
+                                        <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-collection" data-selector-field="dm_allowed_role_ids" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Everyone">
+                                            <input type="hidden" name="dm_allowed_role_ids"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0">Everyone</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div><div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                        </div>
+                                    </label>
+                                    <label class="form-field"><span>Support roles</span><small class="field-hint">Can claim, reply, close, and export assigned tickets.</small>
+                                        <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-collection" data-selector-field="dm_support_role_ids" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Select support roles">
+                                            <input type="hidden" name="dm_support_role_ids"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0">Select support roles</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div><div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                        </div>
+                                    </label>
+                                    <label class="form-field"><span>Manager roles</span><small class="field-hint">Can view all, transfer, and manage department analytics.</small>
+                                        <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-collection" data-selector-field="dm_manager_role_ids" data-selector-type="roles" data-selector-mode="multi" data-selector-placeholder="Select manager roles">
+                                            <input type="hidden" name="dm_manager_role_ids"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0">Select manager roles</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-selector-search placeholder="Search roles" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div><div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="dm-message-section">
+                                <div class="dm-section-heading"><div><h4>Conversation messages</h4><p>Write every DM your member receives. Pick a plain message or design a complete embed for each step.</p></div><span>[user] [username] [servername] [guildicon] [guildbanner] [useravatar] [staff] [reason]</span></div>
+                                <div class="dm-message-grid dm-message-grid--expanded">
+                                    <fieldset class="dm-lifecycle-message" data-dm-message-editor="open"><legend>Ticket opened</legend><label>Delivery style<select name="dm_open_mode" data-dm-message-mode><option value="embed">Discord embed</option><option value="message">Plain message</option></select></label><label class="dm-message-plain">Message<textarea name="dm_open_content" rows="4" maxlength="2000" placeholder="Your ticket is open."></textarea></label><div class="dm-message-embed"><label>Title<input name="dm_open_title" maxlength="256" placeholder="Ticket opened"></label><label>Description<textarea name="dm_open_description" rows="4" maxlength="4000"></textarea></label><div class="dm-message-embed__row"><label>Accent<input name="dm_open_color" type="color" value="#6874e8"></label><label>Author<input name="dm_open_author_name" maxlength="256" placeholder="Support team"></label><label>Author icon URL<input name="dm_open_author_icon" placeholder="https://..."></label></div><div class="dm-message-embed__row"><label>Image URL<input name="dm_open_image" placeholder="https://... or [guildbanner]"></label><label>Thumbnail URL<input name="dm_open_thumbnail" placeholder="https://... or [useravatar]"></label></div><div class="dm-message-embed__row"><label>Footer<input name="dm_open_footer_text" maxlength="2048" placeholder="Vice Store"></label><label>Footer icon URL<input name="dm_open_footer_icon" placeholder="https://... or [guildicon]"></label></div><label>Fields <small>One per line: Name | Value | inline</small><textarea name="dm_open_fields" rows="3" maxlength="8000" placeholder="Status | We received your request | inline"></textarea></label></div></fieldset>
+                                    <fieldset class="dm-lifecycle-message" data-dm-message-editor="claimed"><legend>Ticket claimed</legend><label>Delivery style<select name="dm_claimed_mode" data-dm-message-mode><option value="embed">Discord embed</option><option value="message">Plain message</option></select></label><label class="dm-message-plain">Message<textarea name="dm_claimed_content" rows="4" maxlength="2000" placeholder="[staff] has claimed your ticket."></textarea></label><div class="dm-message-embed"><label>Title<input name="dm_claimed_title" maxlength="256" placeholder="Ticket claimed"></label><label>Description<textarea name="dm_claimed_description" rows="4" maxlength="4000"></textarea></label><div class="dm-message-embed__row"><label>Accent<input name="dm_claimed_color" type="color" value="#22c55e"></label><label>Author<input name="dm_claimed_author_name" maxlength="256" placeholder="Support team"></label><label>Author icon URL<input name="dm_claimed_author_icon" placeholder="https://..."></label></div><div class="dm-message-embed__row"><label>Image URL<input name="dm_claimed_image" placeholder="https://... or [guildbanner]"></label><label>Thumbnail URL<input name="dm_claimed_thumbnail" placeholder="https://... or [useravatar]"></label></div><div class="dm-message-embed__row"><label>Footer<input name="dm_claimed_footer_text" maxlength="2048" placeholder="Vice Store"></label><label>Footer icon URL<input name="dm_claimed_footer_icon" placeholder="https://... or [guildicon]"></label></div><label>Fields <small>One per line: Name | Value | inline</small><textarea name="dm_claimed_fields" rows="3" maxlength="8000" placeholder="Assigned to | [staff] | inline"></textarea></label></div></fieldset>
+                                    <fieldset class="dm-lifecycle-message" data-dm-message-editor="closed"><legend>Ticket closed</legend><label>Delivery style<select name="dm_closed_mode" data-dm-message-mode><option value="embed">Discord embed</option><option value="message">Plain message</option></select></label><label class="dm-message-plain">Message<textarea name="dm_closed_content" rows="4" maxlength="2000" placeholder="Your ticket has been closed. Reason: [reason]"></textarea></label><div class="dm-message-embed"><label>Title<input name="dm_closed_title" maxlength="256" placeholder="Ticket closed"></label><label>Description<textarea name="dm_closed_description" rows="4" maxlength="4000"></textarea></label><div class="dm-message-embed__row"><label>Accent<input name="dm_closed_color" type="color" value="#ef4444"></label><label>Author<input name="dm_closed_author_name" maxlength="256" placeholder="Support team"></label><label>Author icon URL<input name="dm_closed_author_icon" placeholder="https://..."></label></div><div class="dm-message-embed__row"><label>Image URL<input name="dm_closed_image" placeholder="https://... or [guildbanner]"></label><label>Thumbnail URL<input name="dm_closed_thumbnail" placeholder="https://... or [useravatar]"></label></div><div class="dm-message-embed__row"><label>Footer<input name="dm_closed_footer_text" maxlength="2048" placeholder="Vice Store"></label><label>Footer icon URL<input name="dm_closed_footer_icon" placeholder="https://... or [guildicon]"></label></div><label>Fields <small>One per line: Name | Value | inline</small><textarea name="dm_closed_fields" rows="3" maxlength="8000" placeholder="Reason | [reason]"></textarea></label></div></fieldset>
+                                </div>
+                            </div>
+                            <div class="menu-form-actions dm-form-actions"><button type="button" class="command-button danger" id="ticketDmDeleteCollection">Delete</button><button type="submit" class="command-button primary">Save collection</button></div>
+                        </form>
+                    </section>
                 </div>
             </div>
                 </div>

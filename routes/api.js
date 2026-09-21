@@ -12,6 +12,10 @@ const {
 } = require('../services/commandService');
 const { getGuildResources } = require('../services/resourceService');
 const {
+    getGuildColorSettings,
+    updateGuildColorSettings
+} = require('../services/colorSettingsService');
+const {
     getGuildLogging,
     updateGuildLogModule
 } = require('../services/loggingService');
@@ -75,6 +79,7 @@ const {
 } = require('../services/ticketDashboardService');
 const { getAuditLog, logAuditEvent } = require('../services/ticketAuditService');
 const { getTicketGuilds, assertTicketGuildAccess } = require('../services/ticketSubscriptionService');
+const { invalidateTicketAccess } = require('../services/ticketAccessService');
 const { listTickets, exportTicketsExcel } = require('../services/ticketTableService');
 const {
     listAdminStats,
@@ -82,8 +87,23 @@ const {
     exportAdminStatsExcel
 } = require('../services/adminStatsService');
 const { invalidateAllowedUsersCache } = require('../config/allowedUsers');
+const { imageUploadLimiter } = require('../middleware/security');
+const { readMultipartImage, uploadImageToImgBb } = require('../services/imgbbUploadService');
 
 const router = express.Router();
+
+// Keep the ImgBB credential on the server. The browser only receives the
+// resulting hosted URL after this authenticated upload is complete.
+router.post('/uploads/imgbb', imageUploadLimiter, async (req, res, next) => {
+    try {
+        const image = await readMultipartImage(req);
+        const url = await uploadImageToImgBb(image);
+        res.json({ url });
+    } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+        next(error);
+    }
+});
  
 function normalizeId(value) {
     if (typeof value === 'number') return String(value);
@@ -877,6 +897,9 @@ router.put('/guild/:guildId/tickets/settings', async (req, res, next) => {
         const baselineSettings = guardSettings ? JSON.parse(JSON.stringify(guardSettings)) : null;
 
         const settings = await updateTicketSettings(guildId, payload);
+        if (Object.prototype.hasOwnProperty.call(payload, 'manager_users_id')) {
+            invalidateTicketAccess(guildId);
+        }
         const changes = buildAuditChanges(baselineSettings, payload);
         recordAuditEvent(req, guildId, {
             type: 'edit',
@@ -1126,6 +1149,38 @@ router.post('/guild/:guildId/embed-builders/:builderId/send', async (req, res, n
         res.json({ success: true, result });
     } catch (error) {
         if (error.message && (error.message.includes('not found') || error.message.includes('required'))) {
+            return res.status(400).json({ error: error.message });
+        }
+        next(error);
+    }
+});
+
+router.get('/guild/:guildId/colors', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) return res.status(400).json({ error: 'guildId is required' });
+        const config = await assertGuildAccess(req.user, guildId);
+        if (!config) return res.status(403).json({ error: 'Forbidden' });
+
+        const colors = await getGuildColorSettings(guildId);
+        res.json({ colors });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put('/guild/:guildId/colors', async (req, res, next) => {
+    try {
+        const { guildId } = req.params;
+        if (!guildId) return res.status(400).json({ error: 'guildId is required' });
+        const config = await assertGuildAccess(req.user, guildId);
+        if (!config) return res.status(403).json({ error: 'Forbidden' });
+
+        const colors = await updateGuildColorSettings(guildId, req.body || {});
+        res.json({ success: true, colors });
+    } catch (error) {
+        if (error.statusCode === 404) return res.status(404).json({ error: error.message });
+        if (/channel|image|shape|guild/i.test(error.message || '')) {
             return res.status(400).json({ error: error.message });
         }
         next(error);

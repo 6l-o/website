@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vice Store – DM Ticket Management</title>
+    <link rel="icon" type="image/png" href="/assets/vicelogo.png">
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body data-route="dashboard" class="tm-body">
+    <div id="globalLoader" class="loading-overlay" aria-hidden="true">
+        <div class="spinner" role="status" aria-label="Loading"></div>
+        <span data-loader-message>Loading...</span>
+    </div>
+    <header class="topbar">
+        <div class="topbar-left">
+            <a href="/" class="brand-link" aria-label="Vice Store home"><span class="brand-mark"></span><span class="brand-name">Vice Store</span></a>
+            <button class="topbar-toggle" type="button" data-mobile-sidebar-toggle aria-expanded="false" aria-controls="tmSidebar" aria-label="Open sidebar"><span class="topbar-toggle__bar"></span><span class="topbar-toggle__bar"></span><span class="topbar-toggle__bar"></span></button>
+        </div>
+        <div class="topbar-right">
+            <button type="button" class="login-button" data-action="login">Login with Discord</button>
+            <div class="user-menu hidden" data-user-menu>
+                <button class="user-trigger" type="button"><img data-user-avatar src="https://cdn.discordapp.com/embed/avatars/0.png" alt="User avatar"><span data-user-name>Loading...</span><span class="chevron"></span></button>
+                <div class="user-dropdown"><a class="user-dropdown__link" href="/dashboard">Servers</a><button type="button" data-action="logout">Logout</button></div>
+            </div>
+        </div>
+    </header>
+
+    <div class="mobile-sidebar-overlay" data-mobile-sidebar-overlay hidden></div>
+    <div class="dashboard-shell tm-layout">
+        <aside class="sidebar tm-sidebar" id="tmSidebar">
+            <button class="sidebar__close" type="button" data-mobile-sidebar-close><span class="visually-hidden">Close sidebar</span></button>
+            <div class="profile tm-sidebar__profile">
+                <img id="tmGuildAvatar" src="https://cdn.discordapp.com/embed/avatars/1.png" alt="Guild icon">
+                <h3 id="tmGuildName">Loading…</h3>
+                <small>DM Ticket Management</small>
+            </div>
+            <nav class="tm-nav" aria-label="DM ticket management">
+                <button class="active" data-tm-tab="live">Live tickets</button>
+                <button data-tm-tab="analytics" data-permission="analytics.view">Analytics</button>
+                <button data-tm-tab="staff" data-permission="analytics.view">Admin stats</button>
+                <div class="tm-nav__divider"></div>
+                <button type="button" id="tmBack">Admin Dashboard</button>
+            </nav>
+        </aside>
+
+        <main class="guild-content tm-content">
+            <section class="tm-page-head">
+                <div>
+                    <span class="tm-eyebrow">DM Ticket Management</span>
+                    <h1 id="tmPageTitle">Live tickets</h1>
+                    <p id="tmPageDescription">Read and answer member DMs as a Discord-style support channel.</p>
+                </div>
+                <div class="tm-connection" id="tmConnection"><i></i><span>Connecting live updates…</span></div>
+            </section>
+
+            <section class="tm-panel is-active" data-tm-panel="live">
+                <div class="tm-toolbar">
+                    <div class="tm-filter-group">
+                        <label><span>Collection</span><div class="ticket-selector tm-select" data-tm-select="tmTicketCollection"><select id="tmTicketCollection" hidden><option value="">All accessible collections</option></select><div class="ticket-selector__selection" data-tm-select-summary role="button" tabindex="0">All accessible collections</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-tm-select-search placeholder="Search collections" autocomplete="off"><button type="button" class="ticket-selector__clear" data-tm-select-clear>Clear</button></div><div class="ticket-selector__list" data-tm-select-options aria-hidden="true"></div></div></label>
+                        <label><span>View</span><div class="ticket-selector tm-select" data-tm-select="tmTicketStatus"><select id="tmTicketStatus" hidden><option value="">Active tickets</option><option value="unclaimed">Unclaimed</option><option value="mine">Assigned to me</option><option value="claimed">All claimed</option><option value="closed">Closed</option></select><div class="ticket-selector__selection" data-tm-select-summary role="button" tabindex="0">Active tickets</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-tm-select-search placeholder="Search views" autocomplete="off"><button type="button" class="ticket-selector__clear" data-tm-select-clear>Clear</button></div><div class="ticket-selector__list" data-tm-select-options aria-hidden="true"></div></div></label>
+                        <label class="tm-search"><span>Search member</span><input id="tmTicketSearch" type="search" placeholder="Name or Discord ID" autocomplete="off"></label>
+                    </div>
+                    <button type="button" class="tm-action tm-action--secondary" id="tmRefreshTickets">Refresh</button>
+                </div>
+                <div class="tm-live-grid">
+                    <aside class="tm-ticket-list-shell">
+                        <div class="tm-list-heading"><strong>Conversations</strong><span id="tmTicketCount">0</span></div>
+                        <div class="tm-ticket-list" id="tmTicketList"><div class="empty-state">Loading tickets…</div></div>
+                        <div class="tm-pagination"><button type="button" class="tm-action tm-action--quiet" id="tmTicketPrev">Previous</button><span id="tmTicketPage">1 / 1</span><button type="button" class="tm-action tm-action--quiet" id="tmTicketNext">Next</button></div>
+                    </aside>
+                    <section class="tm-session" id="tmSession">
+                        <div class="tm-session-empty" id="tmSessionEmpty"><h2>Select a conversation</h2><p>Messages, claim controls and transcript tools will appear here.</p></div>
+                        <div class="tm-session-active hidden" id="tmSessionActive">
+                            <header class="tm-session-head">
+                                <div class="tm-member"><img id="tmSessionAvatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Member avatar"><div><strong id="tmSessionName">Member</strong><small id="tmSessionMeta">Collection</small></div></div>
+                                <div class="tm-session-actions">
+                                    <button type="button" class="tm-action tm-action--primary" id="tmClaimTicket">Claim</button>
+                                    <button type="button" class="tm-action tm-action--quiet" id="tmTransferTicket">Transfer</button>
+                                    <button type="button" class="tm-action tm-action--quiet" id="tmTranscriptTicket">Transcript</button>
+                                    <button type="button" class="tm-action tm-action--danger" id="tmCloseTicket">Close</button>
+                                </div>
+                            </header>
+                            <div class="tm-session-state" id="tmSessionState"></div>
+                            <div class="tm-message-list" id="tmMessageList"></div>
+                            <form class="tm-composer" id="tmComposer">
+                                <label class="tm-composer__attach" title="Add attachments (8 MB per file)"><input id="tmReplyFiles" type="file" multiple hidden><span aria-hidden="true">📎</span><small>Attach</small></label>
+                                <div class="tm-composer__entry"><textarea id="tmReplyContent" rows="2" maxlength="12000" placeholder="Message this member"></textarea><div class="tm-composer__files" id="tmReplyFilesList" aria-live="polite"></div></div>
+                                <button type="submit" class="tm-action tm-action--primary">Send</button>
+                            </form>
+                        </div>
+                    </section>
+                </div>
+            </section>
+
+            <section class="tm-panel" data-tm-panel="analytics">
+                <div class="tm-toolbar"><div class="tm-filter-group"><label><span>Collection</span><div class="ticket-selector tm-select" data-tm-select="tmAnalyticsCollection"><select id="tmAnalyticsCollection" hidden><option value="">All managed collections</option></select><div class="ticket-selector__selection" data-tm-select-summary role="button" tabindex="0">All managed collections</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-tm-select-search placeholder="Search collections" autocomplete="off"><button type="button" class="ticket-selector__clear" data-tm-select-clear>Clear</button></div><div class="ticket-selector__list" data-tm-select-options aria-hidden="true"></div></div></label><label><span>From</span><input type="date" id="tmAnalyticsStart"></label><label><span>To</span><input type="date" id="tmAnalyticsEnd"></label><label><span>Group by</span><div class="ticket-selector tm-select" data-tm-select="tmAnalyticsBucket"><select id="tmAnalyticsBucket" hidden><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select><div class="ticket-selector__selection" data-tm-select-summary role="button" tabindex="0">Day</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-tm-select-search placeholder="Search grouping" autocomplete="off"><button type="button" class="ticket-selector__clear" data-tm-select-clear>Clear</button></div><div class="ticket-selector__list" data-tm-select-options aria-hidden="true"></div></div></label></div><button type="button" class="tm-action tm-action--primary" id="tmRefreshAnalytics">Apply</button></div>
+                <div class="tm-stat-grid" id="tmStats">
+                    <article><span>Total tickets</span><strong data-stat="total">0</strong><small>Created in range</small></article>
+                    <article><span>Unclaimed</span><strong data-stat="open">0</strong><small>Waiting for staff</small></article>
+                    <article><span>Claimed</span><strong data-stat="claimed">0</strong><small>Active conversations</small></article>
+                    <article><span>Closed</span><strong data-stat="closed">0</strong><small>Resolved tickets</small></article>
+                    <article><span>DM failed</span><strong data-stat="dmFailed">0</strong><small>Member DMs disabled</small></article>
+                    <article><span>First response</span><strong data-stat="firstResponse">—</strong><small>Average staff response</small></article>
+                </div>
+                <div class="tm-analytics-grid tm-analytics-grid--stacked">
+                    <article class="ticket-graph-preview tm-surface">
+                        <div class="ticket-graph-preview__header">
+                            <h3>Recent activity</h3>
+                            <p>Auto-updates with the selected range.</p>
+                        </div>
+                        <div id="tmTimeline" class="timeline-chart timechart-host" aria-live="polite">
+                            <canvas id="tmTimelineCanvas" height="224" aria-label="Ticket activity preview"></canvas>
+                            <div class="empty-state hidden" id="tmTimelineEmpty">No activity for this range.</div>
+                        </div>
+                    </article>
+                    <article class="tm-surface"><header><div><span class="tm-eyebrow">COLLECTION HEALTH</span><h2>Collection breakdown</h2></div></header><div class="tm-breakdown" id="tmCollectionBreakdown"></div></article>
+                </div>
+                <article class="tm-surface tm-analytics-tickets"><header><div><span class="tm-eyebrow">SCOPED TICKETS</span><h2>Your accessible DM tickets</h2><p id="tmAnalyticsScopeHint">Tickets are filtered by your collection role.</p></div></header><div class="tm-table-wrap"><table class="tm-table tm-ticket-details-table"><thead><tr><th>Ticket</th><th>Member</th><th>Collection</th><th>Assigned</th><th>Status</th><th>Opened</th><th>Updated</th><th>Resolution</th></tr></thead><tbody id="tmAnalyticsTicketsBody"></tbody></table></div></article>
+            </section>
+
+            <section class="tm-panel" data-tm-panel="staff">
+                <div class="tm-toolbar"><div><span class="tm-eyebrow">Team performance</span><h2>Admin stats per DM collection</h2></div><button type="button" class="tm-action tm-action--secondary" id="tmRefreshStaff">Refresh</button></div>
+                <article class="tm-surface tm-staff-overview"><header><div><span class="tm-eyebrow">HANDLED TICKETS</span><h2>Staff activity in your role scope</h2><p>Support sees personal work; managers see every staff member in their managed departments.</p></div></header><div class="tm-bar-chart tm-bar-chart--staff" id="tmStaffChart"></div></article>
+                <div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Staff member</th><th>Collection</th><th>Claimed</th><th>Closed</th><th>Avg. response</th><th>Avg. resolution</th></tr></thead><tbody id="tmStaffBody"></tbody></table></div>
+            </section>
+
+        </main>
+    </div>
+
+    <div class="tm-modal" id="tmCloseModal" hidden><div class="tm-modal__backdrop" data-modal-close="close"></div><section class="tm-modal__dialog" role="dialog" aria-modal="true"><header><div><span class="tm-eyebrow">Close ticket</span><h2>Close this conversation?</h2><p>The member will receive the closing message and the transcript will be saved to the collection’s Discord log channel.</p></div><button type="button" class="tm-modal-close" data-modal-close="close" aria-label="Close">Close</button></header><form id="tmCloseForm"><label><span>Close reason <small>(optional)</small></span><textarea id="tmCloseReason" rows="4" maxlength="500" placeholder="Add a reason the member can see."></textarea></label><footer><button type="button" class="tm-action tm-action--quiet" data-modal-close="close">No, keep open</button><button type="submit" class="tm-action tm-action--danger">Yes, close ticket</button></footer></form></section></div>
+    <div class="tm-modal" id="tmTransferModal" hidden><div class="tm-modal__backdrop" data-modal-close="transfer"></div><section class="tm-modal__dialog" role="dialog" aria-modal="true"><header><div><span class="tm-eyebrow">Reassign ticket</span><h2>Transfer ownership</h2><p>The target must hold a support or manager role for this collection.</p></div><button type="button" class="tm-modal-close" data-modal-close="transfer" aria-label="Close">Close</button></header><form id="tmTransferForm"><label><span>Staff Discord ID</span><input id="tmTransferStaffId" pattern="[0-9]{17,20}" required placeholder="123456789012345678"></label><footer><button type="button" class="tm-action tm-action--quiet" data-modal-close="transfer">Cancel</button><button type="submit" class="tm-action tm-action--primary">Transfer ticket</button></footer></form></section></div>
+
+    <div class="tm-attachment-viewer" id="tmAttachmentViewer" hidden role="dialog" aria-modal="true" aria-labelledby="tmAttachmentViewerTitle">
+        <button type="button" class="tm-attachment-viewer__backdrop" data-tm-image-viewer-close aria-label="Close image viewer"></button>
+        <section class="tm-attachment-viewer__dialog">
+            <header>
+                <div><span class="tm-eyebrow">Ticket attachment</span><h2 id="tmAttachmentViewerTitle">Image preview</h2></div>
+                <div class="tm-attachment-viewer__actions"><button type="button" data-tm-image-viewer-zoom="out" aria-label="Zoom out">−</button><button type="button" data-tm-image-viewer-zoom="reset">100%</button><button type="button" data-tm-image-viewer-zoom="in" aria-label="Zoom in">+</button><button type="button" data-tm-image-viewer-close>Close</button></div>
+            </header>
+            <div class="tm-attachment-viewer__viewport" data-tm-image-viewer-viewport><img data-tm-image-viewer-image alt="Ticket attachment"></div>
+            <p>Scroll to zoom. Drag the image to move it. Use 100% to reset the view.</p>
+        </section>
+    </div>
+
+    <div class="tm-toast-region" id="tmToasts" aria-live="polite"></div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" integrity="sha384-Sse/HDqcypGpyTDpvZOJNnG0TT3feGQUkF9H+mnRvic+LjR+K1NhTt8f51KIQ3v3" crossorigin="anonymous" data-chartjs="true"></script>
+    <script type="module" src="/static/ticket-management.js"></script>
+</body>
+</html>

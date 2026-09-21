@@ -41,10 +41,14 @@ const ticketTotals = {
 };
 const ticketAuditElements = {
     panel: document.getElementById('ticketAuditPanel'),
+    dmPanel: document.getElementById('ticketDmAuditPanel'),
     filter: document.getElementById('auditFilter'),
     range: document.getElementById('auditRange'),
     tableBody: document.getElementById('auditTableBody'),
     status: document.getElementById('auditStatus'),
+    dmTableBody: document.getElementById('dmAuditTableBody'),
+    dmStatus: document.getElementById('dmAuditStatus'),
+    dmRefresh: document.getElementById('dmAuditRefresh'),
     refresh: document.getElementById('auditRefresh'),
     prev: document.getElementById('auditPrev'),
     next: document.getElementById('auditNext'),
@@ -117,6 +121,7 @@ const ticketOwnerGuardToggle = document.getElementById('ticketOwnerGuardToggle')
 const ticketOwnerGuardStatus = document.getElementById('ticketOwnerGuardStatus');
 const ticketOwnerGuardWarning = document.querySelector('[data-owner-guard-warning]');
 const menuList = document.getElementById('ticketMenuList');
+const menuSavedPanelsList = document.getElementById('ticketMenuSavedPanels');
 const menuForm = document.getElementById('ticketMenuForm');
 const menuOptionAdd = document.getElementById('ticketMenuOptionAdd');
 const menuOptionsContainer = document.getElementById('ticketMenuOptions');
@@ -139,7 +144,10 @@ const menuPreviewCollectionEmoji = document.getElementById('ticketMenuPreviewCol
 const menuPreviewOptionList = document.getElementById('ticketMenuPreviewOptionList');
 const menuCollectionEmojiHost = document.getElementById('ticketMenuCollectionEmoji');
 let menuCollectionEmojiControl = null;
+const menuFormSystem = document.getElementById('ticketMenuFormSystem');
+const menuFormToggleStatus = document.querySelector('[data-menu-form-toggle-status]');
 const buttonList = document.getElementById('ticketButtonList');
+const buttonSavedPanelsList = document.getElementById('ticketButtonSavedPanels');
 const buttonForm = document.getElementById('ticketButtonForm');
 const buttonOptionAdd = document.getElementById('ticketButtonOptionAdd');
 const buttonOptionsContainer = document.getElementById('ticketButtonOptions');
@@ -158,6 +166,18 @@ const buttonPreviewReply = document.getElementById('ticketButtonPreviewReply');
 const buttonPreviewReplyText = document.getElementById('ticketButtonPreviewReplyText');
 const buttonPreviewInferior = document.getElementById('ticketButtonPreviewInferior');
 const buttonFormToggleStatus = document.querySelector('[data-button-form-toggle-status]');
+const buttonFormSystem = document.getElementById('ticketButtonFormSystem');
+const dmCollectionList = document.getElementById('ticketDmCollectionList');
+const dmPanelList = document.getElementById('ticketDmPanelList');
+const dmWorkspace = document.getElementById('ticketDmWorkspace');
+const dmCollectionEditor = document.getElementById('ticketDmCollectionEditor');
+const dmCollectionForm = document.getElementById('ticketDmCollectionForm');
+const dmCollectionTitle = document.getElementById('ticketDmCollectionTitle');
+const dmNewCollection = document.getElementById('ticketDmNewCollection');
+const dmSendButton = document.getElementById('ticketDmSend');
+const dmDeleteCollection = document.getElementById('ticketDmDeleteCollection');
+const ticketCollectionFormDrafts = { menu: null, button: null };
+let ticketCollectionFormPopup = null;
 const menuChangeBar = document.querySelector('[data-menu-change-bar]');
 const menuChangeSave = document.querySelector('[data-menu-change-save]');
 const menuChangeCancel = document.querySelector('[data-menu-change-cancel]');
@@ -234,7 +254,7 @@ const MENU_COLLECTION_LIMIT = 25;
 const MENU_OPTION_LIMIT = 25;
 const TICKET_EMBED_FIELD_LIMIT = 25;
 const TICKET_EMBED_COLOR_FALLBACK = '#2f3136';
-const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = 'https://api.imgbb.com/1/upload?key=52b007523f9da40d532e57a3a52b84be'; 
+const TICKET_EMBED_MEDIA_UPLOAD_ENDPOINT = '/api/uploads/imgbb';
 const TICKET_EMBED_MEDIA_MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 const TICKET_EMBED_MEDIA_ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
 
@@ -379,6 +399,10 @@ const state = {
     auditLog: [],
     auditLogLoading: false,
     auditLogError: '',
+    dmAuditLog: [],
+    dmAuditLogLoading: false,
+    dmAuditLogError: '',
+    dmAuditTotal: 0,
     auditLogFilter: 'all',
     auditRangeKey: 'month',
     auditRangeStart: '',
@@ -391,6 +415,10 @@ const state = {
     selectedCollectionId: null,
     buttonCollections: [],
     selectedButtonCollectionId: null,
+    dmCollections: [],
+    dmPanels: [],
+    selectedDmCollectionId: null,
+    selectedDmPanelId: null,
     owners: [],
     ticketGuilds: [],
     view: guildId ? 'detail' : 'select',
@@ -494,6 +522,14 @@ let sendModalImageHint = null;
 let sendModalImageUploadInput = null;
 let sendModalEmbedState = createEmptyTicketEmbed();
 let sendModalDisplayType = 'embed';
+let sendModalEditingMessageId = null;
+let dmSendModalEl = null;
+let dmSendForm = null;
+let dmSendStatus = null;
+let dmSendEmbedRow = null;
+let dmSendEmbedState = createEmptyTicketEmbed();
+let dmSendPanelId = null;
+let dmSendSaving = false;
 
 const TICKET_SYSTEM_LABELS = {
     default: 'Default ticket flow',
@@ -3886,6 +3922,7 @@ function renderTicketSettingsForm() {
 
 function renderMenuCollections() {
     const collections = state.menuCollections || [];
+    renderSavedTicketPanels('menu');
     if (!menuList) {
         syncAdminSourceFilterOptions();
         return;
@@ -3972,6 +4009,7 @@ function updateMenuCollectionLimitState(collections = state.menuCollections || [
 
 function renderButtonCollections() {
     const collections = state.buttonCollections || [];
+    renderSavedTicketPanels('button');
     if (!buttonList) {
         syncAdminSourceFilterOptions();
         return;
@@ -4064,11 +4102,161 @@ function updateButtonCollectionLimitState(collections = state.buttonCollections 
     }
 }
 
+function createTicketCollectionForm(value = null) {
+    const source = value && typeof value === 'object' ? value : {};
+    return {
+        title: String(source.title || 'Ticket details').slice(0, 45) || 'Ticket details',
+        questions: Array.isArray(source.questions) ? source.questions.slice(0, 5).map((question, index) => ({
+            label: String(question?.label || `Question ${index + 1}`).slice(0, 45),
+            description: String(question?.description || '').slice(0, 100),
+            type: ['short', 'paragraph', 'dropdown', 'multi'].includes(question?.type) ? question.type : 'short',
+            required: question?.required !== false,
+            options: Array.isArray(question?.options) ? question.options.slice(0, 25).map((option) => {
+                const label = String(option?.label || option?.value || '').slice(0, 100);
+                return { label, value: label };
+            }).filter((option) => option.label) : [],
+            minValues: Math.max(0, Math.min(25, Number(question?.minValues) || 1)),
+            maxValues: Math.max(1, Math.min(25, Number(question?.maxValues) || 1))
+        })) : []
+    };
+}
+
+function getTicketCollectionFormDraft(mode) {
+    if (!ticketCollectionFormDrafts[mode]) ticketCollectionFormDrafts[mode] = createTicketCollectionForm();
+    return ticketCollectionFormDrafts[mode];
+}
+
+function markTicketCollectionFormDirty(mode) {
+    if (mode === 'menu') handleMenuFormChange();
+    else handleButtonFormChange();
+}
+
+function syncTicketCollectionFormToggle(mode) {
+    const form = mode === 'menu' ? menuForm : buttonForm;
+    const system = mode === 'menu' ? menuFormSystem : buttonFormSystem;
+    const status = mode === 'menu' ? menuFormToggleStatus : buttonFormToggleStatus;
+    if (!form || !system) return;
+    const enabled = Boolean(form.elements.form_system?.checked);
+    system.hidden = false;
+    system.classList.toggle('is-enabled', enabled);
+    if (status) {
+        status.textContent = enabled ? 'Enabled' : 'Disabled';
+        status.classList.toggle('is-enabled', enabled);
+    }
+    renderTicketCollectionFormBuilder(mode);
+}
+
+function renderTicketCollectionFormBuilder(mode) {
+    const system = mode === 'menu' ? menuFormSystem : buttonFormSystem;
+    const form = mode === 'menu' ? menuForm : buttonForm;
+    const host = system?.querySelector('[data-ticket-form-builder]');
+    if (!host || !form) return;
+    const enabled = Boolean(form.elements.form_system?.checked);
+    const draft = getTicketCollectionFormDraft(mode);
+    if (!enabled) {
+        host.innerHTML = '<p class="ticket-form-system__empty">Enable the form to configure the questions members answer before their ticket opens.</p>';
+        return;
+    }
+    const questions = draft.questions || [];
+    host.innerHTML = `
+        <div class="ticket-form-system__intro">
+            <label class="ticket-form-system__title">Form title<input type="text" data-ticket-form-title="${mode}" maxlength="45" value="${escapeHtml(draft.title)}" placeholder="Ticket details"></label>
+            <span>${questions.length}/5 questions</span>
+        </div>
+        <div class="ticket-form-system__questions">
+            ${questions.map((question, index) => `<article class="ticket-form-question-card">
+                <div class="ticket-form-question-card__number">${String(index + 1).padStart(2, '0')}</div>
+                <div class="ticket-form-question-card__copy"><strong>${escapeHtml(question.label || `Question ${index + 1}`)}</strong><small>${escapeHtml(question.type || 'short')} · ${question.required !== false ? 'Required' : 'Optional'}${['dropdown', 'multi'].includes(question.type) ? ` · ${question.options?.length || 0} options` : ''}</small></div>
+                <button type="button" class="command-button ghost" data-ticket-form-action="edit-question" data-ticket-form-mode="${mode}" data-ticket-form-question-index="${index}">Edit</button>
+                <button type="button" class="command-button ghost ticket-form-question-card__remove" data-ticket-form-action="remove-question" data-ticket-form-mode="${mode}" data-ticket-form-question-index="${index}">Remove</button>
+            </article>`).join('') || '<div class="ticket-form-system__empty">No questions yet. Add the first question to turn this into a custom ticket flow.</div>'}
+        </div>
+        <button type="button" class="command-button primary" data-ticket-form-action="add-question" data-ticket-form-mode="${mode}" ${questions.length >= 5 ? 'disabled' : ''}>＋ Add question</button>`;
+}
+
+function closeTicketCollectionFormPopup() {
+    ticketCollectionFormPopup?.remove();
+    ticketCollectionFormPopup = null;
+}
+
+function ticketCollectionQuestionModalMarkup(question, index) {
+    const options = question.options || [];
+    const answerTypes = [
+        ['short', 'Short text', 'One-line response', 'T'],
+        ['paragraph', 'Paragraph', 'Long response', '¶'],
+        ['dropdown', 'Dropdown', 'Choose one option', '⌄'],
+        ['multi', 'Multi-select', 'Choose several options', '☷']
+    ];
+    const answerTypeMarkup = answerTypes.map(([value, label, hint, icon]) => `<button type="button" class="ticket-question-type ${question.type === value ? 'is-selected' : ''}" data-ticket-popup-type="${value}" aria-pressed="${question.type === value}"><i aria-hidden="true">${icon}</i><span><b>${label}</b><small>${hint}</small></span></button>`).join('');
+    return `<div class="application-modal-backdrop"><div class="application-modal ticket-form-question-modal" role="dialog" aria-modal="true"><header><div><span class="application-eyebrow">TICKET QUESTION ${String(index + 1).padStart(2, '0')}</span><h3>Edit question</h3><p>Members answer this before their ticket is created.</p></div><button type="button" class="application-modal-close" data-ticket-popup-action="cancel">×</button></header><div class="application-modal__body"><label>Question name<input data-ticket-popup-field="label" maxlength="45" value="${escapeHtml(question.label || '')}" placeholder="Question title"></label><label>Helper text <input data-ticket-popup-field="description" maxlength="100" value="${escapeHtml(question.description || '')}" placeholder="Optional guidance for the member"></label><div class="ticket-question-type-picker"><div class="ticket-question-type-picker__heading"><b>Answer type</b><small>Choose how Discord collects this answer.</small></div><div class="ticket-question-type-picker__grid">${answerTypeMarkup}</div></div><label class="application-modal-check ticket-question-required"><input type="checkbox" data-ticket-popup-field="required" ${question.required !== false ? 'checked' : ''}><span>Require an answer</span></label><div class="ticket-question-options" data-ticket-popup-options ${['dropdown', 'multi'].includes(question.type) ? '' : 'hidden'}><div class="ticket-question-options__heading"><div><b>Choice options</b><small>Each label is saved as the submitted answer.</small></div><span>${options.length}/25</span><button type="button" class="command-button ghost" data-ticket-popup-action="add-option">＋ Add option</button></div><div class="ticket-question-options__list">${options.map((option, optionIndex) => `<div class="application-option-row"><span class="application-option-index">${optionIndex + 1}</span><input data-ticket-popup-option="label" data-ticket-popup-option-index="${optionIndex}" value="${escapeHtml(option.label || '')}" placeholder="Option label"><button type="button" class="command-button ghost" data-ticket-popup-action="remove-option" data-ticket-popup-option-index="${optionIndex}" aria-label="Remove option">×</button></div>`).join('') || '<div class="application-empty-options">Add the first option.</div>'}</div></div><div class="application-modal-minmax" data-ticket-popup-multi ${question.type === 'multi' ? '' : 'hidden'}><label>Minimum<input type="number" min="0" max="25" data-ticket-popup-field="minValues" value="${question.minValues ?? 1}"></label><label>Maximum<input type="number" min="1" max="25" data-ticket-popup-field="maxValues" value="${question.maxValues ?? 1}"></label></div></div><footer><button type="button" class="command-button" data-ticket-popup-action="cancel">Cancel</button><button type="button" class="command-button primary" data-ticket-popup-action="save">Save question</button></footer></div></div>`;
+}
+
+function openTicketCollectionQuestionModal(mode, index) {
+    const form = getTicketCollectionFormDraft(mode);
+    const question = form.questions?.[index];
+    if (!question) return;
+    const draft = JSON.parse(JSON.stringify(question));
+    ticketCollectionFormPopup = document.createElement('div');
+    ticketCollectionFormPopup.innerHTML = ticketCollectionQuestionModalMarkup(draft, index);
+    document.body.appendChild(ticketCollectionFormPopup);
+    const redraw = () => { ticketCollectionFormPopup.innerHTML = ticketCollectionQuestionModalMarkup(draft, index); };
+    ticketCollectionFormPopup.addEventListener('click', (event) => {
+        const typeButton = event.target.closest('[data-ticket-popup-type]');
+        if (typeButton) {
+            draft.type = typeButton.dataset.ticketPopupType;
+            draft.options ||= [];
+            redraw();
+            return;
+        }
+        const action = event.target.closest('[data-ticket-popup-action]')?.dataset.ticketPopupAction;
+        if (action === 'cancel' || event.target === ticketCollectionFormPopup.firstElementChild) return closeTicketCollectionFormPopup();
+        if (action === 'add-option' && draft.options.length < 25) { draft.options.push({ label: `Option ${draft.options.length + 1}`, value: `Option ${draft.options.length + 1}` }); redraw(); }
+        if (action === 'remove-option') { draft.options.splice(Number(event.target.closest('[data-ticket-popup-action]').dataset.ticketPopupOptionIndex), 1); redraw(); }
+        if (action === 'save') {
+            draft.label = String(draft.label || `Question ${index + 1}`).trim().slice(0, 45);
+            draft.options = (draft.options || []).map((option) => ({ label: String(option.label || '').trim().slice(0, 100), value: String(option.label || '').trim().slice(0, 100) })).filter((option) => option.label);
+            draft.maxValues = Math.max(1, Math.min(draft.options.length || 1, Number(draft.maxValues) || 1));
+            draft.minValues = Math.max(0, Math.min(draft.maxValues, Number(draft.minValues) || 1));
+            form.questions[index] = draft;
+            closeTicketCollectionFormPopup();
+            renderTicketCollectionFormBuilder(mode);
+            markTicketCollectionFormDirty(mode);
+        }
+    });
+    ticketCollectionFormPopup.addEventListener('input', (event) => {
+        const target = event.target;
+        if (target.dataset.ticketPopupField) draft[target.dataset.ticketPopupField] = target.type === 'checkbox' ? target.checked : target.type === 'number' ? Number(target.value) : target.value;
+        if (target.dataset.ticketPopupOption) {
+            const option = draft.options[Number(target.dataset.ticketPopupOptionIndex)];
+            if (option) { option.label = target.value; option.value = target.value; }
+        }
+    });
+    ticketCollectionFormPopup.addEventListener('change', (event) => {
+        if (event.target.dataset.ticketPopupField === 'type') { draft.type = event.target.value; draft.options ||= []; redraw(); }
+    });
+}
+
+function handleTicketCollectionFormAction(event) {
+    const button = event.target.closest('[data-ticket-form-action]');
+    if (!button) return;
+    const mode = button.dataset.ticketFormMode;
+    const form = getTicketCollectionFormDraft(mode);
+    const index = Number(button.dataset.ticketFormQuestionIndex);
+    if (button.dataset.ticketFormAction === 'add-question' && form.questions.length < 5) {
+        form.questions.push({ label: `Question ${form.questions.length + 1}`, description: '', type: 'short', required: true, options: [], minValues: 1, maxValues: 1 });
+        renderTicketCollectionFormBuilder(mode);
+        markTicketCollectionFormDirty(mode);
+    }
+    if (button.dataset.ticketFormAction === 'edit-question') openTicketCollectionQuestionModal(mode, index);
+    if (button.dataset.ticketFormAction === 'remove-question' && Number.isInteger(index)) {
+        form.questions.splice(index, 1);
+        renderTicketCollectionFormBuilder(mode);
+        markTicketCollectionFormDirty(mode);
+    }
+}
+
 function syncButtonFormToggleStatus() {
-    if (!buttonFormToggleStatus || !buttonForm?.elements?.form_system) return;
-    const isEnabled = Boolean(buttonForm.elements.form_system.checked);
-    buttonFormToggleStatus.textContent = isEnabled ? 'Enabled' : 'Disabled';
-    buttonFormToggleStatus.classList.toggle('is-enabled', isEnabled);
+    syncTicketCollectionFormToggle('button');
 }
 
 function renderButtonPreviewCollectionDropdown(collections = state.buttonCollections || []) {
@@ -4110,12 +4298,14 @@ function populateButtonForm(collection) {
     if (!collection) {
         buttonForm.reset();
         if (elements.collection_id) elements.collection_id.value = '';
+        if (elements.reopen_cooldown_minutes) elements.reopen_cooldown_minutes.value = '0';
         setTicketSelectorFieldValue('ticket_system', [], 'button-collection');
         setTicketSelectorFieldValue('manager_roles_id', [], 'button-collection');
         renderButtonOptions([]);
         renderButtonPreview(null);
         renderButtonPreviewCollectionDropdown();
         if (elements.form_system) elements.form_system.checked = false;
+        ticketCollectionFormDrafts.button = createTicketCollectionForm();
         syncButtonFormToggleStatus();
         buttonDeleteButton?.setAttribute('disabled', 'disabled');
         if (buttonEditorTitle) buttonEditorTitle.textContent = 'Create button collection';
@@ -4125,12 +4315,14 @@ function populateButtonForm(collection) {
     }
     if (elements.collection_id) elements.collection_id.value = collection.id || '';
     if (elements.name) elements.name.value = collection.name || '';
+    if (elements.reopen_cooldown_minutes) elements.reopen_cooldown_minutes.value = String(Number(collection.reopen_cooldown_minutes) || 0);
     if (elements.ticket_system) {
         elements.ticket_system.value = collection.ticket_system || '';
     }
     if (elements.form_system) {
         elements.form_system.checked = Boolean(collection.form_system);
     }
+    ticketCollectionFormDrafts.button = createTicketCollectionForm(collection.ticket_form);
     setTicketSelectorFieldValue('ticket_system', collection.ticket_system ? [collection.ticket_system] : [], 'button-collection');
     const managerRoles = Array.isArray(collection.manager_roles_id) ? collection.manager_roles_id : [];
     if (elements.manager_roles_id) {
@@ -4423,7 +4615,9 @@ function serializeButtonForm() {
         id: elements.collection_id?.value || '',
         name: elements.name?.value || '',
         ticket_system: elements.ticket_system?.value || '',
+        reopen_cooldown_minutes: Number(elements.reopen_cooldown_minutes?.value) || 0,
         form_system: Boolean(elements.form_system?.checked),
+        ticket_form: getTicketCollectionFormDraft('button'),
         manager_roles_id: managerRoles,
         options: collectButtonOptions()
     };
@@ -5145,6 +5339,9 @@ function serializeMenuForm() {
         min_values: elements.min_values?.value || '',
         max_values: elements.max_values?.value || '',
         ticket_system: elements.ticket_system?.value || '',
+        reopen_cooldown_minutes: Number(elements.reopen_cooldown_minutes?.value) || 0,
+        form_system: Boolean(elements.form_system?.checked),
+        ticket_form: getTicketCollectionFormDraft('menu'),
         manager_roles_id: managerRoles,
         options: collectMenuOptions()
     };
@@ -5663,12 +5860,15 @@ function populateMenuForm(collection) {
         menuForm.elements.placeholder.value = 'Select a ticket topic';
         menuForm.elements.min_values.value = 1;
         menuForm.elements.max_values.value = 1;
+        menuForm.elements.reopen_cooldown_minutes.value = '0';
         if (menuForm.elements.emoji) {
             menuForm.elements.emoji.value = '';
         }
         setTicketSelectorFieldValue('ticket_system', '', 'collection');
         setTicketSelectorFieldValue('collection_manager_roles_id', [], 'collection');
         setMenuCollectionEmojiValue('');
+        if (menuForm.elements.form_system) menuForm.elements.form_system.checked = false;
+        ticketCollectionFormDrafts.menu = createTicketCollectionForm();
         renderMenuOptions([{ label: '', value: '', description: '', emoji: '', category: '', roles: [], inferiorContent: '', logchannel: '' }]);
         menuDeleteButton?.setAttribute('disabled', 'disabled');
         if (menuEditorTitle) {
@@ -5679,6 +5879,7 @@ function populateMenuForm(collection) {
         }
         renderMenuPreview(null);
         renderMenuPreviewCollectionsDropdown();
+        syncTicketCollectionFormToggle('menu');
         syncMenuFormBaseline();
         return;
     }
@@ -5688,6 +5889,9 @@ function populateMenuForm(collection) {
     elements.placeholder.value = collection.placeholder || 'Select a ticket topic';
     elements.min_values.value = collection.min_values || 1;
     elements.max_values.value = collection.max_values || 1;
+    elements.reopen_cooldown_minutes.value = String(Number(collection.reopen_cooldown_minutes) || 0);
+    if (elements.form_system) elements.form_system.checked = Boolean(collection.form_system);
+    ticketCollectionFormDrafts.menu = createTicketCollectionForm(collection.ticket_form);
     const emojiValue = formatEmojiValueForInput(collection.emoji);
     if (elements.emoji) {
         elements.emoji.value = emojiValue;
@@ -5705,6 +5909,7 @@ function populateMenuForm(collection) {
     }
     renderMenuPreview(collection);
     renderMenuPreviewCollectionsDropdown();
+    syncTicketCollectionFormToggle('menu');
     syncMenuFormBaseline();
 }
 
@@ -6209,6 +6414,8 @@ function buildTicketSelectorMarkup(controller) {
             return buildMenuCollectionSelectorMarkup();
         case 'button-collections':
             return buildButtonCollectionSelectorMarkup();
+        case 'dm-collections':
+            return buildDmCollectionSelectorMarkup();
         case 'channels':
         default:
             return buildChannelSelectorMarkup(controller);
@@ -6471,6 +6678,120 @@ function handleTicketSelectorChange(event, controller) {
     }
 }
 
+function buildDmCollectionSelectorMarkup() {
+    const collections = Array.isArray(state.dmCollections) ? state.dmCollections : [];
+    if (!collections.length) {
+        return '<div class="command-hint">No DM collections available.</div>';
+    }
+    const options = collections.map((collection) => {
+        const search = `${collection.name || ''} ${collection.id}`.toLowerCase();
+        return `
+            <label class="ticket-selector__option" data-option data-label="${escapeHtml(collection.name || collection.id)}" data-search="${escapeHtml(search)}">
+                <input type="checkbox" data-option-input value="${escapeHtml(collection.id)}">
+                <span>${escapeHtml(collection.name || collection.id)}</span>
+            </label>
+        `;
+    }).join('');
+    return `<div class="ticket-selector__options" data-selector-options>${options}</div>`;
+}
+
+function getSavedTicketPanels(mode) {
+    const settings = state.overview?.settings || {};
+    const records = mode === 'button' ? settings.button_messages : settings.menu_messages;
+    return Array.isArray(records) ? records.filter((record) => record?.messageId && record?.channelId) : [];
+}
+
+function getSavedPanelCollectionLabel(mode, record) {
+    const ids = Array.isArray(record?.collectionIds) ? record.collectionIds.map(String) : [];
+    const source = mode === 'button' ? (state.buttonCollections || []) : (state.menuCollections || []);
+    const names = ids.map((id) => source.find((collection) => String(collection.id) === id)?.name || 'Deleted collection');
+    return names.length ? names.join(', ') : 'No collection selected';
+}
+
+function getSavedPanelChannelLabel(channelId) {
+    const channel = (state.resources.channels || []).find((entry) => String(entry.id) === String(channelId));
+    return channel?.name ? `#${channel.name}` : `Channel ${channelId}`;
+}
+
+function renderSavedTicketPanels(mode) {
+    const host = mode === 'button' ? buttonSavedPanelsList : menuSavedPanelsList;
+    if (!host) return;
+    const records = getSavedTicketPanels(mode);
+    if (!records.length) {
+        host.innerHTML = '<p class="command-hint">No published panels saved yet. Send a panel once and it will appear here for future edits.</p>';
+        return;
+    }
+    host.innerHTML = records.map((record) => {
+        const collectionLabel = getSavedPanelCollectionLabel(mode, record);
+        const typeLabel = record.displayType === 'image' ? 'Image' : 'Embed';
+        const selectedCollections = Array.isArray(record.collectionIds) ? record.collectionIds.length : 0;
+        const panelKind = mode === 'button' ? 'Button panel' : 'Dropdown panel';
+        const panelIcon = mode === 'button' ? '▣' : '☷';
+        return `
+            <article class="menu-collection-card ticket-saved-panel-card">
+                <div class="menu-collection-card__accent"></div>
+                <div class="menu-collection-card__body">
+                    <div class="menu-collection-card__header">
+                        <span class="menu-collection-card__emoji ticket-saved-panel-card__emoji" aria-hidden="true"><span>${panelIcon}</span></span>
+                        <div>
+                            <div class="menu-collection-card__title">${escapeHtml(collectionLabel)}</div>
+                            <p class="menu-collection-card__meta">${escapeHtml(getSavedPanelChannelLabel(record.channelId))}</p>
+                        </div>
+                    </div>
+                    <footer class="menu-collection-card__footer">
+                        <span class="menu-collection-card__pill">${selectedCollections} collection${selectedCollections !== 1 ? 's' : ''}</span>
+                        <span class="menu-collection-card__pill menu-collection-card__pill--subtle">${escapeHtml(typeLabel)} · ${panelKind}</span>
+                    </footer>
+                </div>
+                <div class="menu-collection-card__actions">
+                    <button type="button" class="menu-card-action menu-card-action--edit" data-edit-saved-panel="${escapeHtml(String(record.messageId))}" title="Edit published panel">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        Edit panel
+                    </button>
+                </div>
+            </article>`;
+    }).join('');
+}
+
+function renderDmAuditLog() {
+    const { dmTableBody, dmStatus } = ticketAuditElements;
+    if (!dmTableBody) return;
+
+    const loading = state.dmAuditLogLoading;
+    const error = state.dmAuditLogError;
+    const records = Array.isArray(state.dmAuditLog) ? state.dmAuditLog : [];
+    const collectionNames = new Map((state.dmCollections || []).map((collection) => [String(collection.id), collection.name]));
+
+    if (dmStatus) {
+        const prefix = loading ? 'Loading…' : error ? 'Error' : `${state.dmAuditTotal || records.length} actions`;
+        dmStatus.textContent = prefix;
+        dmStatus.classList.toggle('error', Boolean(error));
+    }
+
+    if (loading) {
+        dmTableBody.innerHTML = '<tr><td colspan="5"><div class="empty-state">Loading DM ticket actions…</div></td></tr>';
+        return;
+    }
+    if (error) {
+        dmTableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state">${escapeHtml(error)}</div></td></tr>`;
+        return;
+    }
+    if (!records.length) {
+        dmTableBody.innerHTML = '<tr><td colspan="5"><div class="empty-state">No DM ticket actions recorded yet.</div></td></tr>';
+        return;
+    }
+
+    dmTableBody.innerHTML = records.map((entry) => `
+        <tr>
+            <td><span class="badge subtle">${escapeHtml(entry.action || '—')}</span></td>
+            <td>${escapeHtml(entry.actor_name || entry.actor_id || 'Unknown staff')}</td>
+            <td>${escapeHtml(collectionNames.get(String(entry.collection_id || '')) || entry.collection_id || 'All collections')}</td>
+            <td>${escapeHtml(entry.target_id || entry.ticket_id || '—')}</td>
+            <td>${escapeHtml(entry.createdAt ? formatDateTime(entry.createdAt) : '—')}</td>
+        </tr>
+    `).join('');
+}
+
 function clearTicketSelector(controller) {
     if (!controller) return;
     controller.root.querySelectorAll('input[data-option-input]').forEach((input) => {
@@ -6598,6 +6919,10 @@ ticketAuditElements.refresh?.addEventListener('click', () => {
     loadAuditLog();
 });
 
+ticketAuditElements.dmRefresh?.addEventListener('click', () => {
+    loadDmAuditLog();
+});
+
 ticketAuditElements.prev?.addEventListener('click', () => {
     if (state.auditPage <= 1 || state.auditLogLoading) return;
     state.auditPage -= 1;
@@ -6685,20 +7010,23 @@ function createEmptyTicketEmbed() {
 function normalizeTicketEmbed(rawEmbed) {
     const base = createEmptyTicketEmbed();
     const embed = rawEmbed && typeof rawEmbed === 'object' ? rawEmbed : {};
-    const safeColor = /^#?[0-9A-Fa-f]{6}$/.test(embed.color || '')
-        ? embed.color.startsWith('#') ? embed.color : `#${embed.color}`
+    const rawColor = Number.isInteger(Number(embed.color)) && String(embed.color).trim() !== ''
+        ? Number(embed.color).toString(16).padStart(6, '0').slice(-6)
+        : String(embed.color || '');
+    const safeColor = /^#?[0-9A-Fa-f]{6}$/.test(rawColor)
+        ? rawColor.startsWith('#') ? rawColor : `#${rawColor}`
         : TICKET_EMBED_COLOR_FALLBACK;
 
     base.enabled = embed.enabled !== false;
     base.title = typeof embed.title === 'string' ? embed.title : '';
     base.description = typeof embed.description === 'string' ? embed.description : '';
     base.color = safeColor;
-    base.footerText = typeof embed.footerText === 'string' ? embed.footerText : '';
-    base.footerIcon = typeof embed.footerIcon === 'string' ? embed.footerIcon : '';
-    base.authorName = typeof embed.authorName === 'string' ? embed.authorName : '';
-    base.authorIcon = typeof embed.authorIcon === 'string' ? embed.authorIcon : '';
-    base.thumbnail = typeof embed.thumbnail === 'string' ? embed.thumbnail : '';
-    base.image = typeof embed.image === 'string' ? embed.image : '';
+    base.footerText = typeof embed.footerText === 'string' ? embed.footerText : (embed.footer?.text || '');
+    base.footerIcon = typeof embed.footerIcon === 'string' ? embed.footerIcon : (embed.footer?.icon_url || '');
+    base.authorName = typeof embed.authorName === 'string' ? embed.authorName : (embed.author?.name || '');
+    base.authorIcon = typeof embed.authorIcon === 'string' ? embed.authorIcon : (embed.author?.icon_url || '');
+    base.thumbnail = typeof embed.thumbnail === 'string' ? embed.thumbnail : (embed.thumbnail?.url || '');
+    base.image = typeof embed.image === 'string' ? embed.image : (embed.image?.url || '');
     base.fields = Array.isArray(embed.fields)
         ? embed.fields.slice(0, TICKET_EMBED_FIELD_LIMIT).map((field) => ({
             name: typeof field?.name === 'string' ? field.name : '',
@@ -6725,6 +7053,30 @@ function stringifyTicketEmbed(embed) {
     } catch (error) {
         return '';
     }
+}
+
+function renderTicketEmbedAliases() {
+    const aliases = [
+        ['[user]', 'Mentions the member who opened the ticket.'],
+        ['[username]', 'The ticket opener’s Discord username.'],
+        ['[servername]', 'The current Discord server name.'],
+        ['[guildicon]', 'The current server icon URL.'],
+        ['[guildbanner]', 'The current server banner URL.'],
+        ['[useravatar]', 'The ticket opener’s avatar URL.'],
+        ['[staff]', 'The staff member who claimed or closed a DM ticket.'],
+        ['[reason]', 'The close reason for a DM ticket.']
+    ];
+    return `
+        <aside class="ticket-embed-aliases" aria-label="Ticket embed aliases">
+            <div class="ticket-embed-aliases__copy">
+                <span>Aliases</span>
+                <p>Ticket options resolve all aliases when a member opens a ticket. Published panels resolve guild aliases; member aliases use a safe placeholder.</p>
+            </div>
+            <div class="ticket-embed-aliases__tokens">
+                ${aliases.map(([token, description]) => `<span title="${escapeHtml(description)}"><code>${token}</code><small>${escapeHtml(description)}</small></span>`).join('')}
+            </div>
+        </aside>
+    `;
 }
 
 function renderTicketEmbedMediaControl({ field, value, heading, hint = '', buttonLabel = 'Upload image', aspect = 'square', shape = 'square' }) {
@@ -6756,7 +7108,7 @@ function renderTicketEmbedMediaControl({ field, value, heading, hint = '', butto
                 <div class="embed-media-control__inputs">
                     <label class="embed-form-control">
                         <span class="embed-form-label">Image URL</span>
-                        <input class="embed-input" type="url" data-ticket-embed-input="${escapeHtml(field)}" value="${escapeHtml(value || '')}" placeholder="https://...">
+                        <input class="embed-input" type="text" inputmode="url" data-ticket-embed-input="${escapeHtml(field)}" value="${escapeHtml(value || '')}" placeholder="https://... or [guildicon]">
                     </label>
                     <div class="embed-media-actions">
                         <button type="button" class="embed-media-button" data-ticket-embed-action="trigger-upload" data-ticket-embed-path="${escapeHtml(field)}" data-upload-label="${escapeHtml(buttonLabel)}">${escapeHtml(buttonLabel)}</button>
@@ -7167,6 +7519,13 @@ menuList?.addEventListener('keydown', (event) => {
     selectMenuCollection(target.dataset.menuId);
 });
 
+menuSavedPanelsList?.addEventListener('click', (event) => {
+    const editButton = event.target.closest('[data-edit-saved-panel]');
+    if (!editButton) return;
+    const record = getSavedTicketPanels('menu').find((entry) => String(entry.messageId) === String(editButton.dataset.editSavedPanel));
+    if (record) openSendModal('menu', record);
+});
+
 menuAddButton?.addEventListener('click', () => {
     if ((state.menuCollections?.length || 0) >= MENU_COLLECTION_LIMIT) {
         return;
@@ -7248,10 +7607,17 @@ menuOptionsContainer?.addEventListener('click', (event) => {
 });
 
 menuForm?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-ticket-form-action]')) {
+        handleTicketCollectionFormAction(event);
+        return;
+    }
     handleMenuEmojiInteractions(event);
 });
 
 menuForm?.addEventListener('input', (event) => {
+    if (event.target.dataset.ticketFormTitle === 'menu') {
+        getTicketCollectionFormDraft('menu').title = event.target.value.slice(0, 45);
+    }
     if (event.target.matches('[data-menu-emoji-search]')) {
         const control = event.target.closest('[data-menu-emoji]');
         filterMenuEmojiGrid(control, event.target.value || '');
@@ -7351,6 +7717,13 @@ buttonList?.addEventListener('keydown', (event) => {
     selectButtonCollection(target.dataset.buttonId);
 });
 
+buttonSavedPanelsList?.addEventListener('click', (event) => {
+    const editButton = event.target.closest('[data-edit-saved-panel]');
+    if (!editButton) return;
+    const record = getSavedTicketPanels('button').find((entry) => String(entry.messageId) === String(editButton.dataset.editSavedPanel));
+    if (record) openSendModal('button', record);
+});
+
 buttonAddButton?.addEventListener('click', () => {
     if ((state.buttonCollections?.length || 0) >= BUTTON_COLLECTION_LIMIT) {
         return;
@@ -7448,12 +7821,19 @@ buttonOptionsContainer?.addEventListener('change', (event) => {
 });
 
 buttonForm?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-ticket-form-action]')) {
+        handleTicketCollectionFormAction(event);
+        return;
+    }
     if (handleMenuEmojiInteractions(event, handleButtonFormChange)) {
         return;
     }
 });
 
 buttonForm?.addEventListener('input', (event) => {
+    if (event.target.dataset.ticketFormTitle === 'button') {
+        getTicketCollectionFormDraft('button').title = event.target.value.slice(0, 45);
+    }
     if (event.target.matches('[data-menu-emoji-search]') || event.target.matches('[data-selector-search]')) {
         return;
     }
@@ -7496,11 +7876,13 @@ buttonForm?.addEventListener('submit', async (event) => {
         window.alert(`Button collections can include up to ${BUTTON_OPTION_LIMIT} buttons. Remove extras before saving.`);
         return;
     }
-        const payload = {
+    const payload = {
         id: elements.collection_id.value || '',
         name: elements.name.value.trim(),
         ticket_system: elements.ticket_system?.value?.trim() || '',
-            form_system: Boolean(elements.form_system?.checked),
+        reopen_cooldown_minutes: Number(elements.reopen_cooldown_minutes?.value) || 0,
+        form_system: Boolean(elements.form_system?.checked),
+        ticket_form: getTicketCollectionFormDraft('button'),
         manager_roles_id: Array.from(new Set(parseIdList(elements.manager_roles_id?.value || ''))),
         options: mapButtonOptionsForSave(drafts)
     };
@@ -7729,6 +8111,9 @@ menuForm?.addEventListener('submit', async (event) => {
         min_values: Number(elements.min_values.value) || 1,
         max_values: Number(elements.max_values.value) || 1,
         ticket_system: elements.ticket_system?.value?.trim() || '',
+        reopen_cooldown_minutes: Number(elements.reopen_cooldown_minutes?.value) || 0,
+        form_system: Boolean(elements.form_system?.checked),
+        ticket_form: getTicketCollectionFormDraft('menu'),
         manager_roles_id: Array.from(new Set(parseIdList(elements.collection_manager_roles_id?.value || ''))),
         options: mapMenuOptionsForSave(drafts)
     };
@@ -7779,6 +8164,9 @@ menuForm?.addEventListener('submit', async (event) => {
 menuForm?.addEventListener('change', (event) => {
     if (event.target.matches('[data-selector-search], [data-menu-emoji-search]')) {
         return;
+    }
+    if (event.target.name === 'form_system') {
+        syncTicketCollectionFormToggle('menu');
     }
     handleMenuFormChange();
 });
@@ -8226,6 +8614,548 @@ async function loadAdminFeedback({ adminId, page = 1 } = {}) {
     }
 }
 
+function dmChannelLabel(channelId) {
+    const channel = (state.resources.channels || []).find((entry) => String(entry.id) === String(channelId));
+    return channel?.name ? `#${channel.name}` : (channelId ? `Channel ${channelId}` : 'No channel');
+}
+
+function renderDmCollections() {
+    if (!dmCollectionList) return;
+    if (!state.dmCollections.length) {
+        dmCollectionList.innerHTML = '<div class="empty-state">No DM collections yet. Create a department for private support.</div>';
+        return;
+    }
+    dmCollectionList.innerHTML = state.dmCollections.map((item) => `
+        <article class="menu-collection-card${String(item.id) === String(state.selectedDmCollectionId) ? ' active' : ''}" data-dm-collection-id="${escapeHtml(item.id)}" tabindex="0">
+            <div class="menu-collection-card__accent"></div>
+            <div class="menu-collection-card__body">
+                <div class="menu-collection-card__header">
+                    ${renderDmCollectionEmoji(item)}
+                    <div><div class="menu-collection-card__title">${escapeHtml(item.name)}</div><p class="menu-collection-card__meta">${escapeHtml(item.description || 'Private support collection')}</p></div>
+                </div>
+                <footer class="menu-collection-card__footer">
+                    <span class="menu-collection-card__pill">${item.enabled ? 'Enabled' : 'Disabled'}</span>
+                    <span class="menu-collection-card__pill menu-collection-card__pill--subtle">${item.support_role_ids?.length || 0} support · ${item.manager_role_ids?.length || 0} managers · ${Number(item.active_ticket_count) || 0}/${Number(item.max_open_tickets) || 20} open</span>
+                </footer>
+            </div>
+            <div class="menu-collection-card__actions">
+                <button type="button" class="menu-card-action menu-card-action--edit" data-dm-collection-edit="${escapeHtml(item.id)}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    Edit
+                </button>
+                <button type="button" class="menu-card-action menu-card-action--delete" data-dm-collection-delete="${escapeHtml(item.id)}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    Delete
+                </button>
+            </div>
+        </article>`).join('');
+}
+
+function renderDmCollectionEmoji(item = {}) {
+    const emoji = resolveEmojiFromValue(item.emoji);
+    if (!emoji?.id) {
+        return '<span class="menu-collection-card__emoji dm-collection-card__badge" aria-hidden="true"><span>DM</span></span>';
+    }
+    const url = escapeHtml(emoji.url || `https://cdn.discordapp.com/emojis/${emoji.id}.${emoji.animated ? 'gif' : 'png'}`);
+    const name = escapeHtml(emoji.name || 'emoji');
+    return `<span class="menu-collection-card__emoji dm-collection-card__emoji" title=":${name}:" aria-label="${name}"><img src="${url}" alt=":${name}:" loading="lazy"></span>`;
+}
+
+function renderDmPanels() {
+    if (!dmPanelList) return;
+    if (!state.dmPanels.length) {
+        dmPanelList.innerHTML = '<p class="command-hint">No saved panels yet. Use Send panel to create a draft or publish a launcher.</p>';
+        return;
+    }
+    dmPanelList.innerHTML = state.dmPanels.map((item) => {
+        const names = (item.collection_ids || []).map((id) => state.dmCollections.find((entry) => String(entry.id) === String(id))?.name).filter(Boolean);
+        return `
+            <article class="menu-collection-card ticket-saved-panel-card">
+                <div class="menu-collection-card__accent"></div>
+                <div class="menu-collection-card__body">
+                    <div class="menu-collection-card__header"><span class="menu-collection-card__emoji ticket-saved-panel-card__emoji" aria-hidden="true"><span>${item.trigger_type === 'select' ? 'MENU' : 'BTN'}</span></span><div><div class="menu-collection-card__title">${escapeHtml(item.name)}</div><p class="menu-collection-card__meta">${escapeHtml(dmChannelLabel(item.channel_id))}</p></div></div>
+                    <footer class="menu-collection-card__footer"><span class="menu-collection-card__pill">${names.length} collection${names.length === 1 ? '' : 's'}</span><span class="menu-collection-card__pill menu-collection-card__pill--subtle">${item.message_id ? 'Published' : 'Draft'} · ${escapeHtml(item.trigger_type)}</span></footer>
+                </div>
+                <div class="menu-collection-card__actions">
+                    <button type="button" class="menu-card-action menu-card-action--edit" data-dm-panel-edit="${escapeHtml(item.id)}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                        Edit panel
+                    </button>
+                </div>
+            </article>`;
+    }).join('');
+}
+
+function setDmChoice(group, value) {
+    if (!group) return;
+    const input = group.parentElement?.querySelector('input[type="hidden"]');
+    if (input) {
+        input.value = value;
+        input.defaultValue = value;
+    }
+    group.querySelectorAll('[data-value]').forEach((button) => button.classList.toggle('is-active', button.dataset.value === value));
+}
+
+function showDmEditor(item = null) {
+    dmWorkspace?.classList.remove('hidden');
+    dmCollectionEditor?.classList.remove('hidden');
+    populateDmCollectionForm(item);
+    dmWorkspace?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function closeDmEditors() {
+    dmWorkspace?.classList.add('hidden');
+    dmCollectionEditor?.classList.add('hidden');
+    state.selectedDmCollectionId = null;
+    renderDmCollections();
+}
+
+function syncDmCollectionStatusToggle() {
+    if (!dmCollectionForm) return;
+    const input = dmCollectionForm.elements.dm_enabled;
+    const toggle = dmCollectionForm.querySelector('[data-dm-collection-status-toggle]');
+    const copy = dmCollectionForm.querySelector('[data-dm-collection-status-copy]');
+    if (!input || !toggle) return;
+    const enabled = Boolean(input.checked);
+    toggle.setAttribute('aria-checked', String(enabled));
+    toggle.classList.toggle('is-enabled', enabled);
+    if (copy) copy.textContent = enabled ? 'Open to members' : 'New tickets paused';
+}
+
+function lifecycleEmbedFieldsToText(fields) {
+    return (Array.isArray(fields) ? fields : []).map((field) => [field?.name || '', field?.value || '', field?.inline ? 'inline' : ''].join(' | ')).join('\n');
+}
+
+function parseLifecycleEmbedFields(value) {
+    return String(value || '').split(/\r?\n/).map((line) => line.split('|').map((part) => part.trim()))
+        .map(([name, fieldValue, inline]) => ({ name, value: fieldValue, inline: /^(inline|yes|true)$/i.test(inline || '') }))
+        .filter((field) => field.name && field.value).slice(0, 25);
+}
+
+function syncDmLifecycleMessageEditor(name) {
+    const editor = dmCollectionForm?.querySelector(`[data-dm-message-editor="${name}"]`);
+    if (!editor) return;
+    editor.classList.toggle('is-plain-message', dmCollectionForm.elements[`dm_${name}_mode`]?.value === 'message');
+}
+
+function populateDmLifecycleMessage(name, value, defaults) {
+    const message = value || {};
+    const embed = message.embed && typeof message.embed === 'object' ? message.embed : message;
+    const fields = dmCollectionForm.elements;
+    fields[`dm_${name}_mode`].value = message.mode === 'message' ? 'message' : 'embed';
+    fields[`dm_${name}_content`].value = message.content || '';
+    fields[`dm_${name}_title`].value = embed.title || defaults.title;
+    fields[`dm_${name}_description`].value = embed.description || defaults.description;
+    fields[`dm_${name}_color`].value = embed.color || defaults.color;
+    fields[`dm_${name}_author_name`].value = embed.authorName || embed.author?.name || '';
+    fields[`dm_${name}_author_icon`].value = embed.authorIcon || embed.author?.icon_url || '';
+    fields[`dm_${name}_image`].value = embed.image?.url || embed.image || '';
+    fields[`dm_${name}_thumbnail`].value = embed.thumbnail?.url || embed.thumbnail || '';
+    fields[`dm_${name}_footer_text`].value = embed.footerText || embed.footer?.text || embed.footer || '';
+    fields[`dm_${name}_footer_icon`].value = embed.footerIcon || embed.footer?.icon_url || '';
+    fields[`dm_${name}_fields`].value = lifecycleEmbedFieldsToText(embed.fields);
+    syncDmLifecycleMessageEditor(name);
+    syncDmLifecycleBuilder(name);
+}
+
+function dmLifecycleMessagePayload(name) {
+    const fields = dmCollectionForm.elements;
+    return {
+        mode: fields[`dm_${name}_mode`].value === 'message' ? 'message' : 'embed',
+        content: fields[`dm_${name}_content`].value,
+        embed: {
+            title: fields[`dm_${name}_title`].value,
+            description: fields[`dm_${name}_description`].value,
+            color: fields[`dm_${name}_color`].value,
+            authorName: fields[`dm_${name}_author_name`].value,
+            authorIcon: fields[`dm_${name}_author_icon`].value,
+            image: fields[`dm_${name}_image`].value,
+            thumbnail: fields[`dm_${name}_thumbnail`].value,
+            footerText: fields[`dm_${name}_footer_text`].value,
+            footerIcon: fields[`dm_${name}_footer_icon`].value,
+            fields: parseLifecycleEmbedFields(fields[`dm_${name}_fields`].value)
+        }
+    };
+}
+
+function lifecycleEmbedFromInputs(name) {
+    const fields = dmCollectionForm.elements;
+    return normalizeTicketEmbed({ enabled: true, title: fields[`dm_${name}_title`].value, description: fields[`dm_${name}_description`].value, color: fields[`dm_${name}_color`].value, authorName: fields[`dm_${name}_author_name`].value, authorIcon: fields[`dm_${name}_author_icon`].value, image: fields[`dm_${name}_image`].value, thumbnail: fields[`dm_${name}_thumbnail`].value, footerText: fields[`dm_${name}_footer_text`].value, footerIcon: fields[`dm_${name}_footer_icon`].value, fields: parseLifecycleEmbedFields(fields[`dm_${name}_fields`].value) });
+}
+
+function applyLifecycleEmbedToInputs(name, rawEmbed) {
+    const fields = dmCollectionForm.elements;
+    const embed = normalizeTicketEmbed(rawEmbed);
+    fields[`dm_${name}_title`].value = embed.title || '';
+    fields[`dm_${name}_description`].value = embed.description || '';
+    fields[`dm_${name}_color`].value = embed.color || '#6874e8';
+    fields[`dm_${name}_author_name`].value = embed.authorName || '';
+    fields[`dm_${name}_author_icon`].value = embed.authorIcon || '';
+    fields[`dm_${name}_image`].value = embed.image || '';
+    fields[`dm_${name}_thumbnail`].value = embed.thumbnail || '';
+    fields[`dm_${name}_footer_text`].value = embed.footerText || '';
+    fields[`dm_${name}_footer_icon`].value = embed.footerIcon || '';
+    fields[`dm_${name}_fields`].value = lifecycleEmbedFieldsToText(embed.fields);
+}
+
+function ensureDmLifecycleBuilder(name) {
+    const editor = dmCollectionForm?.querySelector(`[data-dm-message-editor="${name}"]`);
+    if (!editor || editor.querySelector('[data-dm-lifecycle-builder]')) return;
+    editor.insertAdjacentHTML('beforeend', `<div class="dm-lifecycle-builder" data-dm-lifecycle-builder="${name}"><div class="dm-lifecycle-builder__top"><div><span>${name === 'open' ? 'Opening' : name === 'claimed' ? 'Claimed' : 'Closing'} message</span><p>Use a plain DM or the same complete embed builder used by menu collections.</p></div><label><span>Send as</span><select data-dm-lifecycle-mode><option value="embed">Discord embed</option><option value="message">Plain message</option></select></label></div><label class="dm-lifecycle-builder__plain"><span>Message</span><textarea rows="4" maxlength="2000" data-dm-lifecycle-content placeholder="Write the message the member receives."></textarea></label><div class="dm-lifecycle-builder__embed"><div><strong data-dm-lifecycle-embed-title>Embed not configured</strong><small data-dm-lifecycle-embed-summary>Add title, images, fields, author and footer.</small></div><button type="button" class="command-button primary" data-dm-lifecycle-edit-embed>Open embed builder</button></div></div>`);
+}
+
+function syncDmLifecycleBuilder(name) {
+    ensureDmLifecycleBuilder(name);
+    const builder = dmCollectionForm?.querySelector(`[data-dm-lifecycle-builder="${name}"]`);
+    if (!builder) return;
+    const fields = dmCollectionForm.elements;
+    const mode = fields[`dm_${name}_mode`].value === 'message' ? 'message' : 'embed';
+    const embed = lifecycleEmbedFromInputs(name);
+    builder.classList.toggle('is-message', mode === 'message');
+    builder.querySelector('[data-dm-lifecycle-mode]').value = mode;
+    builder.querySelector('[data-dm-lifecycle-content]').value = fields[`dm_${name}_content`].value || '';
+    builder.querySelector('[data-dm-lifecycle-embed-title]').textContent = embed.title || 'Embed not configured';
+    builder.querySelector('[data-dm-lifecycle-embed-summary]').textContent = [embed.description ? 'Description' : null, embed.fields?.length ? `${embed.fields.length} fields` : null, embed.image ? 'Image' : null, embed.authorName ? 'Author' : null].filter(Boolean).join(' · ') || 'Add title, images, fields, author and footer.';
+}
+
+function populateDmCollectionForm(item = null) {
+    if (!dmCollectionForm) return;
+    dmCollectionForm.reset();
+    state.selectedDmCollectionId = item?.id || null;
+    dmCollectionTitle.textContent = item ? `Edit ${item.name}` : 'New DM collection';
+    dmCollectionForm.elements.dm_collection_id.value = item?.id || '';
+    dmCollectionForm.elements.dm_name.value = item?.name || '';
+    dmCollectionForm.elements.dm_description.value = item?.description || '';
+    dmCollectionForm.elements.dm_max_open_tickets.value = Number(item?.max_open_tickets) || 20;
+    dmCollectionForm.elements.dm_reopen_cooldown_minutes.value = String(Number(item?.reopen_cooldown_minutes) || 0);
+    dmCollectionForm.elements.dm_enabled.checked = item?.enabled !== false;
+    dmCollectionForm.elements.dm_open_log_enabled.checked = item?.open_log_enabled !== false;
+    const emojiPicker = dmCollectionForm.querySelector('[data-dm-collection-emoji-picker]');
+    if (emojiPicker) {
+        emojiPicker.innerHTML = buildMenuEmojiPickerMarkup(item?.emoji || '', { name: 'dm_emoji', dataset: 'dm-collection' });
+    }
+    syncDmCollectionStatusToggle();
+    populateDmLifecycleMessage('open', item?.opening_message, { title: 'Ticket opened', description: 'Your ticket is open. A staff member will reply here soon.', color: '#6874e8' });
+    populateDmLifecycleMessage('claimed', item?.claimed_message, { title: 'Ticket claimed', description: '[staff] has claimed your ticket.', color: '#22c55e' });
+    populateDmLifecycleMessage('closed', item?.closed_message, { title: 'Ticket closed', description: 'Your ticket has been closed.\nReason: [reason]', color: '#ef4444' });
+    setTicketSelectorFieldValue('dm_log_channel_id', item?.log_channel_id ? [item.log_channel_id] : [], 'dm-collection');
+    setTicketSelectorFieldValue('dm_open_log_channel_id', item?.open_log_channel_id ? [item.open_log_channel_id] : [], 'dm-collection');
+    setTicketSelectorFieldValue('dm_allowed_role_ids', item?.allowed_role_ids || [], 'dm-collection');
+    setTicketSelectorFieldValue('dm_support_role_ids', item?.support_role_ids || [], 'dm-collection');
+    setTicketSelectorFieldValue('dm_manager_role_ids', item?.manager_role_ids || [], 'dm-collection');
+    dmDeleteCollection?.classList.toggle('hidden', !item);
+    renderDmCollections();
+}
+
+function dmCollectionPayload() {
+    const values = dmCollectionForm.elements;
+    return {
+        name: values.dm_name.value,
+        description: values.dm_description.value,
+        enabled: values.dm_enabled.checked,
+        max_open_tickets: Number(values.dm_max_open_tickets.value),
+        reopen_cooldown_minutes: Number(values.dm_reopen_cooldown_minutes.value) || 0,
+        log_channel_id: values.dm_log_channel_id.value || null,
+        open_log_channel_id: values.dm_open_log_channel_id.value || null,
+        open_log_enabled: values.dm_open_log_enabled.checked,
+        allowed_role_ids: parseIdList(values.dm_allowed_role_ids.value),
+        support_role_ids: parseIdList(values.dm_support_role_ids.value),
+        manager_role_ids: parseIdList(values.dm_manager_role_ids.value),
+        emoji: normalizeEmojiPayloadFromInput(values.dm_emoji?.value),
+        opening_message: dmLifecycleMessagePayload('open'),
+        claimed_message: dmLifecycleMessagePayload('claimed'),
+        closed_message: dmLifecycleMessagePayload('closed')
+    };
+}
+
+async function loadDmConfiguration() {
+    if (!guildId || !dmCollectionList) return;
+    const response = await fetchJSON(`/api/guild/${guildId}/ticket-management/bootstrap`, { loaderMessage: 'Loading DM collections...', skipLoader: true });
+    state.dmCollections = response?.collections || [];
+    state.dmPanels = response?.panels || [];
+    renderDmCollections();
+    renderDmPanels();
+    renderDmAuditLog();
+    refreshTicketSelectors();
+}
+
+function ensureDmSendModal() {
+    if (dmSendModalEl) return;
+    const modal = document.createElement('div');
+    modal.className = 'ticket-embed-modal ticket-send-modal dm-send-modal';
+    modal.setAttribute('hidden', '');
+    modal.innerHTML = `
+        <div class="ticket-embed-modal__backdrop" data-dm-send-close></div>
+        <section class="ticket-embed-modal__dialog dm-send-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="dmSendTitle">
+            <header class="ticket-embed-modal__header">
+                <div><p class="ticket-embed-modal__eyebrow">DM collections</p><h3 class="ticket-embed-modal__title" id="dmSendTitle">Send panel</h3><p class="ticket-embed-modal__hint" data-dm-send-subtitle>Create a reusable Discord launcher and keep the full editor saved.</p></div>
+                <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-dm-send-close>Close</button>
+            </header>
+            <form class="dm-send-modal__form" data-dm-send-form>
+                <div class="dm-send-modal__body">
+                    <section class="dm-send-modal__section">
+                        <div class="dm-send-modal__section-head"><span>Panel setup</span><p>Name it, choose its destination, then select the DM departments to display.</p></div>
+                        <div class="dm-editor-grid">
+                            <label class="form-field"><span>Panel name</span><input name="name" maxlength="80" required placeholder="Private support"></label>
+                            <label class="form-field"><span>Discord channel</span>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-send" data-selector-field="dm_send_channel_id" data-selector-type="channels" data-selector-mode="single" data-selector-placeholder="Select a channel">
+                                    <input type="hidden" name="dm_send_channel_id"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0">Select a channel</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-selector-search placeholder="Search channels" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div><div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                </div>
+                            </label>
+                            <label class="form-field dm-full"><span>DM collections</span>
+                                <div class="ticket-selector" data-ticket-selector data-selector-scope="dm-send" data-selector-field="dm_send_collection_ids" data-selector-type="dm-collections" data-selector-mode="multi" data-selector-placeholder="Choose DM collections">
+                                    <input type="hidden" name="dm_send_collection_ids"><div class="ticket-selector__selection" data-selector-summary role="button" tabindex="0">Choose DM collections</div><div class="ticket-selector__header"><input class="ticket-selector__search" data-selector-search placeholder="Search DM collections" autocomplete="off"><button type="button" class="ticket-selector__clear" data-selector-clear>Clear</button></div><div class="ticket-selector__list" data-selector-list aria-hidden="true"></div>
+                                </div>
+                            </label>
+                        </div>
+                    </section>
+                    <section class="dm-send-modal__section">
+                        <div class="dm-send-modal__section-head"><span>Launcher</span><p>Use one button per collection or a single dropdown menu.</p></div>
+                        <div class="dm-editor-grid">
+                            <div class="form-field"><span>Launcher type</span><input type="hidden" name="trigger_type" value="button"><div class="dm-choice-row" data-dm-trigger-choices><button type="button" class="is-active" data-value="button">Buttons</button><button type="button" data-value="select">Select menu</button></div></div>
+                            <div class="form-field" data-dm-button-style-field><span>Button style</span><input type="hidden" name="button_style" value="Primary"><div class="dm-choice-row dm-style-choices" data-dm-style-choices><button type="button" class="is-active" data-value="Primary">Primary</button><button type="button" data-value="Secondary">Secondary</button><button type="button" data-value="Success">Success</button><button type="button" data-value="Danger">Danger</button></div></div>
+                            <label class="form-field dm-full hidden" data-dm-placeholder-field><span>Select placeholder</span><input type="text" name="placeholder" maxlength="150" value="Choose a department"></label>
+                        </div>
+                    </section>
+                    <section class="dm-send-modal__section">
+                        <div class="dm-send-modal__section-head"><span>Message</span><p>The message and full embed configuration are saved with this panel for future editing.</p></div>
+                        <label class="form-field dm-full"><span>Message content</span><textarea name="content" rows="3" maxlength="2000" placeholder="Optional text above the panel"></textarea></label>
+                        <div class="dm-panel-embed-studio" data-dm-embed-row>
+                            <input type="hidden" data-field="embed">
+                            <div class="dm-panel-embed-studio__copy"><b>Discord embed</b><small>Author, title, description, fields, thumbnail, image, and footer.</small></div>
+                            <div data-dm-embed-summary></div>
+                            <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-dm-edit-embed>Edit embed</button>
+                            <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-dm-clear-embed>Remove embed</button>
+                        </div>
+                    </section>
+                </div>
+                <p class="ticket-send-status dm-send-modal__status" data-dm-send-status></p>
+                <footer class="dm-send-modal__footer">
+                    <button type="button" class="ticket-embed-button ticket-embed-button--danger hidden" data-dm-delete-panel>Delete saved panel</button>
+                    <span></span>
+                    <button type="button" class="ticket-embed-button ticket-embed-button--ghost" data-dm-save-draft>Save draft</button>
+                    <button type="submit" class="ticket-embed-button" data-dm-publish>Publish panel</button>
+                </footer>
+            </form>
+        </section>`;
+    document.body.appendChild(modal);
+    dmSendModalEl = modal;
+    dmSendForm = modal.querySelector('[data-dm-send-form]');
+    dmSendStatus = modal.querySelector('[data-dm-send-status]');
+    dmSendEmbedRow = modal.querySelector('[data-dm-embed-row]');
+    initTicketSelectors(modal);
+
+    modal.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-dm-send-close]')) return closeDmSendModal();
+        const choice = event.target.closest('.dm-choice-row [data-value]');
+        if (choice) {
+            setDmChoice(choice.closest('.dm-choice-row'), choice.dataset.value);
+            syncDmSendFields();
+            return;
+        }
+        if (event.target.closest('[data-dm-edit-embed]')) {
+            openTicketEmbedModal(dmSendEmbedRow, { onSave: (embed) => { dmSendEmbedState = normalizeTicketEmbed(embed); updateDmSendEmbed(); } });
+            return;
+        }
+        if (event.target.closest('[data-dm-clear-embed]')) {
+            dmSendEmbedState = createEmptyTicketEmbed();
+            dmSendEmbedState.enabled = false;
+            updateDmSendEmbed();
+            return;
+        }
+        if (event.target.closest('[data-dm-save-draft]')) {
+            await saveDmSendPanel(false);
+            return;
+        }
+        if (event.target.closest('[data-dm-delete-panel]')) await deleteDmPanel(dmSendPanelId);
+    });
+    dmSendForm.addEventListener('submit', async (event) => { event.preventDefault(); await saveDmSendPanel(true); });
+}
+
+function syncDmSendFields() {
+    if (!dmSendForm) return;
+    const type = dmSendForm.querySelector('[data-dm-trigger-choices] .is-active')?.dataset.value || 'button';
+    dmSendForm.querySelector('[data-dm-button-style-field]')?.classList.toggle('hidden', type !== 'button');
+    dmSendForm.querySelector('[data-dm-placeholder-field]')?.classList.toggle('hidden', type !== 'select');
+}
+
+function updateDmSendEmbed() {
+    if (!dmSendEmbedRow) return;
+    const input = dmSendEmbedRow.querySelector('input[data-field="embed"]');
+    if (input) input.value = stringifyTicketEmbed(dmSendEmbedState);
+    const summary = dmSendEmbedRow.querySelector('[data-dm-embed-summary]');
+    const hasEmbed = dmSendEmbedState.enabled !== false && Boolean(dmSendEmbedState.title || dmSendEmbedState.description || dmSendEmbedState.authorName || dmSendEmbedState.image || dmSendEmbedState.thumbnail || dmSendEmbedState.footerText || dmSendEmbedState.fields?.length);
+    if (summary) summary.innerHTML = `<span class="dm-panel-embed-status ${hasEmbed ? 'is-ready' : ''}">${hasEmbed ? 'Embed configured' : 'No embed'}</span>`;
+}
+
+function openDmSendModal(item = null) {
+    ensureDmSendModal();
+    dmSendPanelId = item?.id || null;
+    dmSendForm.reset();
+    dmSendForm.elements.name.value = item?.name || '';
+    dmSendForm.elements.content.value = item?.content || '';
+    dmSendForm.elements.placeholder.value = item?.placeholder || 'Choose a department';
+    setDmChoice(dmSendForm.querySelector('[data-dm-trigger-choices]'), item?.trigger_type || 'button');
+    setDmChoice(dmSendForm.querySelector('[data-dm-style-choices]'), item?.button_style || 'Primary');
+    setTicketSelectorFieldValue('dm_send_channel_id', item?.channel_id ? [item.channel_id] : [], 'dm-send');
+    setTicketSelectorFieldValue('dm_send_collection_ids', item?.collection_ids || [], 'dm-send');
+    // A new panel has no embed yet, but opening the editor must be allowed to enable one.
+    // Only an explicit "Remove embed" action sets enabled to false.
+    dmSendEmbedState = item?.embed ? normalizeTicketEmbed(item.embed) : createEmptyTicketEmbed();
+    updateDmSendEmbed();
+    syncDmSendFields();
+    dmSendModalEl.querySelector('#dmSendTitle').textContent = item ? 'Edit saved panel' : 'Send panel';
+    dmSendModalEl.querySelector('[data-dm-send-subtitle]').textContent = item?.message_id ? 'Update the existing Discord message while keeping the same saved editor.' : 'Save a draft or publish a reusable DM ticket launcher.';
+    dmSendModalEl.querySelector('[data-dm-delete-panel]').classList.toggle('hidden', !item);
+    dmSendModalEl.querySelector('[data-dm-publish]').textContent = item?.message_id ? 'Update Discord' : 'Publish panel';
+    if (dmSendStatus) dmSendStatus.textContent = '';
+    dmSendModalEl.removeAttribute('hidden');
+    document.body.classList.add('ticket-embed-modal-open');
+    refreshTicketSelectors();
+    setTicketSelectorFieldValue('dm_send_channel_id', item?.channel_id ? [item.channel_id] : [], 'dm-send');
+    setTicketSelectorFieldValue('dm_send_collection_ids', item?.collection_ids || [], 'dm-send');
+}
+
+function closeDmSendModal() {
+    dmSendModalEl?.setAttribute('hidden', '');
+    document.body.classList.remove('ticket-embed-modal-open');
+    dmSendSaving = false;
+}
+
+function dmSendPayload() {
+    const values = dmSendForm.elements;
+    const selectedValues = (field) => Array.from(dmSendForm.querySelectorAll(`[data-selector-field="${field}"] input[data-option-input]:checked`)).map((input) => input.value).filter(Boolean);
+    return {
+        name: values.name.value,
+        channel_id: selectedValues('dm_send_channel_id')[0] || values.dm_send_channel_id.value,
+        trigger_type: dmSendForm.querySelector('[data-dm-trigger-choices] .is-active')?.dataset.value || 'button',
+        button_style: dmSendForm.querySelector('[data-dm-style-choices] .is-active')?.dataset.value || 'Primary',
+        placeholder: values.placeholder.value,
+        collection_ids: selectedValues('dm_send_collection_ids').length ? selectedValues('dm_send_collection_ids') : parseIdList(values.dm_send_collection_ids.value),
+        content: values.content.value,
+        embed: dmSendEmbedState.enabled === false ? null : dmSendEmbedState
+    };
+}
+
+async function saveDmSendPanel(publish) {
+    if (dmSendSaving) return;
+    const payload = dmSendPayload();
+    if (!payload.channel_id) return setDmSendStatus('Choose a Discord channel.', 'error');
+    if (!payload.collection_ids.length) return setDmSendStatus('Choose at least one DM collection.', 'error');
+    try {
+        dmSendSaving = true;
+        dmSendForm.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+        setDmSendStatus(publish ? 'Saving editor and publishing to Discord…' : 'Saving panel draft…');
+        const response = await fetchJSON(`/api/guild/${guildId}/ticket-management/panels${dmSendPanelId ? `/${dmSendPanelId}` : ''}`, {
+            method: dmSendPanelId ? 'PUT' : 'POST', body: JSON.stringify(payload), loader: false
+        });
+        dmSendPanelId = response?.panel?.id || dmSendPanelId;
+        if (publish && dmSendPanelId) {
+            await fetchJSON(`/api/guild/${guildId}/ticket-management/panels/${dmSendPanelId}/publish`, { method: 'POST', body: '{}', loader: false });
+        }
+        await loadDmConfiguration();
+        closeDmSendModal();
+    } catch (error) {
+        setDmSendStatus(error?.message || 'Unable to save this panel.', 'error');
+    } finally {
+        dmSendSaving = false;
+        dmSendForm?.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+    }
+}
+
+function setDmSendStatus(message, tone = '') {
+    if (!dmSendStatus) return;
+    dmSendStatus.textContent = message || '';
+    dmSendStatus.classList.toggle('error', tone === 'error');
+}
+
+async function deleteDmPanel(id) {
+    if (!id || !window.confirm('Delete this saved DM panel? The Discord message will remain.')) return;
+    try {
+        await fetchJSON(`/api/guild/${guildId}/ticket-management/panels/${id}`, { method: 'DELETE', loaderMessage: 'Deleting DM panel...' });
+        await loadDmConfiguration();
+        closeDmSendModal();
+    } catch (error) { setDmSendStatus(error?.message || 'Unable to delete the DM panel.', 'error'); }
+}
+
+async function deleteDmCollection(id) {
+    if (!id || !window.confirm('Delete this DM collection? Existing ticket history will be preserved.')) return;
+    try { await fetchJSON(`/api/guild/${guildId}/ticket-management/collections/${id}`, { method: 'DELETE', loaderMessage: 'Deleting DM collection...' }); await loadDmConfiguration(); closeDmEditors(); } catch (error) { window.alert(error?.message || 'Unable to delete the DM collection.'); }
+}
+
+dmNewCollection?.addEventListener('click', () => showDmEditor());
+dmSendButton?.addEventListener('click', () => openDmSendModal());
+document.querySelectorAll('[data-dm-editor-close]').forEach((button) => button.addEventListener('click', closeDmEditors));
+dmCollectionList?.addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-dm-collection-delete]');
+    if (remove) return deleteDmCollection(remove.dataset.dmCollectionDelete);
+    const target = event.target.closest('[data-dm-collection-edit]') || event.target.closest('[data-dm-collection-id]');
+    const id = target?.dataset.dmCollectionEdit || target?.dataset.dmCollectionId;
+    const item = state.dmCollections.find((entry) => String(entry.id) === String(id));
+    if (item) showDmEditor(item);
+});
+dmPanelList?.addEventListener('click', (event) => {
+    const edit = event.target.closest('[data-dm-panel-edit]');
+    const item = state.dmPanels.find((entry) => String(entry.id) === String(edit?.dataset.dmPanelEdit));
+    if (item) openDmSendModal(item);
+});
+dmCollectionForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = dmCollectionForm.elements.dm_collection_id.value;
+    try {
+        await fetchJSON(`/api/guild/${guildId}/ticket-management/collections${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(dmCollectionPayload()), loaderMessage: 'Saving DM collection...' });
+        await loadDmConfiguration();
+        closeDmEditors();
+    } catch (error) { window.alert(error?.message || 'Unable to save the DM collection.'); }
+});
+dmCollectionForm?.addEventListener('click', (event) => {
+    const statusToggle = event.target.closest('[data-dm-collection-status-toggle]');
+    if (statusToggle) {
+        const input = dmCollectionForm.elements.dm_enabled;
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        syncDmCollectionStatusToggle();
+        return;
+    }
+    const editEmbed = event.target.closest('[data-dm-lifecycle-edit-embed]');
+    if (editEmbed) {
+        const name = editEmbed.closest('[data-dm-lifecycle-builder]')?.dataset.dmLifecycleBuilder;
+        if (!name) return;
+        const proxy = document.createElement('div');
+        proxy.innerHTML = `<input type="hidden" data-field="embed" value="${escapeHtml(stringifyTicketEmbed(lifecycleEmbedFromInputs(name)))}">`;
+        openTicketEmbedModal(proxy, { onSave: (embed) => { applyLifecycleEmbedToInputs(name, embed); syncDmLifecycleBuilder(name); } });
+        return;
+    }
+    handleMenuEmojiInteractions(event, () => {});
+});
+dmCollectionForm?.addEventListener('change', (event) => {
+    if (event.target.name === 'dm_enabled') syncDmCollectionStatusToggle();
+    if (event.target.matches('[data-dm-message-mode]')) {
+        const name = event.target.closest('[data-dm-message-editor]')?.dataset.dmMessageEditor;
+        if (name) syncDmLifecycleMessageEditor(name);
+    }
+    if (event.target.matches('[data-dm-lifecycle-mode]')) {
+        const name = event.target.closest('[data-dm-lifecycle-builder]')?.dataset.dmLifecycleBuilder;
+        if (!name) return;
+        dmCollectionForm.elements[`dm_${name}_mode`].value = event.target.value;
+        syncDmLifecycleMessageEditor(name);
+        syncDmLifecycleBuilder(name);
+    }
+});
+dmCollectionForm?.addEventListener('input', (event) => {
+    if (event.target.matches('[data-menu-emoji-search]')) {
+        filterMenuEmojiGrid(event.target.closest('[data-menu-emoji]'), event.target.value);
+    }
+    if (event.target.matches('[data-dm-lifecycle-content]')) {
+        const name = event.target.closest('[data-dm-lifecycle-builder]')?.dataset.dmLifecycleBuilder;
+        if (name) dmCollectionForm.elements[`dm_${name}_content`].value = event.target.value;
+    }
+});
+dmDeleteCollection?.addEventListener('click', async () => {
+    const id = dmCollectionForm?.elements.dm_collection_id.value;
+    await deleteDmCollection(id);
+});
+
 async function loadMenuCollections() {
     if (!guildId) return;
     const menuRes = await fetchJSON(`/api/guild/${guildId}/tickets/menu-collections`, {
@@ -8286,6 +9216,29 @@ async function loadAuditLog(options = {}) {
     } finally {
         state.auditLogLoading = false;
         renderAuditLog();
+    }
+}
+
+async function loadDmAuditLog(options = {}) {
+    if (!guildId || !ticketAuditElements.dmTableBody) return;
+    state.dmAuditLogLoading = true;
+    state.dmAuditLogError = '';
+    renderDmAuditLog();
+    try {
+        const response = await fetchJSON(`/api/guild/${guildId}/ticket-management/audit?limit=50`, {
+            loaderMessage: 'Loading DM ticket action history...',
+            skipLoader: Boolean(options.skipLoader)
+        });
+        state.dmAuditLog = Array.isArray(response?.records) ? response.records : [];
+        state.dmAuditTotal = Number(response?.total) || state.dmAuditLog.length;
+    } catch (error) {
+        console.error('[ticket-dashboard] Failed to load DM audit history', error);
+        state.dmAuditLog = [];
+        state.dmAuditTotal = 0;
+        state.dmAuditLogError = error?.message || 'Unable to load DM ticket actions.';
+    } finally {
+        state.dmAuditLogLoading = false;
+        renderDmAuditLog();
     }
 }
 
@@ -8469,6 +9422,7 @@ function ensureTicketEmbedModal() {
                         </header>
                         <div class="ticket-embed-fields" data-ticket-embed-fields></div>
                     </section>
+                    ${renderTicketEmbedAliases()}
                 </div>
                 <div class="ticket-embed-preview" data-ticket-embed-preview></div>
             </div>
@@ -8763,7 +9717,7 @@ async function uploadTicketEmbedMedia(file) {
         throw new Error('Upload failed. Please try again.');
     }
 
-    const url = payload?.data?.url;
+    const url = payload?.url;
     if (!url) {
         throw new Error('Upload failed. Please try again.');
     }
@@ -9126,6 +10080,7 @@ function resetSendModalState(mode = 'menu') {
     sendModalEmbedState = createEmptyTicketEmbed();
     sendModalDisplayType = 'embed';
     sendModalSending = false;
+    sendModalEditingMessageId = null;
     if (sendModalMessageInput) sendModalMessageInput.value = '';
     if (sendModalImageInput) sendModalImageInput.value = '';
     setSendModalStatus('');
@@ -9162,12 +10117,13 @@ function toggleSendImageVisibility() {
     }
 }
 
-function hydrateSendSelectors() {
+function hydrateSendSelectors(savedPanel = null) {
     const defaultMenuId = state.selectedCollectionId || (state.menuCollections?.[0]?.id ?? '');
     const defaultButtonId = state.selectedButtonCollectionId || (state.buttonCollections?.[0]?.id ?? '');
-    setTicketSelectorFieldValue('send_channel', '', 'send');
-    setTicketSelectorFieldValue('send_collections', defaultMenuId ? [defaultMenuId] : [], 'send');
-    setTicketSelectorFieldValue('send_button_collection', defaultButtonId ? [defaultButtonId] : [], 'send');
+    const savedCollectionIds = Array.isArray(savedPanel?.collectionIds) ? savedPanel.collectionIds.map(String) : [];
+    setTicketSelectorFieldValue('send_channel', savedPanel?.channelId || '', 'send');
+    setTicketSelectorFieldValue('send_collections', savedCollectionIds.length ? savedCollectionIds : (defaultMenuId ? [defaultMenuId] : []), 'send');
+    setTicketSelectorFieldValue('send_button_collection', savedCollectionIds.length ? [savedCollectionIds[0]] : (defaultButtonId ? [defaultButtonId] : []), 'send');
 }
 
 function setSendModalStatus(message, tone = '') {
@@ -9177,11 +10133,24 @@ function setSendModalStatus(message, tone = '') {
     sendModalStatus.classList.toggle('success', tone === 'success');
 }
 
-function openSendModal(mode = 'menu') {
+function openSendModal(mode = 'menu', savedPanel = null) {
     ensureSendModal();
     resetSendModalState(mode);
+    const isEditing = Boolean(savedPanel?.messageId);
+    // Published panels return their original saved editor payload. Keep the
+    // fallback for records created before that payload existed.
+    const panelData = savedPanel?.panelPayload && typeof savedPanel.panelPayload === 'object'
+        ? { ...savedPanel, ...savedPanel.panelPayload }
+        : (savedPanel || {});
+    sendModalEditingMessageId = isEditing ? String(savedPanel.messageId) : null;
+    sendModalDisplayType = panelData.displayType === 'image' ? 'image' : 'embed';
+    sendModalEmbedState = panelData.embed && typeof panelData.embed === 'object'
+        ? { ...createEmptyTicketEmbed(), ...panelData.embed }
+        : createEmptyTicketEmbed();
+    if (sendModalMessageInput) sendModalMessageInput.value = panelData.message || '';
+    if (sendModalImageInput) sendModalImageInput.value = panelData.imageUrl || '';
     renderSendDisplayControls();
-    hydrateSendSelectors();
+    hydrateSendSelectors(panelData);
     syncSendDisplayState();
     toggleSendImageVisibility();
     if (sendModalEmbedSummary) {
@@ -9189,12 +10158,16 @@ function openSendModal(mode = 'menu') {
     }
 
     if (sendModalHeading) {
-        sendModalHeading.textContent = mode === 'button' ? 'Send button panel' : 'Send menu collections';
+        sendModalHeading.textContent = isEditing
+            ? (mode === 'button' ? 'Edit button panel' : 'Edit menu panel')
+            : (mode === 'button' ? 'Send button panel' : 'Send menu collections');
     }
     if (sendModalDescription) {
-        sendModalDescription.textContent = mode === 'button'
-            ? 'Pick a button collection, choose a channel, and publish via webhook.'
-            : 'Pick menu collections, choose a channel, and publish via webhook.';
+        sendModalDescription.textContent = isEditing
+            ? 'Update this saved Discord message without rebuilding its content.'
+            : mode === 'button'
+                ? 'Pick a button collection, choose a channel, and publish via webhook.'
+                : 'Pick menu collections, choose a channel, and publish via webhook.';
     }
     if (sendModalCollectionSection) {
         sendModalCollectionSection.classList.toggle('hidden', mode === 'button');
@@ -9207,6 +10180,9 @@ function openSendModal(mode = 'menu') {
     }
     if (sendModalCollectionLabel) {
         sendModalCollectionLabel.textContent = mode === 'button' ? 'Menu collections' : 'Menu collections';
+    }
+    if (sendModalSubmitButton) {
+        sendModalSubmitButton.textContent = isEditing ? 'Save changes' : 'Send';
     }
 
     sendModalEl?.removeAttribute('hidden');
@@ -9284,6 +10260,9 @@ async function handleSendModalSubmit() {
         embed: sendModalEmbedState,
         imageUrl: sendModalImageInput?.value || ''
     };
+    if (sendModalEditingMessageId) {
+        payload.messageId = sendModalEditingMessageId;
+    }
 
     if (sendModalMode === 'menu') {
         payload.collectionIds = menuCollectionIds;
@@ -9298,13 +10277,18 @@ async function handleSendModalSubmit() {
     try {
         sendModalSending = true;
         sendModalSubmitButton?.setAttribute('disabled', 'disabled');
-        setSendModalStatus('Sending via webhook...', '');
-        await fetchJSON(endpoint, {
+        setSendModalStatus(sendModalEditingMessageId ? 'Updating Discord message...' : 'Sending via webhook...', '');
+        const response = await fetchJSON(endpoint, {
             method: 'POST',
             body: JSON.stringify(payload),
             loaderMessage: 'Sending to Discord...'
         });
-        setSendModalStatus('Sent successfully.', 'success');
+        if (response?.result && state.overview?.settings) {
+            const settingsResponse = await fetchJSON(`/api/guild/${guildId}/tickets/settings`, { loader: false });
+            state.overview.settings = settingsResponse?.settings || state.overview.settings;
+            renderSavedTicketPanels(sendModalMode);
+        }
+        setSendModalStatus(sendModalEditingMessageId ? 'Panel updated successfully.' : 'Sent successfully.', 'success');
         closeSendModal();
     } catch (error) {
         console.error('[ticket-send] Failed to send menu/button', error);
@@ -9359,8 +10343,14 @@ async function bootstrap() {
         loadAuditLog({ skipLoader: true }).catch((error) => {
             console.warn('[ticket-dashboard] Audit log load failed:', error?.message || error);
         }),
+        loadDmAuditLog({ skipLoader: true }).catch((error) => {
+            console.warn('[ticket-dashboard] DM audit log load failed:', error?.message || error);
+        }),
         loadAnalytics({ skipLoader: true }).catch((error) => {
             console.warn('[ticket-dashboard] Analytics load failed:', error?.message || error);
+        }),
+        loadDmConfiguration().catch((error) => {
+            console.warn('[ticket-dashboard] DM collections load failed:', error?.message || error);
         })
     ];
 

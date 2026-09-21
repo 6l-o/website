@@ -99,13 +99,20 @@ function selectUserGuilds(user) {
     return user.guilds.filter(hasGuildManagementRights);
 }
 
+function selectJoinedGuilds(user) {
+    if (!user || !Array.isArray(user.guilds)) return [];
+    return user.guilds.filter((guild) => guild?.id);
+}
+
 async function getAccessibleGuilds(user) {
     if (!user) return [];
 
-    const managedGuilds = selectUserGuilds(user);
-    if (!managedGuilds.length) return [];
+    // Full-access users can be intentionally granted dashboard access without
+    // Discord's Manage Guild permission. They must still belong to the guild.
+    const joinedGuilds = selectJoinedGuilds(user);
+    if (!joinedGuilds.length) return [];
 
-    const guildIds = managedGuilds.map((guild) => guild.id);
+    const guildIds = joinedGuilds.map((guild) => guild.id);
 
     const configs = await SystemModel.find({ guildId: { $in: guildIds } })
         .select({ guildId: 1, prefix: 1, status: 1, protections: 1, guildOwner: 1 })
@@ -114,7 +121,7 @@ async function getAccessibleGuilds(user) {
     const configMap = new Map(configs.map((config) => [config.guildId, config]));
     const results = [];
 
-    for (const userGuild of managedGuilds) {
+    for (const userGuild of joinedGuilds) {
         const guildId = String(userGuild.id);
         const config = configMap.get(guildId) || null;
         const botAssignment = await getSystemAssignmentForGuild(guildId);
@@ -166,7 +173,7 @@ async function getAccessibleGuilds(user) {
 
 function userHasAccessToGuild(user, guildId) {
     if (!user || !guildId) return false;
-    return selectUserGuilds(user).some((guild) => guild.id === guildId);
+    return selectJoinedGuilds(user).some((guild) => guild.id === guildId);
 }
 
 async function assertGuildAccess(user, guildId) {
@@ -198,8 +205,8 @@ async function assertGuildAccess(user, guildId) {
         return null;
     }
 
-    const managedGuilds = selectUserGuilds(user);
-    const userGuild = managedGuilds.find((guild) => guild.id === guildId) || null;
+    const joinedGuilds = selectJoinedGuilds(user);
+    const userGuild = joinedGuilds.find((guild) => guild.id === guildId) || null;
     const accessState = buildAccessState(user, userGuild, config);
 
     if (!accessState.canAccessDashboard) {

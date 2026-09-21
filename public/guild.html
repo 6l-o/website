@@ -71,6 +71,7 @@
                     <h4>Module Settings</h4>
                     <button data-panel="utility">Utility Commands</button>
                     <button data-panel="moderation">Moderation</button>
+                    <button data-panel="colors">Color Roles</button>
                     <button data-panel="welcome">Welcome</button>
                     <button data-panel="protection">Protection Settings</button>
                     <button data-panel="logs">Logs</button>
@@ -204,10 +205,10 @@
                 </div>
                 <div class="welcome-mode-picker" data-welcome-mode-picker>
                     <button type="button" class="welcome-mode-card" data-welcome-mode="image">
-                        <span class="welcome-mode-card__icon">✦</span><span><b>Image welcome</b><small>Build an interactive visual card with your background and layout.</small></span>
+                        <span><b>Image welcome</b><small>Build an interactive visual card with your background and layout.</small></span>
                     </button>
                     <button type="button" class="welcome-mode-card" data-welcome-mode="embed">
-                        <span class="welcome-mode-card__icon">◈</span><span><b>Discord embed</b><small>Build a rich message with text, images, fields, and aliases.</small></span>
+                        <span><b>Discord embed</b><small>Build a rich message with text, images, fields, and aliases.</small></span>
                     </button>
                 </div>
                 <section class="welcome-config welcome-delivery-config" data-welcome-shared-config aria-label="Welcome configuration">
@@ -272,6 +273,49 @@
                     <div class="empty-state">New account settings will appear here once loaded.</div>
                 </div>
                 <div class="new-accounts-feedback" data-new-accounts-feedback></div>
+            </div>
+            <div id="panel-colors" class="guild-panel" style="display:none;">
+                <div class="panel-header colors-panel-header">
+                    <div>
+                        <span class="colors-panel__eyebrow">COLOR ROLES</span>
+                        <h2 style="margin-bottom:0.35rem;">Color role panel</h2>
+                        <p style="color: var(--text-secondary); margin:0; max-width:720px;">
+                            Publish a clean color-role image with a Discord select menu. The worker reads these settings from its live guild cache and refreshes the configured channel only while the system is enabled.
+                        </p>
+                    </div>
+                    <div class="colors-panel__status" data-colors-status-wrap>
+                        <span class="status-pill" data-colors-status>Color panel disabled</span>
+                        <button type="button" class="command-button primary" data-colors-toggle>Enable</button>
+                    </div>
+                </div>
+                <div class="colors-panel__feedback" data-colors-feedback></div>
+                <div class="colors-panel__layout">
+                    <section class="colors-panel__card colors-panel__card--delivery">
+                        <div class="colors-panel__card-heading"><div><h3>Delivery</h3><p>Choose where the color menu is maintained.</p></div></div>
+                        <label class="colors-panel__field"><span>Destination channel</span><select data-colors-channel aria-label="Color role destination channel"><option value="">Select a channel</option></select><small>The bot refreshes this channel on its normal worker interval. Disable the panel to stop deleting and reposting.</small></label>
+                        <div class="colors-panel__notice"><span>↻</span><div><strong>Safe refresh control</strong><p>When disabled, the worker leaves the channel untouched and does not send a replacement image.</p></div></div>
+                    </section>
+                    <section class="colors-panel__card colors-panel__card--design">
+                        <div class="colors-panel__card-heading"><div><h3>Visual design</h3><p>Pick the color marker style that fits your background.</p></div></div>
+                        <div class="colors-panel__shape-grid" role="radiogroup" aria-label="Color marker style">
+                            <label class="colors-panel__shape-option"><input type="radio" name="colorsShape" value="square" data-colors-shape><span class="colors-panel__shape-preview colors-panel__shape-preview--square"><i></i><i></i><i></i></span><strong>Square</strong><small>Classic blocks</small></label>
+                            <label class="colors-panel__shape-option"><input type="radio" name="colorsShape" value="circle" data-colors-shape><span class="colors-panel__shape-preview colors-panel__shape-preview--circle"><i></i><i></i><i></i></span><strong>Circle</strong><small>Soft, modern dots</small></label>
+                            <label class="colors-panel__shape-option"><input type="radio" name="colorsShape" value="hidden" data-colors-shape><span class="colors-panel__shape-preview colors-panel__shape-preview--hidden"><i>∅</i></span><strong>Hide markers</strong><small>Use your image only</small></label>
+                        </div>
+                        <label class="colors-panel__field"><span>Background image</span><div class="colors-panel__upload"><input type="url" data-colors-image placeholder="https://..." autocomplete="off"><button type="button" class="command-button ghost" data-colors-upload-trigger>Upload image</button><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-colors-upload hidden></div><small>Upload a hosted image or paste a secure HTTPS image URL.</small></label>
+                        <button type="button" class="colors-panel__remove-image" data-colors-clear-image>Remove background image</button>
+                    </section>
+                </div>
+                <section class="colors-panel__preview-card" aria-label="Color role live preview">
+                    <div class="colors-panel__preview-heading"><div><span class="colors-panel__eyebrow">LIVE PREVIEW</span><h3>See the panel before publishing</h3><p>The preview uses the selected shape, uploaded background, and test colors. It keeps the image ratio so you can judge the real layout.</p></div><span class="colors-panel__preview-size" data-colors-preview-size>Preview canvas · waiting for image</span></div>
+                    <div class="colors-panel__preview-stage" data-colors-preview-stage>
+                        <div class="colors-panel__preview-placeholder" data-colors-preview-placeholder><strong>Upload a background to preview your color panel</strong><small>You can still test the marker styles below.</small></div>
+                        <img data-colors-preview-image alt="Color role panel preview" hidden>
+                        <div class="colors-panel__preview-markers" data-colors-preview-markers aria-label="Test colors"></div>
+                    </div>
+                    <div class="colors-panel__test-colors"><div><strong>Test colors</strong><small>Click a color to see how it looks on the image.</small></div><div class="colors-panel__test-list"><button type="button" class="colors-panel__test-color is-selected" data-colors-test="#8277ff" style="--test-color:#8277ff" aria-label="Test violet"></button><button type="button" class="colors-panel__test-color" data-colors-test="#ff6b81" style="--test-color:#ff6b81" aria-label="Test pink"></button><button type="button" class="colors-panel__test-color" data-colors-test="#35d0ba" style="--test-color:#35d0ba" aria-label="Test mint"></button><button type="button" class="colors-panel__test-color" data-colors-test="#ffc857" style="--test-color:#ffc857" aria-label="Test yellow"></button><button type="button" class="colors-panel__test-color" data-colors-test="#4da3ff" style="--test-color:#4da3ff" aria-label="Test blue"></button><label class="colors-panel__custom-test"><input type="color" value="#8277ff" data-colors-custom-test aria-label="Choose a test color"><span>Custom</span></label></div></div>
+                </section>
+                <div class="colors-panel__footer"><span data-colors-dirty-label>Changes are saved to the worker immediately.</span><button type="button" class="command-button primary" data-colors-save>Save color panel</button></div>
             </div>
             <div id="panel-logs" class="guild-panel" style="display:none;">
                 <div class="panel-header">
@@ -418,9 +462,9 @@
                     <button type="button" class="command-button primary" data-form-action="new">New form</button>
                 </div>
                 <div class="application-tabbar" role="tablist" aria-label="Application workspace">
-                    <button type="button" class="application-tab is-active" role="tab" aria-selected="true" data-application-tab="forms">▣ <span>Forms</span></button>
-                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="panels">▤ <span>Panels</span></button>
-                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="submissions">▥ <span>Submissions</span></button>
+                    <button type="button" class="application-tab is-active" role="tab" aria-selected="true" data-application-tab="forms"><span>Forms</span></button>
+                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="panels"><span>Panels</span></button>
+                    <button type="button" class="application-tab" role="tab" aria-selected="false" data-application-tab="submissions"><span>Submissions</span></button>
                 </div>
                 <div class="application-forms-layout">
                     <aside class="application-forms-list" data-forms-list><div class="empty-state">No forms yet.</div></aside>

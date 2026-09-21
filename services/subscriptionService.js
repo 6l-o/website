@@ -3,7 +3,7 @@ const SubsModel = require(path.join(__dirname, '..', '..', 'models', 'userSub'))
 
 /* ── Pricing data (mirrored from subsicription/interactions/auto_pay.js) ── */
 const PRICES = {
-    system:   { '30d': 20,  '60d': 30,  '90d': 50  },
+    system:   { '30d': 20,  '60d': 35,  '90d': 50  },
     games:    { '30d': 20,  '60d': 30,  '90d': 50  },
     music:    { '30d': 2,   '60d': 2,   '90d': 2   },
     ticketv2: { '30d': 25,  '60d': 40,  '90d': 55  },
@@ -26,8 +26,22 @@ const DATA_KEY = 'vice_subs';
 const DURATION_LABELS = { '30d': '30 Days', '60d': '60 Days', '90d': '90 Days' };
 const TAX_RATE = 0.15; // 15% VAT
 
+function roundCurrency(amount) {
+    return Math.round(Number(amount || 0) * 100) / 100;
+}
+
+function getStoreDiscountPercent() {
+    const configured = Number.parseFloat(process.env.STORE_DISCOUNT_PERCENT || '0');
+    // A discount is a store-wide sale setting, never trusted from the browser.
+    return Number.isFinite(configured) ? Math.min(100, Math.max(0, configured)) : 0;
+}
+
+function applyStoreDiscount(amount, discountPercent = getStoreDiscountPercent()) {
+    return roundCurrency(Math.max(0, Number(amount) || 0) * (1 - (discountPercent / 100)));
+}
+
 function withTax(amount) {
-    return Math.round(amount * (1 + TAX_RATE) * 100) / 100;
+    return roundCurrency(amount * (1 + TAX_RATE));
 }
 
 /* ── Music token pricing (mirrors subsicription/interactions/auto_pay.js) ── */
@@ -134,10 +148,15 @@ async function getUserSubscriptions(userId) {
 /* ── Pricing ── */
 
 function getPricing() {
+    const discountPercent = getStoreDiscountPercent();
     return Object.entries(BOT_TYPES).map(([type, info]) => ({
         type,
         ...info,
-        prices: PRICES[type] || {}
+        prices: PRICES[type] || {},
+        discountPercent,
+        discountedPrices: Object.fromEntries(
+            Object.entries(PRICES[type] || {}).map(([duration, price]) => [duration, applyStoreDiscount(price, discountPercent)])
+        )
     }));
 }
 
@@ -174,7 +193,7 @@ function validateCartItems(items) {
     return { valid: true };
 }
 
-function calculateCartTotal(items) {
+function calculateCartPricing(items) {
     let subtotal = 0;
     for (const item of items) {
         if (item.botType === 'music') {
@@ -186,7 +205,25 @@ function calculateCartTotal(items) {
             subtotal += price * (item.quantity || 1);
         }
     }
-    return withTax(Math.round(subtotal * 100) / 100);
+    if (!Number.isFinite(subtotal)) return null;
+    subtotal = roundCurrency(subtotal);
+    const discountPercent = getStoreDiscountPercent();
+    const discountedSubtotal = applyStoreDiscount(subtotal, discountPercent);
+    const discountAmount = roundCurrency(subtotal - discountedSubtotal);
+    const taxAmount = roundCurrency(discountedSubtotal * TAX_RATE);
+
+    return {
+        subtotal,
+        discountPercent,
+        discountAmount,
+        discountedSubtotal,
+        taxAmount,
+        total: roundCurrency(discountedSubtotal + taxAmount)
+    };
+}
+
+function calculateCartTotal(items) {
+    return calculateCartPricing(items)?.total ?? null;
 }
 
 module.exports = {
@@ -196,11 +233,14 @@ module.exports = {
     DURATION_LABELS,
     TAX_RATE,
     withTax,
+    getStoreDiscountPercent,
+    applyStoreDiscount,
     getUserSubscriptions,
     getPricing,
     getPrice,
     validateCartItems,
     calculateCartTotal,
+    calculateCartPricing,
     calculateMusicTotal,
     isSubscriptionExpired,
     getDaysRemaining,

@@ -24,10 +24,12 @@ const {
 } = require('./middleware/security');
 const { isUserAllowed } = require('./config/allowedUsers');
 const apiRouter = require('./routes/api');
+const ticketManagementApiRouter = require('./routes/ticketManagementApi');
 const showcaseApiRouter = require('./routes/showcaseApi');
 const showcaseGuildApiRouter = require('./routes/showcaseGuildApi');
 const { router: subscriptionApiRouter, handlePayPalWebhook, startPayPalInvoiceMonitor } = require('./routes/subscriptionApi');
 const { assertTicketGuildAccess } = require('./services/ticketSubscriptionService');
+const { resolveTicketAccess } = require('./services/ticketAccessService');
 const { getGuildMember, getChannelMessage } = require('./lib/discordApi');
 const { getLogFilePath, getLogMetadata } = require('./services/logLookupService');
 
@@ -577,6 +579,22 @@ app.get(['/dashboard/tickets', '/dashboard/tickets/:guildId'], (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'ticket.html'));
 });
 
+app.get('/dashboard/ticketmanagement/:guildId', async (req, res, next) => {
+    // Let the page load for signed-out visitors so global.js can show the shared
+    // Discord popup login instead of the auth middleware redirecting away first.
+    // Data APIs remain protected, and signed-in visitors still receive the access check.
+    if (!(req.isAuthenticated && req.isAuthenticated())) {
+        return res.sendFile(path.join(__dirname, 'public', 'ticket-management.html'));
+    }
+    try {
+        const access = await resolveTicketAccess(req.user?.id, req.params.guildId, { force: true });
+        if (!access.any) return sendErrorPage(res, 403, 'You do not have access to DM ticket management for this server.');
+        return res.sendFile(path.join(__dirname, 'public', 'ticket-management.html'));
+    } catch (error) {
+        return next(error);
+    }
+});
+
 app.get(['/dashboard/website', '/dashboard/website/:guildId'], (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'showcase', 'website-builder.html'));
 });
@@ -622,6 +640,7 @@ app.get('/api/website/public/:guildId', async (req, res) => {
 app.use('/api/subscriptions', apiLimiter, subscriptionApiRouter);
 startPayPalInvoiceMonitor();
 
+app.use('/api', apiLimiter, ensureAuthenticated, ticketManagementApiRouter);
 app.use('/api', apiLimiter, ensureAuthenticated, apiRouter);
 app.use('/api/website', apiLimiter, ensureAuthenticated, showcaseApiRouter);
 

@@ -7,7 +7,7 @@ const TicketsDataModel = require('../../models/ticketsData');
 const { BUTTON_STYLES } = require('../../models/schemas/buttonCollections');
 const {
     createChannelWebhookWithToken,
-    executeWebhook,
+    sendOrRecoverWebhookMessage,
     getGuild,
     getGuildWithToken
 } = require('../lib/discordApi');
@@ -61,8 +61,30 @@ const FEEDBACK_ASSETS_ROOT = process.platform === 'win32'
     ? path.resolve(__dirname, '..', '..', 'ticketv2-worker', 'assets', 'feedbacks')
     : '/root/ticketv2-worker/assets/feedbacks';
 
+function normalizeReopenCooldownMinutes(value) {
+    const minutes = Number(value);
+    return Number.isInteger(minutes) && (minutes === 0 || (minutes >= 5 && minutes <= 20160)) ? minutes : 0;
+}
+
+function cleanReopenCooldownMinutes(value) {
+    if (value === undefined || value === null || value === '') return 0;
+    const minutes = Number(value);
+    if (!Number.isInteger(minutes) || (minutes !== 0 && (minutes < 5 || minutes > 20160))) {
+        const error = new Error('Reopen wait must be disabled or one of the supported values from 5 minutes to 14 days.');
+        error.statusCode = 400;
+        throw error;
+    }
+    return minutes;
+}
+
 function isHttpUrl(value) {
-    return typeof value === 'string' && /^https?:\/\//i.test(value.trim());
+    if (typeof value !== 'string') return false;
+    try {
+        const parsed = new URL(value.trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (_error) {
+        return false;
+    }
 }
 
 function pickImageExtension(source, contentType = '') {
@@ -271,6 +293,12 @@ function resolveGuildIconUrl(guild) {
     return `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.${extension}`;
 }
 
+function resolveGuildBannerUrl(guild) {
+    if (!guild?.id || !guild?.banner) return null;
+    const extension = guild.banner.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/banners/${guild.id}/${guild.banner}.${extension}`;
+}
+
 function sanitizeSendContent(content) {
     if (content === null || content === undefined) return '';
     const trimmed = String(content).trim();
@@ -319,15 +347,86 @@ function sanitizeTicketEmbedForSend(raw = {}) {
     return base;
 }
 
-function buildSendEmbedPayload({ embed, displayType, imageUrl }) {
-    const normalized = sanitizeTicketEmbedForSend(embed);
+// Keep the editor's source values separately from the delivery payload. A
+// published panel can contain aliases such as [useravatar], which are not valid
+// until a member opens a ticket. Filtering those values for Discord is correct,
+// but filtering them before saving made the panel impossible to edit faithfully.
+function sanitizeSavedPanelImageSource(value) {
+    if (typeof value !== 'string') return '';
+    return value.trim().slice(0, 2048);
+}
+
+function createSavedPanelDraft({ channelId, collectionIds, message, displayType, embed, imageUrl } = {}) {
+    return {
+        version: 1,
+        channelId: normalizeId(channelId),
+        collectionIds: normalizeArray(collectionIds),
+        message: sanitizeSendContent(message),
+        displayType: displayType === 'image' ? 'image' : 'embed',
+        embed: sanitizeTicketEmbedForSend(embed),
+        imageUrl: sanitizeSavedPanelImageSource(imageUrl)
+    };
+}
+
+function resolvePublishedPanelAlias(value, guild, { url = false } = {}) {
+    if (typeof value !== 'string') return '';
+
+    // Published menu/button panels do not have a ticket opener yet. Resolve guild
+    // aliases now and remove member-only aliases from URL fields so Discord never
+    // receives a raw token such as "[useravatar]" as an image URL.
+    let resolved = value
+        .replaceAll('[servername]', guild?.name || '')
+        .replaceAll('[guildicon]', resolveGuildIconUrl(guild) || '')
+        .replaceAll('[guildbanner]', resolveGuildBannerUrl(guild) || '');
+
+    if (url) {
+        resolved = resolved
+            .replaceAll('[user]', '')
+            .replaceAll('[username]', '')
+            .replaceAll('[useravatar]', '')
+            .trim();
+        // A normal custom https/http link is preserved exactly as entered. Only
+        // unresolved aliases or malformed URLs are omitted from the Discord payload.
+        return isHttpUrl(resolved) ? resolved : '';
+    }
+
+    return resolved
+        .replaceAll('[user]', '@member')
+        .replaceAll('[username]', 'member')
+        .replaceAll('[useravatar]', '')
+        .trim();
+}
+
+function resolvePublishedPanelEmbed(rawEmbed, guild) {
+    const embed = sanitizeTicketEmbedForSend(rawEmbed);
+    return {
+        ...embed,
+        title: resolvePublishedPanelAlias(embed.title, guild),
+        description: resolvePublishedPanelAlias(embed.description, guild),
+        footerText: resolvePublishedPanelAlias(embed.footerText, guild),
+        authorName: resolvePublishedPanelAlias(embed.authorName, guild),
+        footerIcon: resolvePublishedPanelAlias(embed.footerIcon, guild, { url: true }),
+        authorIcon: resolvePublishedPanelAlias(embed.authorIcon, guild, { url: true }),
+        thumbnail: resolvePublishedPanelAlias(embed.thumbnail, guild, { url: true }),
+        image: resolvePublishedPanelAlias(embed.image, guild, { url: true }),
+        fields: embed.fields.map((field) => ({
+            ...field,
+            name: resolvePublishedPanelAlias(field.name, guild),
+            value: resolvePublishedPanelAlias(field.value, guild)
+        })).filter((field) => field.name && field.value)
+    };
+}
+
+function buildSendEmbedPayload({ embed, displayType, imageUrl, guild }) {
+    const normalized = resolvePublishedPanelEmbed(embed, guild);
     const useImageMode = displayType === 'image';
 
     if (useImageMode) {
-        if (!imageUrl) return null;
+        const resolvedImageUrl = resolvePublishedPanelAlias(imageUrl, guild, { url: true });
+        if (!resolvedImageUrl) return null;
         return {
             color: coerceHexColor(normalized.color),
-            image: { url: imageUrl }
+            image: { url: resolvedImageUrl }
         };
     }
 
@@ -341,9 +440,11 @@ function buildSendEmbedPayload({ embed, displayType, imageUrl }) {
 
     if (normalized.title) payload.title = normalized.title;
     if (normalized.description) payload.description = normalized.description;
-    if (normalized.authorName) {
+    if (normalized.authorName || normalized.authorIcon) {
         payload.author = {
-            name: normalized.authorName,
+            // Discord requires an author name even when the admin only configured
+            // an author icon URL.
+            name: normalized.authorName || guild?.name || 'Ticket',
             icon_url: normalized.authorIcon || undefined
         };
     }
@@ -353,9 +454,10 @@ function buildSendEmbedPayload({ embed, displayType, imageUrl }) {
     if (normalized.image) {
         payload.image = { url: normalized.image };
     }
-    if (normalized.footerText) {
+    if (normalized.footerText || normalized.footerIcon) {
         payload.footer = {
-            text: normalized.footerText,
+            // Discord also requires footer text before it can render an icon URL.
+            text: normalized.footerText || guild?.name || 'Ticket',
             icon_url: normalized.footerIcon || undefined
         };
     }
@@ -490,6 +592,69 @@ function upsertMessageRecord(doc, field, matcher, record) {
     doc.markModified(field);
 }
 
+// Published panels must be editable long after they are sent. Persist the
+// complete record directly to the matching array element instead of depending
+// on Mongoose's in-memory Mixed-array tracking.
+async function persistPublishedMessageRecord(doc, field, record) {
+    const messageId = normalizeId(record?.message_id);
+    if (!doc?.guild_id || !messageId) {
+        throw new Error('Unable to save the published panel record.');
+    }
+
+    const existingIndex = Array.isArray(doc[field])
+        ? doc[field].findIndex((entry) => normalizeId(entry?.message_id) === messageId)
+        : -1;
+    const updatePath = `${field}.$`;
+    const match = await TicketModel.updateOne(
+        { guild_id: doc.guild_id, [`${field}.message_id`]: messageId },
+        { $set: { [updatePath]: record } }
+    );
+    const matchedCount = Number(match?.matchedCount ?? match?.n ?? 0);
+
+    if (!matchedCount) {
+        await TicketModel.updateOne(
+            { guild_id: doc.guild_id },
+            { $push: { [field]: record } }
+        );
+    }
+
+    // Keep this request's document coherent for any subsequent work in the
+    // same send flow; the database write above is the source of truth.
+    if (!Array.isArray(doc[field])) doc[field] = [];
+    if (existingIndex >= 0) doc[field][existingIndex] = record;
+    else doc[field].push(record);
+}
+
+const TICKET_FORM_QUESTION_TYPES = new Set(['short', 'paragraph', 'dropdown', 'multi']);
+
+function sanitizeTicketFormDefinition(value) {
+    const form = value && typeof value === 'object' ? value : {};
+    const questions = Array.isArray(form.questions) ? form.questions.slice(0, 5).map((question, index) => {
+        const type = TICKET_FORM_QUESTION_TYPES.has(question?.type) ? question.type : 'short';
+        const options = (type === 'dropdown' || type === 'multi') && Array.isArray(question?.options)
+            ? question.options.slice(0, 25).map((option) => {
+                const label = String(option?.label || option?.value || '').trim().slice(0, 100);
+                return label ? { label, value: label } : null;
+            }).filter(Boolean)
+            : [];
+        const maximum = Math.max(1, Math.min(options.length || 1, Number(question?.maxValues) || 1));
+        const minimum = Math.max(0, Math.min(maximum, Number(question?.minValues) || (type === 'multi' ? 1 : 1)));
+        return {
+            label: String(question?.label || `Question ${index + 1}`).trim().slice(0, 45),
+            description: String(question?.description || '').trim().slice(0, 100),
+            type,
+            required: question?.required !== false,
+            options,
+            minValues: type === 'multi' ? minimum : 1,
+            maxValues: type === 'multi' ? maximum : 1
+        };
+    }) : [];
+    return {
+        title: String(form.title || 'Ticket details').trim().slice(0, 45) || 'Ticket details',
+        questions
+    };
+}
+
 function cloneMenuCollections(menuCollections = []) {
     return menuCollections.map((collection) => ({
         id: normalizeId(collection?.id) || randomUUID(),
@@ -498,6 +663,9 @@ function cloneMenuCollections(menuCollections = []) {
         max_values: Number.isFinite(collection?.max_values) ? Number(collection.max_values) : 1,
         min_values: Number.isFinite(collection?.min_values) ? Number(collection.min_values) : 1,
         emoji: normalizeEmojiValue(collection?.emoji),
+        form_system: Boolean(collection?.form_system),
+        ticket_form: sanitizeTicketFormDefinition(collection?.ticket_form),
+        reopen_cooldown_minutes: normalizeReopenCooldownMinutes(collection?.reopen_cooldown_minutes),
         ticket_system: VALID_TICKET_SYSTEMS.has(collection?.ticket_system) ? collection.ticket_system : null,
         manager_roles_id: normalizeArray(collection?.manager_roles_id),
         options: Array.isArray(collection?.options) ? collection.options.map((option) => ({
@@ -540,6 +708,8 @@ function cloneButtonCollections(collections = []) {
         name: String(collection?.name || 'Untitled collection'),
         emoji: normalizeEmojiValue(collection?.emoji),
         form_system: Boolean(collection?.form_system),
+        ticket_form: sanitizeTicketFormDefinition(collection?.ticket_form),
+        reopen_cooldown_minutes: normalizeReopenCooldownMinutes(collection?.reopen_cooldown_minutes),
         ticket_system: VALID_TICKET_SYSTEMS.has(collection?.ticket_system) ? collection.ticket_system : null,
         manager_roles_id: normalizeArray(collection?.manager_roles_id),
         options: Array.isArray(collection?.options)
@@ -587,6 +757,35 @@ async function getTicketDocumentLean(guildId) {
 }
 
 function toClientTicketSettings(doc) {
+    const toClientPublishedPanel = (entry, type) => {
+        const savedDraft = entry?.panel_payload && typeof entry.panel_payload === 'object'
+            ? entry.panel_payload
+            : {};
+        const legacyCollectionIds = type === 'menu'
+            ? normalizeArray(entry?.menu_ids)
+            : [normalizeId(entry?.button_collection_id)].filter(Boolean);
+        const panelPayload = createSavedPanelDraft({
+            channelId: savedDraft.channelId || entry?.channel_id,
+            collectionIds: normalizeArray(savedDraft.collectionIds).length
+                ? savedDraft.collectionIds
+                : legacyCollectionIds,
+            message: savedDraft.message ?? entry?.message,
+            displayType: savedDraft.displayType || entry?.display_type,
+            embed: savedDraft.embed || entry?.embed,
+            imageUrl: savedDraft.imageUrl ?? entry?.image_url
+        });
+
+        return {
+            messageId: normalizeId(entry?.message_id),
+            ...panelPayload,
+            // Expose the exact stored editor data too. The dashboard uses this
+            // object when reopening Edit panel, rather than rebuilding state
+            // from the sent Discord message.
+            panelPayload,
+            updatedAt: entry?.last_synced_at || entry?.last_sent_at || null
+        };
+    };
+
     return {
         guildId: doc.guild_id,
         prefix: doc.prefix,
@@ -607,7 +806,13 @@ function toClientTicketSettings(doc) {
         feedback_enabled: doc.feedback_enabled !== false,
         feedback_settings: sanitizeFeedbackSettings(doc.feedback_settings),
         menu_collections: cloneMenuCollections(doc.menu_collections),
-        button_collections: cloneButtonCollections(doc.button_collections)
+        button_collections: cloneButtonCollections(doc.button_collections),
+        menu_messages: (Array.isArray(doc.menu_messages) ? doc.menu_messages : [])
+            .map((entry) => toClientPublishedPanel(entry, 'menu'))
+            .filter((entry) => entry.messageId && entry.channelId),
+        button_messages: (Array.isArray(doc.button_messages) ? doc.button_messages : [])
+            .map((entry) => toClientPublishedPanel(entry, 'button'))
+            .filter((entry) => entry.messageId && entry.channelId)
     };
 }
 
@@ -1165,6 +1370,9 @@ function sanitizeMenuCollectionPayload(payload) {
         min_values: Number.isFinite(payload.min_values) ? Math.max(1, Number(payload.min_values)) : 1,
         max_values: Number.isFinite(payload.max_values) ? Math.max(1, Number(payload.max_values)) : 1,
         emoji: normalizeEmojiValue(payload.emoji),
+        form_system: Boolean(payload.form_system),
+        ticket_form: sanitizeTicketFormDefinition(payload.ticket_form),
+        reopen_cooldown_minutes: cleanReopenCooldownMinutes(payload.reopen_cooldown_minutes),
         ticket_system: ticketSystem,
         manager_roles_id: managerRoles,
         options
@@ -1307,6 +1515,8 @@ function sanitizeButtonCollectionPayload(payload) {
         name: name.slice(0, 100),
         emoji: normalizeEmojiValue(payload.emoji),
         form_system: formSystem,
+        ticket_form: sanitizeTicketFormDefinition(payload.ticket_form),
+        reopen_cooldown_minutes: cleanReopenCooldownMinutes(payload.reopen_cooldown_minutes),
         ticket_system: ticketSystem,
         manager_roles_id: managerRoles,
         options
@@ -1526,6 +1736,7 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         ? payload.collectionIds || payload.collections
         : [payload.collectionId || payload.collection_id].filter(Boolean);
     const collectionIds = normalizeArray(requestedIds).slice(0, MAX_MENU_SEND_COUNT);
+    const messageIdToEdit = normalizeId(payload.messageId || payload.message_id);
 
     if (!channelId) {
         throw new Error('Channel ID is required.');
@@ -1542,6 +1753,15 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
     }
 
     const doc = await getOrCreateTicketDocument(guildId);
+    const existingRecord = messageIdToEdit
+        ? (Array.isArray(doc.menu_messages) ? doc.menu_messages.find((entry) => normalizeId(entry?.message_id) === messageIdToEdit) : null)
+        : null;
+    if (messageIdToEdit && !existingRecord) {
+        throw new Error('The saved menu panel could not be found. Send a new panel instead.');
+    }
+    if (existingRecord && normalizeId(existingRecord.channel_id) !== channelId) {
+        throw new Error('Saved panels must stay in their original channel. Send a new panel to publish it elsewhere.');
+    }
     const availableCollections = Array.isArray(doc.menu_collections) ? doc.menu_collections : [];
     const selectedCollections = availableCollections.filter((collection) => collectionIds.includes(normalizeId(collection.id)));
 
@@ -1554,20 +1774,19 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         throw new Error('Unable to build the menu selector.');
     }
 
+    // The assigned ticket bot is the preferred source. Fall back to the
+    // dashboard bot cache so guild aliases (for example [guildicon]) still
+    // resolve when Discord's token-scoped guild lookup is temporarily absent.
+    const guild = await getGuildWithToken(botToken, guildId) || await getGuild(guildId);
     const embedPayload = buildSendEmbedPayload({
         embed: payload.embed,
         displayType: payload.displayType,
-        imageUrl: payload.imageUrl
+        imageUrl: payload.imageUrl,
+        guild
     });
-
-    const guild = await getGuildWithToken(botToken, guildId);
-    const { webhookId, webhookToken } = await ensureWebhookForChannel(
-        doc,
-        'menu_messages',
-        channelId,
-        botToken,
-        (guild?.name || 'Vice Tickets').slice(0, 80)
-    );
+    let { webhookId, webhookToken } = existingRecord?.webhook_id && existingRecord?.webhook_token
+        ? { webhookId: existingRecord.webhook_id, webhookToken: existingRecord.webhook_token }
+        : await ensureWebhookForChannel(doc, 'menu_messages', channelId, botToken, (guild?.name || 'Vice Tickets').slice(0, 80));
 
     const messagePayload = {
         content: sanitizeSendContent(payload.message) || undefined,
@@ -1578,9 +1797,14 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
     };
 
     let result;
+    let messageId = messageIdToEdit;
     let strippedEmojis = false;
     try {
-        result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+        const delivery = await sendOrRecoverWebhookMessage({ webhookId, webhookToken, messageId, payload: messagePayload, createWebhook: () => createChannelWebhookWithToken(botToken, channelId, (guild?.name || 'Vice Tickets').slice(0, 80)) });
+        result = delivery.result;
+        webhookId = delivery.webhookId;
+        webhookToken = delivery.webhookToken;
+        messageId = delivery.messageId;
     } catch (sendError) {
         const discordCode = sendError?.response?.data?.code;
         if (discordCode === 50035) {
@@ -1589,7 +1813,11 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
             const fallbackComponent = buildMenuComponent(selectedCollections, { stripEmojis: true });
             if (fallbackComponent) {
                 messagePayload.components = [fallbackComponent];
-                result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+                const delivery = await sendOrRecoverWebhookMessage({ webhookId, webhookToken, messageId, payload: messagePayload, createWebhook: () => createChannelWebhookWithToken(botToken, channelId, (guild?.name || 'Vice Tickets').slice(0, 80)) });
+                result = delivery.result;
+                webhookId = delivery.webhookId;
+                webhookToken = delivery.webhookToken;
+                messageId = delivery.messageId;
                 strippedEmojis = true;
             } else {
                 throw sendError;
@@ -1599,28 +1827,41 @@ async function sendMenuCollectionsMessage(guildId, payload = {}) {
         }
     }
 
-    const messageId = result?.id;
+    messageId = messageId || result?.id || messageIdToEdit;
 
     if (messageId) {
+        const panelPayload = createSavedPanelDraft({
+            channelId,
+            collectionIds: selectedCollections.map((collection) => normalizeId(collection.id)).filter(Boolean),
+            message: payload.message,
+            displayType: payload.displayType,
+            embed: payload.embed,
+            imageUrl: payload.imageUrl
+        });
         const record = {
             message_id: messageId,
             channel_id: channelId,
             select_custom_id: MENU_ROOT_SELECT_ID,
-            menu_ids: selectedCollections.map((collection) => normalizeId(collection.id)).filter(Boolean),
+            menu_ids: panelPayload.collectionIds,
             webhook_id: webhookId || null,
             webhook_token: webhookToken || null,
+            // Keep legacy top-level fields for existing worker/dashboard reads,
+            // and persist the complete unmodified editor draft for Edit panel.
+            message: panelPayload.message,
+            display_type: panelPayload.displayType,
+            embed: panelPayload.embed,
+            image_url: panelPayload.imageUrl,
+            panel_payload: panelPayload,
             last_synced_at: new Date().toISOString()
         };
 
-        upsertMessageRecord(doc, 'menu_messages', (entry) => entry?.message_id === messageId, record);
-        await doc.save();
+        await persistPublishedMessageRecord(doc, 'menu_messages', record);
     }
 
     return {
         messageId: messageId || null,
         channelId,
-        webhookId: webhookId || null,
-        webhookToken: webhookToken || null,
+        updated: Boolean(existingRecord),
         strippedEmojis
     };
 }
@@ -1632,6 +1873,7 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         || payload.collection_id
         || (Array.isArray(payload.collectionIds) ? payload.collectionIds[0] : null)
     );
+    const messageIdToEdit = normalizeId(payload.messageId || payload.message_id);
 
     if (!channelId) {
         throw new Error('Channel ID is required.');
@@ -1648,6 +1890,15 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
     }
 
     const doc = await getOrCreateTicketDocument(guildId);
+    const existingRecord = messageIdToEdit
+        ? (Array.isArray(doc.button_messages) ? doc.button_messages.find((entry) => normalizeId(entry?.message_id) === messageIdToEdit) : null)
+        : null;
+    if (messageIdToEdit && !existingRecord) {
+        throw new Error('The saved button panel could not be found. Send a new panel instead.');
+    }
+    if (existingRecord && normalizeId(existingRecord.channel_id) !== channelId) {
+        throw new Error('Saved panels must stay in their original channel. Send a new panel to publish it elsewhere.');
+    }
     const collections = Array.isArray(doc.button_collections) ? doc.button_collections : [];
     const collection = collections.find((entry) => normalizeId(entry.id) === collectionId);
 
@@ -1660,20 +1911,16 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         throw new Error('This button collection has no buttons to send.');
     }
 
+    const guild = await getGuildWithToken(botToken, guildId) || await getGuild(guildId);
     const embedPayload = buildSendEmbedPayload({
         embed: payload.embed,
         displayType: payload.displayType,
-        imageUrl: payload.imageUrl
+        imageUrl: payload.imageUrl,
+        guild
     });
-
-    const guild = await getGuildWithToken(botToken, guildId);
-    const { webhookId, webhookToken } = await ensureWebhookForChannel(
-        doc,
-        'button_messages',
-        channelId,
-        botToken,
-        (guild?.name || 'Vice Tickets').slice(0, 80)
-    );
+    let { webhookId, webhookToken } = existingRecord?.webhook_id && existingRecord?.webhook_token
+        ? { webhookId: existingRecord.webhook_id, webhookToken: existingRecord.webhook_token }
+        : await ensureWebhookForChannel(doc, 'button_messages', channelId, botToken, (guild?.name || 'Vice Tickets').slice(0, 80));
 
     const messagePayload = {
         content: sanitizeSendContent(payload.message) || undefined,
@@ -1684,9 +1931,14 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
     };
 
     let result;
+    let messageId = messageIdToEdit;
     let strippedEmojis = false;
     try {
-        result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+        const delivery = await sendOrRecoverWebhookMessage({ webhookId, webhookToken, messageId, payload: messagePayload, createWebhook: () => createChannelWebhookWithToken(botToken, channelId, (guild?.name || 'Vice Tickets').slice(0, 80)) });
+        result = delivery.result;
+        webhookId = delivery.webhookId;
+        webhookToken = delivery.webhookToken;
+        messageId = delivery.messageId;
     } catch (sendError) {
         const discordCode = sendError?.response?.data?.code;
         if (discordCode === 50035) {
@@ -1695,7 +1947,11 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
             const fallbackComponents = buildButtonComponentsPayload(collection, { stripEmojis: true });
             if (fallbackComponents.length) {
                 messagePayload.components = fallbackComponents;
-                result = await executeWebhook(webhookId, webhookToken, messagePayload, { wait: true });
+                const delivery = await sendOrRecoverWebhookMessage({ webhookId, webhookToken, messageId, payload: messagePayload, createWebhook: () => createChannelWebhookWithToken(botToken, channelId, (guild?.name || 'Vice Tickets').slice(0, 80)) });
+                result = delivery.result;
+                webhookId = delivery.webhookId;
+                webhookToken = delivery.webhookToken;
+                messageId = delivery.messageId;
                 strippedEmojis = true;
             } else {
                 throw sendError;
@@ -1705,27 +1961,40 @@ async function sendButtonCollectionMessage(guildId, payload = {}) {
         }
     }
 
-    const messageId = result?.id;
+    messageId = messageId || result?.id || messageIdToEdit;
 
     if (messageId) {
+        const panelPayload = createSavedPanelDraft({
+            channelId,
+            collectionIds: [collectionId],
+            message: payload.message,
+            displayType: payload.displayType,
+            embed: payload.embed,
+            imageUrl: payload.imageUrl
+        });
         const record = {
             message_id: messageId,
             channel_id: channelId,
-            button_collection_id: collectionId,
+            button_collection_id: panelPayload.collectionIds[0] || collectionId,
             webhook_id: webhookId || null,
             webhook_token: webhookToken || null,
+            // The delivery payload may resolve aliases; retain the complete
+            // editor source so reopening this panel never loses its content.
+            message: panelPayload.message,
+            display_type: panelPayload.displayType,
+            embed: panelPayload.embed,
+            image_url: panelPayload.imageUrl,
+            panel_payload: panelPayload,
             last_sent_at: new Date().toISOString()
         };
 
-        upsertMessageRecord(doc, 'button_messages', (entry) => entry?.message_id === messageId, record);
-        await doc.save();
+        await persistPublishedMessageRecord(doc, 'button_messages', record);
     }
 
     return {
         messageId: messageId || null,
         channelId,
-        webhookId: webhookId || null,
-        webhookToken: webhookToken || null,
+        updated: Boolean(existingRecord),
         strippedEmojis
     };
 }

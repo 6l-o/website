@@ -4,6 +4,9 @@ const orderItemSchema = new mongoose.Schema({
     botType: { type: String, required: true },
     duration: { type: String, required: true },
     price: { type: Number, required: true },
+    basePrice: { type: Number },
+    discountPercent: { type: Number, default: 0 },
+    discountedPrice: { type: Number },
     guildId: { type: String, default: '' },
     quantity: { type: Number, default: 1 }
 }, { _id: false });
@@ -17,6 +20,9 @@ const orderSchema = new mongoose.Schema({
     userId: { type: String, required: true, index: true },
     username: { type: String, default: '' },
     items: [orderItemSchema],
+    subtotalAmount: { type: Number },
+    discountAmount: { type: Number, default: 0 },
+    discountPercent: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
     currency: { type: String, default: 'SAR' },
     paymentAmount: { type: Number },

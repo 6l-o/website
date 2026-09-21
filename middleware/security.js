@@ -174,6 +174,14 @@ const apiLimiter = rateLimit({
     message: 'Too many requests. Please slow down.'
 });
 
+// Image hosting is authenticated but still externally expensive, so keep it
+// separate from the general API budget.
+const imageUploadLimiter = rateLimit({
+    windowMs: 10 * 60_000,
+    max: 20,
+    message: 'Too many image uploads. Please wait before trying again.'
+});
+
 module.exports = {
     securityHeaders,
     rateLimit,
@@ -181,5 +189,6 @@ module.exports = {
     authLimiter,
     checkoutLimiter,
     webhookLimiter,
-    apiLimiter
+    apiLimiter,
+    imageUploadLimiter
 };

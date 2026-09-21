@@ -130,6 +130,10 @@ const IGNORE_LIST_FIELDS = IGNORE_LIST_FEATURE_KEYS.flatMap((key) => {
     return [roles, channels, categories];
 });
 
+// An empty target list preserves the legacy behavior (anti-link applies to
+// every channel). Once configured, only these channels are inspected.
+const CHANNEL_TARGET_FIELDS = ['antilinkTargetChannels'];
+
 const DEFAULT_STATE = Object.freeze(Object.assign({
     action: 'none',
     toggle: false,
@@ -140,6 +144,7 @@ const DEFAULT_STATE = Object.freeze(Object.assign({
     disdchannel: false,
     disdrole: false,
     disupserver: false,
+    antilinkTargetChannels: [],
     banLimit: 5,
     kickLimit: 5,
     rolesCreateLimit: 5,
@@ -206,7 +211,6 @@ const DEFAULT_STATE = Object.freeze(Object.assign({
     acc[field] = [];
     return acc;
 }, {})));
-
 function sanitizeSnowflakeList(values) {
     if (!values) return [];
     const input = Array.isArray(values)
@@ -336,6 +340,9 @@ function sanitizeDocumentState(protections = {}) {
     IGNORE_LIST_FIELDS.forEach((key) => {
         state[key] = sanitizeSnowflakeList(protections[key]);
     });
+    CHANNEL_TARGET_FIELDS.forEach((key) => {
+        state[key] = sanitizeSnowflakeList(protections[key]);
+    });
     return state;
 }
 
@@ -412,6 +419,12 @@ function buildUpdatePayload(payload = {}) {
     }
 
     IGNORE_LIST_FIELDS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(payload, key)) {
+            update[key] = sanitizeSnowflakeList(payload[key]);
+        }
+    });
+
+    CHANNEL_TARGET_FIELDS.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(payload, key)) {
             update[key] = sanitizeSnowflakeList(payload[key]);
         }
@@ -531,6 +544,12 @@ async function updateGuildProtections(guildId, payload = {}) {
     }
 
     IGNORE_LIST_FIELDS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(normalized, key)) {
+            update[`protections.${key}`] = normalized[key];
+        }
+    });
+
+    CHANNEL_TARGET_FIELDS.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(normalized, key)) {
             update[`protections.${key}`] = normalized[key];
         }

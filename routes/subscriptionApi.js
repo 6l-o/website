@@ -6,8 +6,10 @@ const {
     getUserSubscriptions,
     getPricing,
     validateCartItems,
-    calculateCartTotal,
+    calculateCartPricing,
     calculateMusicTotal,
+    applyStoreDiscount,
+    getStoreDiscountPercent,
     PRICES,
     BOT_TYPES,
     DURATION_LABELS,
@@ -101,7 +103,7 @@ router.get('/pricing', async (req, res) => {
         const products = getPricing();
         // Only expose testMode/paymentConfigured to authenticated dashboard users, not public store
         const isAuthenticated = req.isAuthenticated && req.isAuthenticated();
-        const response = { products, durations: DURATION_LABELS };
+        const response = { products, durations: DURATION_LABELS, discountPercent: getStoreDiscountPercent() };
         if (isAuthenticated) {
             response.testMode = paypalInvoice.isSandbox();
             response.paymentConfigured = paypalInvoice.isConfigured();
@@ -150,7 +152,8 @@ router.post('/checkout', ensureAuthenticated, checkoutLimiter, async (req, res) 
             return res.status(400).json({ error: validation.error });
         }
 
-        const totalAmount = calculateCartTotal(items);
+        const cartPricing = calculateCartPricing(items);
+        const totalAmount = cartPricing?.total;
         if (totalAmount === null || totalAmount <= 0) {
             return res.status(400).json({ error: 'Invalid cart total' });
         }
@@ -163,15 +166,23 @@ router.post('/checkout', ensureAuthenticated, checkoutLimiter, async (req, res) 
         if (!await reserveInvoiceCreation(userId, res)) return;
 
         // Build order items with resolved prices
-        const orderItems = items.map(item => ({
-            botType: item.botType,
-            duration: item.duration,
-            price: item.botType === 'music'
+        const orderItems = items.map(item => {
+            const basePrice = item.botType === 'music'
                 ? calculateMusicTotal(Number(item.quantity) || 5, item.duration)
-                : PRICES[item.botType][item.duration],
-            guildId: item.guildId || '',
-            quantity: item.botType === 'music' ? (Number(item.quantity) || 5) : (item.quantity || 1)
-        }));
+                : PRICES[item.botType][item.duration];
+            return {
+                botType: item.botType,
+                duration: item.duration,
+                // Retain the pre-sale price for an accurate order audit while
+                // the invoice total always uses the discounted server price.
+                price: basePrice,
+                basePrice,
+                discountPercent: cartPricing.discountPercent,
+                discountedPrice: applyStoreDiscount(basePrice, cartPricing.discountPercent),
+                guildId: item.guildId || '',
+                quantity: item.botType === 'music' ? (Number(item.quantity) || 5) : (item.quantity || 1)
+            };
+        });
 
         const orderId = `VO-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
 
@@ -181,6 +192,9 @@ router.post('/checkout', ensureAuthenticated, checkoutLimiter, async (req, res) 
             userId,
             username: req.user.globalName || req.user.username || '',
             items: orderItems,
+            subtotalAmount: cartPricing.subtotal,
+            discountAmount: cartPricing.discountAmount,
+            discountPercent: cartPricing.discountPercent,
             totalAmount,
             currency: 'SAR',
             paymentAmount,
@@ -261,7 +275,9 @@ router.post('/renew', ensureAuthenticated, checkoutLimiter, async (req, res) => 
         if (!basePrice) {
             return res.status(400).json({ error: 'Invalid bot type or duration' });
         }
-        const totalAmount = withTax(basePrice);
+        const discountPercent = getStoreDiscountPercent();
+        const discountedPrice = applyStoreDiscount(basePrice, discountPercent);
+        const totalAmount = withTax(discountedPrice);
         const paymentAmount = paypalInvoice.calculateInvoiceAmount(totalAmount);
         const customerEmail = req.user._email || req.user.email || '';
         if (!customerEmail) {
@@ -276,7 +292,10 @@ router.post('/renew', ensureAuthenticated, checkoutLimiter, async (req, res) => 
             orderId,
             userId,
             username: req.user.globalName || req.user.username || '',
-            items: [{ botType, duration, price: basePrice, guildId: sub.guildId || '', quantity: qty }],
+            items: [{ botType, duration, price: basePrice, basePrice, discountPercent, discountedPrice, guildId: sub.guildId || '', quantity: qty }],
+            subtotalAmount: basePrice,
+            discountAmount: Math.round((basePrice - discountedPrice) * 100) / 100,
+            discountPercent,
             totalAmount,
             currency: 'SAR',
             paymentAmount,
@@ -553,7 +572,13 @@ async function processOrder(order) {
 
         for (const item of order.items) {
             const timeDays = parseInt(item.duration, 10);
-            const qty = item.quantity || 1;
+            const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+            const isMusic = item.botType === 'music';
+
+            // Music quantity represents the number of player tokens on one Music Bot
+            // subscription, not the number of subscriptions to create or renew.
+            // Creating it once also prevents a 10-token order from consuming 100 tokens.
+            const fulfillmentCount = isMusic ? 1 : qty;
 
             // Admin Dashboard — manual fulfillment, no WS bridge needed
             if (item.botType === 'admin') {
@@ -566,7 +591,7 @@ async function processOrder(order) {
                 continue;
             }
 
-            for (let i = 0; i < qty; i++) {
+            for (let i = 0; i < fulfillmentCount; i++) {
                 try {
                     if (isRenewal && order.items.length === 1) {
                         // Renewal metadata is saved with the order before the invoice is created.
@@ -606,7 +631,7 @@ async function processOrder(order) {
                             botType: item.botType,
                             timeDays,
                             guildId: item.guildId || '',
-                            musicLength: item.botType === 'music' ? (item.quantity || 5) : 1
+                            musicLength: isMusic ? qty : 1
                         });
 
                         results.push({ botType: item.botType, action: 'create', success: true, ...result });

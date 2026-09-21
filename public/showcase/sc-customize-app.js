@@ -169,8 +169,7 @@ function toggleAccessRoleGroup(mode) {
     if (group) group.style.display = mode === 'role' ? '' : 'none';
 }
 
-// ── Image Upload (imgbb) ──
-const IMGBB_KEY = '52b007523f9da40d532e57a3a52b84be'; 
+// ── Image Upload (server-side ImgBB proxy) ──
 
 function triggerUpload(type) {
     const input = document.createElement('input');
@@ -190,10 +189,10 @@ function triggerUpload(type) {
         try {
             const fd = new FormData();
             fd.append('image', file);
-            const resp = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_KEY}`, { method: 'POST', body: fd });
+            const resp = await fetch('/api/uploads/imgbb', { method: 'POST', body: fd, credentials: 'include' });
             const data = await resp.json();
-            if (data.success) {
-                targetInput.value = data.data.url;
+            if (resp.ok && data.url) {
+                targetInput.value = data.url;
                 markChanged();
                 updatePreview();
                 showToast('Image uploaded!', 'success');

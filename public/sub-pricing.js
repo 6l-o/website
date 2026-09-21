@@ -11,6 +11,7 @@ let _stock = null;
 let _loaded = false;
 let _cart = loadCartFromStorage();
 let _activePaymentSession = null;
+let _discountPercent = 0;
 
 /* ── Music dynamic pricing (mirrors subsicription/interactions/auto_pay.js) ── */
 function calcMusicPricePerBot(count) {
@@ -27,6 +28,33 @@ function calcMusicDurMultiplier(dur) {
 function calcMusicTotal(count, dur) {
     const perBot = calcMusicPricePerBot(count) * calcMusicDurMultiplier(dur);
     return Math.round(perBot * count * 100) / 100;
+}
+
+function getDiscountPercent(product = null) {
+    const candidate = Number(product?.discountPercent ?? _discountPercent);
+    return Number.isFinite(candidate) ? Math.min(100, Math.max(0, candidate)) : 0;
+}
+
+function discountedPrice(price, product = null) {
+    return Math.round(Math.max(0, Number(price) || 0) * (1 - (getDiscountPercent(product) / 100)) * 100) / 100;
+}
+
+function renderProductPrice(basePrice, product, duration) {
+    const discountPercent = getDiscountPercent(product);
+    const salePrice = discountedPrice(basePrice, product);
+    const discountMarkup = discountPercent > 0
+        ? `<span class="pc-price-original" data-price-original>﷼${Number(basePrice).toFixed(2)}</span><span class="pc-price-discount">−${discountPercent}%</span>`
+        : '';
+    return `<span class="pc-price-sale"><span class="pc-price-currency">﷼</span><span class="pc-price-amount">${salePrice.toFixed(2)}</span></span>${discountMarkup}<span class="pc-price-period"> / <span class="pc-price-dur">${duration.replace('d', '')}d</span></span>`;
+}
+
+function updateProductPrice(card, basePrice) {
+    if (!card) return;
+    const product = _products.find((entry) => entry.type === card.dataset.productType);
+    const saleEl = card.querySelector('.pc-price-amount');
+    const originalEl = card.querySelector('[data-price-original]');
+    if (saleEl) saleEl.textContent = discountedPrice(basePrice, product).toFixed(2);
+    if (originalEl) originalEl.textContent = `﷼${Number(basePrice).toFixed(2)}`;
 }
 
 /* ── Initialization ── */
@@ -79,6 +107,7 @@ export async function loadPricingView({ force = false } = {}) {
         _products = pricingData?.products || [];
         _durations = pricingData?.durations || {};
         _stock = stockData?.stock || null;
+        _discountPercent = getDiscountPercent({ discountPercent: pricingData?.discountPercent });
         _loaded = true;
 
         // Show test-mode banner if in sandbox (only sent to authenticated users)
@@ -178,8 +207,7 @@ function renderProducts() {
                 ${adminNotice}
                 <div class="pc-foot">
                     <div class="pc-price" data-price-display="${product.type}">
-                        <span class="pc-price-currency">﷼</span><span class="pc-price-amount">${displayPrice}</span>
-                        <span class="pc-price-period"> / <span class="pc-price-dur">${defaultDur.replace('d', '')}d</span></span>
+                        ${renderProductPrice(displayPrice, product, defaultDur)}
                     </div>
                     <button class="pc-add-btn" data-add-type="${product.type}" data-add-duration="${defaultDur}" ${!isAvailable ? 'disabled' : ''}>
                         <svg class="pc-add-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
@@ -196,14 +224,13 @@ function renderProducts() {
 function _updateMusicCardPrice(card) {
     const qtyInput = card.querySelector('[data-qty-input]');
     const durTab   = card.querySelector('.pc-dur-tab.active');
-    const priceEl  = card.querySelector('.pc-price-amount');
     const rateEl   = card.querySelector('.music-rate');
-    if (!qtyInput || !durTab || !priceEl) return;
+    if (!qtyInput || !durTab) return;
     const count  = Math.min(100, Math.max(5, parseInt(qtyInput.value, 10) || 5));
     const dur    = durTab.dataset.duration;
     const total  = calcMusicTotal(count, dur);
     const perBot = calcMusicPricePerBot(count).toFixed(2);
-    priceEl.textContent = total.toFixed(2);
+    updateProductPrice(card, total);
     if (rateEl) rateEl.textContent = perBot;
 }
 
@@ -235,14 +262,13 @@ function handleProductClick(e) {
         const card     = tab.closest('.pc');
         const duration = tab.dataset.duration;
         const price    = tab.dataset.price;
-        const priceEl  = card?.querySelector('.pc-price-amount');
         const durEl    = card?.querySelector('.pc-price-dur');
         const addBtn   = card?.querySelector('[data-add-type]');
 
         if (card?.dataset.productType === 'music') {
             _updateMusicCardPrice(card);
-        } else if (priceEl) {
-            priceEl.textContent = price;
+        } else {
+            updateProductPrice(card, Number(price));
         }
         if (durEl) durEl.textContent = duration.replace('d', '') + 'd';
         if (addBtn) addBtn.dataset.addDuration = duration;
@@ -329,13 +355,21 @@ function getCartSubtotal() {
 
 function _updateCartTotals(subtotal) {
     const TAX_RATE = 0.15;
-    const tax   = Math.round(subtotal * TAX_RATE * 100) / 100;
-    const total = Math.round(subtotal * (1 + TAX_RATE) * 100) / 100;
+    const discountPercent = getDiscountPercent();
+    const discount = Math.round(subtotal * (discountPercent / 100) * 100) / 100;
+    const discountedSubtotal = Math.round((subtotal - discount) * 100) / 100;
+    const tax = Math.round(discountedSubtotal * TAX_RATE * 100) / 100;
+    const total = Math.round((discountedSubtotal + tax) * 100) / 100;
 
     const elSub = document.getElementById('cartSubtotal');
+    const elDiscount = document.getElementById('cartDiscount');
     const elTax = document.getElementById('cartTax');
     const elTot = document.getElementById('cartTotal');
     if (elSub) elSub.textContent = `﷼${subtotal.toFixed(2)}`;
+    if (elDiscount) {
+        elDiscount.textContent = `−﷼${discount.toFixed(2)}`;
+        elDiscount.closest('.cart-totals__row')?.classList.toggle('hidden', discountPercent <= 0);
+    }
     if (elTax) elTax.textContent = `﷼${tax.toFixed(2)}`;
     if (elTot) elTot.textContent = `﷼${total.toFixed(2)}`;
 
@@ -408,6 +442,12 @@ function renderCartItems() {
         const isMusic  = item.botType === 'music';
         const durLabel = item.duration.replace('d', '') + ' days';
         const qtyChip  = `<span class="ci-chip ci-chip--music">${item.quantity} ${isMusic ? 'music slots' : item.quantity === 1 ? 'bot' : 'bots'}</span>`;
+        const basePrice = Number(item.price) || 0;
+        const salePrice = discountedPrice(basePrice);
+        const discountPercent = getDiscountPercent();
+        const priceMarkup = discountPercent > 0
+            ? `<span class="ci-price ci-price--sale">﷼${salePrice.toFixed(2)}</span><span class="ci-price-original">﷼${basePrice.toFixed(2)}</span><span class="ci-discount-badge">−${discountPercent}%</span>`
+            : `<span class="ci-price">﷼${basePrice.toFixed(2)}</span>`;
         return `
         <div class="ci" data-cart-id="${item.id}">
             <div class="ci-row">
@@ -424,7 +464,7 @@ function renderCartItems() {
                     </div>
                 </div>
                 <div class="ci-right">
-                    <span class="ci-price">﷼${Number(item.price).toFixed(2)}</span>
+                    <span class="ci-price-stack">${priceMarkup}</span>
                     <button class="ci-remove" data-remove-id="${item.id}" title="Remove">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>

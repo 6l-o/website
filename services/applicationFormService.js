@@ -1,13 +1,12 @@
 const mongoose = require('mongoose');
 const SystemModel = require('../../models/system');
 const ApplicationSubmission = require('../../models/applicationSubmission');
-const { broadcastGuildUpdate } = require('./wsNotifier');
+const { broadcastGuildUpdate, broadcastApplicationState } = require('./wsNotifier');
 const { getSystemAssignmentForGuild } = require('./botTokenService');
 const {
     getGuildWithToken,
     createChannelWebhookWithToken,
-    executeWebhook,
-    editWebhookMessage
+    sendOrRecoverWebhookMessage
 } = require('../lib/discordApi');
 
 const MAX_FORMS = 32;
@@ -16,9 +15,24 @@ const MAX_PANELS = 32;
 const MAX_QUESTIONS = 5;
 const MAX_OPTIONS = 25;
 const TYPES = new Set(['short', 'paragraph', 'dropdown', 'multi']);
+const BUTTON_STYLE_CODES = Object.freeze({ primary: 1, secondary: 2, success: 3, danger: 4 });
 
 const text = (value, max = 2000) => String(value ?? '').trim().slice(0, max);
 const ids = (value) => [...new Set((Array.isArray(value) ? value : []).map((item) => text(item, 64)).filter(Boolean))];
+const documentId = (value) => {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object') {
+        if (value.$oid) return String(value.$oid);
+        if (typeof value.toHexString === 'function') return value.toHexString();
+        const binary = value.id || value.buffer;
+        if (Buffer.isBuffer(binary) && binary.length === 12) return binary.toString('hex');
+        if (ArrayBuffer.isView(binary) && binary.byteLength === 12) {
+            return Buffer.from(binary.buffer, binary.byteOffset, binary.byteLength).toString('hex');
+        }
+        if (Array.isArray(binary) && binary.length === 12) return Buffer.from(binary).toString('hex');
+    }
+    return String(value);
+};
 
 function sanitizeEmbed(embed = {}) {
     const color = text(embed.color || '#5865f2', 7);
@@ -85,8 +99,9 @@ function buildApplicationEmbedPayload(form, guildName = '') {
 }
 
 function buildApplicationComponents(form) {
-    const customId = `appform:start:${String(form._id)}`;
-    if (form.trigger?.type === 'select') return [{ type: 1, components: [{ type: 3, custom_id: customId, placeholder: text(form.trigger.placeholder || 'Choose an application', 150), options: [{ label: text(form.name || 'Application', 100), value: String(form._id) }] }] }];
+    const formId = documentId(form._id || form.id);
+    const customId = `appform:start:${formId}`;
+    if (form.trigger?.type === 'select') return [{ type: 1, components: [{ type: 3, custom_id: customId, placeholder: text(form.trigger.placeholder || 'Choose an application', 150), options: [{ label: text(form.name || 'Application', 100), value: formId }] }] }];
     return [{ type: 1, components: [{ type: 2, custom_id: customId, label: text(form.trigger?.label || 'Apply now', 80), style: 1 }] }];
 }
 
@@ -98,10 +113,29 @@ function sanitizePanel(input = {}) {
         placeholder: text(input.placeholder || 'Select an application...', 150),
         formIds: ids(input.formIds).slice(0, 25),
         formEmojis: sanitizePanelEmojis(input.formEmojis),
+        formButtonStyles: sanitizePanelButtonStyles(input.formButtonStyles),
         message: sanitizeMessage(input.message),
         embed: sanitizeEmbed(input.embed),
         lastMessage: input.lastMessage || {}
     };
+}
+
+function sanitizePanelButtonStyles(input = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+    return Object.fromEntries(
+        Object.entries(input)
+            .filter(([formId, style]) => text(formId, 64) && Object.prototype.hasOwnProperty.call(BUTTON_STYLE_CODES, String(style)))
+            .slice(0, 25)
+            .map(([formId, style]) => [text(formId, 64), String(style)])
+    );
+}
+
+function getGuildIconUrl(guild) {
+    const guildId = text(guild?.id, 64);
+    const iconHash = text(guild?.icon, 128);
+    if (!guildId || !iconHash) return undefined;
+    const extension = iconHash.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/icons/${guildId}/${iconHash}.${extension}?size=128`;
 }
 
 function sanitizeQuestion(question = {}, index) {
@@ -152,7 +186,11 @@ function sanitizeForm(input = {}) {
         reviewerRoleIds: ids(input.reviewerRoleIds),
         acceptanceRoleIds: ids(input.acceptanceRoleIds),
         allowMultiple: Boolean(input.allowMultiple),
-        closeAt: input.closeAt ? new Date(input.closeAt) : null,
+        closeAt: (() => {
+            if (!input.closeAt) return null;
+            const closeAt = new Date(input.closeAt);
+            return Number.isFinite(closeAt.getTime()) ? closeAt : null;
+        })(),
         questions,
         message: sanitizeMessage(input.message),
         embed: sanitizeEmbed(input.embed),
@@ -172,17 +210,18 @@ async function getGuildApplicationPanels(guildId) {
     return Array.isArray(doc?.applicationPanels) ? doc.applicationPanels : [];
 }
 
-async function broadcastForms(guildId) {
-    broadcastGuildUpdate(guildId, 'applicationForms', {
-        applicationForms: await getGuildApplicationForms(guildId)
-    });
+async function broadcastApplicationConfig(guildId) {
+    const [applicationForms, applicationPanels] = await Promise.all([
+        getGuildApplicationForms(guildId),
+        getGuildApplicationPanels(guildId)
+    ]);
+    return broadcastApplicationState(guildId, applicationForms, applicationPanels);
 }
 
-async function broadcastPanels(guildId) {
-    broadcastGuildUpdate(guildId, 'applicationPanels', {
-        applicationPanels: await getGuildApplicationPanels(guildId)
-    });
-}
+// Compatibility helpers: every forms/panels mutation now refreshes both
+// caches in the worker from the same database snapshot.
+const broadcastForms = broadcastApplicationConfig;
+const broadcastPanels = broadcastApplicationConfig;
 
 async function createGuildApplicationPanel(guildId, input) {
     const doc = await SystemModel.findOne({ guildId });
@@ -226,9 +265,15 @@ function getSafePanelEmoji(panel, formId, guild) {
 }
 
 function buildPanelComponents(panel, forms, guild) {
-    const selectedForms = forms.filter((form) => panel.formIds.includes(String(form._id)));
-    if (panel.style === 'select') return selectedForms.length ? [{ type: 1, components: [{ type: 3, custom_id: `appform:panel:${String(panel._id)}`, placeholder: panel.placeholder || 'Select an application...', options: selectedForms.slice(0, 25).map((form) => { const emoji = getSafePanelEmoji(panel, form._id, guild); return { label: text(form.name || 'Application', 100), value: String(form._id), ...(emoji ? { emoji } : {}) }; }) }] }] : [];
-    const buttons = selectedForms.slice(0, 25).map((form) => { const emoji = getSafePanelEmoji(panel, form._id, guild); return { type: 2, custom_id: `appform:start:${String(form._id)}`, label: text(form.name || 'Apply', 80), style: 1, ...(emoji ? { emoji } : {}) }; });
+    const panelFormIds = (Array.isArray(panel.formIds) ? panel.formIds : []).map(documentId);
+    const selectedForms = forms.filter((form) => panelFormIds.includes(documentId(form._id || form.id)));
+    if (panel.style === 'select') return selectedForms.length ? [{ type: 1, components: [{ type: 3, custom_id: `appform:panel:${documentId(panel._id || panel.id)}`, placeholder: panel.placeholder || 'Select an application...', options: selectedForms.slice(0, 25).map((form) => { const formId = documentId(form._id || form.id); const emoji = getSafePanelEmoji(panel, formId, guild); return { label: text(form.name || 'Application', 100), value: formId, ...(emoji ? { emoji } : {}) }; }) }] }] : [];
+    const buttons = selectedForms.slice(0, 25).map((form) => {
+        const formId = documentId(form._id || form.id);
+        const emoji = getSafePanelEmoji(panel, formId, guild);
+        const buttonStyle = BUTTON_STYLE_CODES[panel.formButtonStyles?.[formId]] || BUTTON_STYLE_CODES.primary;
+        return { type: 2, custom_id: `appform:start:${formId}`, label: text(form.name || 'Apply', 80), style: buttonStyle, ...(emoji ? { emoji } : {}) };
+    });
     const rows = [];
     for (let index = 0; index < buttons.length; index += 5) rows.push({ type: 1, components: buttons.slice(index, index + 5) });
     return rows;
@@ -242,7 +287,8 @@ async function sendGuildApplicationPanel(guildId, panelId) {
     const panel = doc?.applicationPanels?.id(panelId);
     if (!panel) throw new Error('Application panel was not found.');
     if (!panel.channelId) throw new Error('Choose a panel channel before publishing it.');
-    const forms = (doc.applicationForms || []).filter((form) => panel.formIds.includes(String(form._id)));
+    const panelFormIds = (Array.isArray(panel.formIds) ? panel.formIds : []).map(documentId);
+    const forms = (doc.applicationForms || []).filter((form) => panelFormIds.includes(documentId(form._id || form.id)));
     if (!forms.length) throw new Error('Select at least one application form for this panel.');
     const guild = await getGuildWithToken(botToken, guildId);
     if (!guild) throw new Error('The assigned system bot cannot access this guild.');
@@ -259,12 +305,23 @@ async function sendGuildApplicationPanel(guildId, panelId) {
     const embed = buildApplicationEmbedPayload(aliasSource, guild.name);
     const content = panel.message?.enabled === false ? undefined : replaceFormAliases(panel.message?.content, aliasSource, guild.name) || undefined;
     if (!content && !embed) throw new Error('Add a welcome message or enable the panel embed before publishing.');
-    const payload = { content, embeds: embed ? [embed] : [], components: buildPanelComponents(panel, forms, guild), username: guild.name || 'Vice Store' };
-    if (messageId) await editWebhookMessage(webhookId, webhookToken, messageId, payload);
-    else { const result = await executeWebhook(webhookId, webhookToken, payload, { wait: true }); messageId = result?.id || null; }
+    const payload = { content, embeds: embed ? [embed] : [], components: buildPanelComponents(panel, forms, guild), username: guild.name || 'Vice Store', avatar_url: getGuildIconUrl(guild) };
+    const delivery = await sendOrRecoverWebhookMessage({
+        webhookId,
+        webhookToken,
+        messageId,
+        payload,
+        createWebhook: () => createChannelWebhookWithToken(botToken, panel.channelId, `Vice Applications · ${panel.name || 'Panel'}`)
+    });
+    webhookId = delivery.webhookId;
+    webhookToken = delivery.webhookToken;
+    messageId = delivery.messageId;
     panel.lastMessage = { channelId: panel.channelId, webhookId, webhookToken, messageId, lastSentAt: new Date() };
     await doc.save();
-    await broadcastPanels(guildId);
+    // Publishing can be the first action after editing a form. Refresh both
+    // worker caches so button clicks always use the same enabled state that
+    // was used to render this panel.
+    await broadcastApplicationConfig(guildId);
     return panel.toObject();
 }
 
@@ -300,8 +357,7 @@ async function deleteGuildApplicationForm(guildId, formId) {
     doc.applicationSubmissions = (doc.applicationSubmissions || []).filter((submission) => String(submission.formId) !== String(formId));
     await doc.save();
     await ApplicationSubmission.deleteMany({ guildId, formId }).catch(() => null);
-    await broadcastForms(guildId);
-    await broadcastPanels(guildId);
+    await broadcastApplicationConfig(guildId);
     return { deleted: true };
 }
 
@@ -335,14 +391,19 @@ async function sendGuildApplicationForm(guildId, formId) {
         content,
         embeds: embed ? [embed] : [],
         components: buildApplicationComponents(form),
-        username: guild.name || 'Vice Store'
+        username: guild.name || 'Vice Store',
+        avatar_url: getGuildIconUrl(guild)
     };
-    let result;
-    if (messageId) result = await editWebhookMessage(webhookId, webhookToken, messageId, payload);
-    else {
-        result = await executeWebhook(webhookId, webhookToken, payload, { wait: true });
-        messageId = result?.id || null;
-    }
+    const delivery = await sendOrRecoverWebhookMessage({
+        webhookId,
+        webhookToken,
+        messageId,
+        payload,
+        createWebhook: () => createChannelWebhookWithToken(botToken, form.channelId, `Vice Applications · ${form.name || 'Form'}`)
+    });
+    webhookId = delivery.webhookId;
+    webhookToken = delivery.webhookToken;
+    messageId = delivery.messageId;
     form.lastMessage = { channelId: form.channelId, webhookId, webhookToken, messageId, lastSentAt: new Date() };
     form.enabled = true;
     await doc.save();

@@ -6,8 +6,7 @@ const {
     getGuildWithToken,
     createChannelWebhook,
     createChannelWebhookWithToken,
-    executeWebhook,
-    editWebhookMessage
+    sendOrRecoverWebhookMessage
 } = require('../lib/discordApi');
 const { getSystemAssignmentForGuild } = require('./botTokenService');
 
@@ -634,13 +633,16 @@ async function sendEmbedBuilderToChannel(guildId, builderId, channelId) {
         avatar_url: resolveGuildIconUrl(guild)
     };
 
-    let result;
-    if (messageId) {
-        result = await editWebhookMessage(webhookId, webhookToken, messageId, payload);
-    } else {
-        result = await executeWebhook(webhookId, webhookToken, payload, { wait: true });
-        messageId = result?.id || null;
-    }
+    const delivery = await sendOrRecoverWebhookMessage({
+        webhookId,
+        webhookToken,
+        messageId,
+        payload,
+        createWebhook: () => createChannelWebhookWithToken(botToken, channelId, builder.name || 'Vice Store Embed')
+    });
+    webhookId = delivery.webhookId;
+    webhookToken = delivery.webhookToken;
+    messageId = delivery.messageId;
 
     builder.lastMessage = {
         channelId,
